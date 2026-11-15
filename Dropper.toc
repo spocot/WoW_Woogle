@@ -1,0 +1,21 @@
+## Interface: 16001
+## Title: Dropper
+## Notes: Search any item and see which mobs drop it, how often, and where they spawn.
+## Version: 0.2.0
+## Author: Dropper contributors
+## IconTexture: Interface\Icons\INV_Misc_Bag_10
+## SavedVariables: DropperDB
+## OptionalDeps: QuestieDB, AllTheThings, TomTom
+## AddonCompartmentFunc: Dropper_OnAddonCompartmentClick
+## X-License: GPL-3.0 (bundled data derived from cmangos/classic-db and Questie/QuestieDB)
+## X-Website: https://github.com/cmangos/classic-db
+
+Core\Namespace.lua
+Data\Data.xml
+Core\DB.lua
+Core\Search.lua
+UI\MapPins.xml
+UI\MapPins.lua
+UI\Window.lua
+UI\Tooltip.lua
+Core\Slash.lua

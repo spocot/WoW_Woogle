@@ -1,0 +1,95 @@
+-- /dropper <item name | item link | item id>   prints where an item comes from
+-- /dropper npc <name>                          not yet
+-- /dropper stats                               data counts
+local ADDON, ns = ...
+local DB, Search = ns.DB, ns.Search
+
+local QUALITY_HEX = { [0] = "9d9d9d", "ffffff", "1eff00", "0070dd", "a335ee", "ff8000", "e6cc80", "00ccff" }
+local function colorName(name, quality)
+  return "|cff" .. (QUALITY_HEX[quality or 1] or "ffffff") .. name .. "|r"
+end
+local function msg(text)
+  DEFAULT_CHAT_FRAME:AddMessage("|cff33ccffDropper|r: " .. text)
+end
+local function fmtChance(c)
+  if c >= 10 then return string.format("%d%%", math.floor(c + 0.5)) end
+  if c >= 1 then return string.format("%.1f%%", c) end
+  return string.format("%.2f%%", c)
+end
+
+local function describeSource(s, isObject)
+  if isObject then
+    local o = DB.GetObject(s.id)
+    if not o then return "object " .. s.id end
+    return string.format("%s (%s) %s", o.name, DB.DescribeLocation(o), fmtChance(s.chance))
+  end
+  local n = DB.GetNpc(s.id)
+  if not n then return "npc " .. s.id end
+  local lvl = n.minLevel == n.maxLevel and tostring(n.minLevel) or (n.minLevel .. "-" .. n.maxLevel)
+  local rank = n.rankName ~= "" and (" " .. n.rankName) or ""
+  local quest = s.quest and " |cffffff00(quest)|r" or ""
+  local friendly = (s.farmable == false) and " |cff888888(friendly)|r" or ""
+  return string.format("%s [%s%s] (%s) %s%s%s", n.name, lvl, rank, DB.DescribeLocation(n), fmtChance(s.chance), quest, friendly)
+end
+
+local function showItem(id, maxRows)
+  local item = DB.GetItem(id)
+  if not item then msg("unknown item " .. tostring(id)) return end
+  maxRows = maxRows or 10
+  msg(string.format("%s |cff888888(id %d, ilvl %d)|r", colorName(item.name, item.quality), id, item.itemLevel or 0))
+  local shown = false
+  for _, kind in ipairs({ { "drops", "Dropped by", false }, { "objs", "Contained in", true }, { "skin", "Skinned from", false }, { "pick", "Pickpocketed from", false } }) do
+    local list, more = DB.GetSources(id, kind[1])
+    if list and #list > 0 then
+      shown = true
+      if not kind[3] then list = DB.SortSources(list) end
+      msg(string.format("  |cffffd100%s|r (%d%s):", kind[2], #list, more > 0 and (" shown, +" .. more .. " rarer") or ""))
+      for i = 1, math.min(maxRows, #list) do
+        msg("    " .. describeSource(list[i], kind[3]))
+      end
+      if #list > maxRows then msg(string.format("    ... %d more (/dropper %d opens the full list)", #list - maxRows, id)) end
+    end
+  end
+  if not shown then msg("  no known drop, container, skinning or pickpocket source (vendor/quest/crafted?)") end
+end
+
+local function handler(input)
+  input = (input or ""):gsub("^%s+", ""):gsub("%s+$", "")
+  if input == "help" then
+    msg("usage: /dropper [item name|link|id] opens the window  |  /dropper chat <query> prints to chat  |  /dropper stats")
+    return
+  end
+  if input == "" then
+    if ns.UI then ns.UI.Toggle() else msg("usage: /dropper <item name|link|id>") end
+    return
+  end
+  local chatQuery = input:match("^chat%s+(.+)$")
+  if ns.UI and not chatQuery and input ~= "stats" then
+    ns.UI.Open(input)
+    return
+  end
+  input = chatQuery or input
+  if input == "stats" then
+    local c, m = DB.Stats()
+    msg(string.format("data build %s (Forever %s): %d items, %d with drop sources, %d NPCs (%d with spawns), %d objects",
+      m.generated or "?", m.foreverBuild or "?", c.items or 0, c.itemsWithAnySource or 0, c.npcs or 0, c.npcWithSpawns or 0, c.objects or 0))
+    return
+  end
+  local results = Search.Find(input, 8)
+  if #results == 0 then msg("nothing found for '" .. input .. "'") return end
+  if results[1].score == 3 or #results == 1 then
+    showItem(results[1].id)
+  else
+    msg("matches for '" .. input .. "' (use the exact name or id):")
+    for _, r in ipairs(results) do
+      local item = DB.GetItem(r.id)
+      msg(string.format("  %s |cff888888(%d)|r%s", colorName(item.name, item.quality), r.id, item.hasDrops and "" or " |cff666666no drops|r"))
+    end
+  end
+end
+
+SLASH_DROPPER1 = "/dropper"
+SLASH_DROPPER2 = "/drop"
+SlashCmdList.DROPPER = handler
+
+ns.ShowItem = showItem

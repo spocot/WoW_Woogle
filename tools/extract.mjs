@@ -1,0 +1,47 @@
+// Streams the 100+ MB CMaNGOS dump once and writes only the tables we need as JSON
+// into tools/.cache/extract/<table>.json  ({ columns: [...], rows: [[...]] }).
+//   node extract.mjs
+import fs from "node:fs";
+import path from "node:path";
+import { streamDump } from "./lib/sql.mjs";
+import { CACHE, cmangosSqlPath } from "./fetch.mjs";
+
+const WANTED = new Set([
+  "creature_loot_template",
+  "reference_loot_template",
+  "gameobject_loot_template",
+  "skinning_loot_template",
+  "pickpocketing_loot_template",
+  "item_template",
+  "creature_template",
+  "creature",
+  "creature_spawn_entry",
+  "creature_zone",
+  "gameobject_template",
+  "gameobject",
+]);
+
+const outDir = path.join(CACHE, "extract");
+fs.mkdirSync(outDir, { recursive: true });
+const sql = cmangosSqlPath();
+console.log("reading", sql);
+const t0 = Date.now();
+const rows = {};
+for (const t of WANTED) rows[t] = [];
+const { columns } = await streamDump(sql, WANTED, (table, row) => rows[table].push(row));
+for (const t of WANTED) {
+  const cols = columns[t] || [];
+  if (!cols.length) { console.warn(`WARN table ${t} not found in dump`); continue; }
+  // Keep only columns we use for the big tables to shrink the JSON.
+  let keep = cols;
+  if (t === "creature_template") keep = cols.filter((c) => /^(Entry|Name|SubName|MinLevel|MaxLevel|Rank|CreatureType|LootId|PickpocketLootId|SkinningLootId|NpcFlags|Faction)$/i.test(c));
+  if (t === "item_template") keep = cols.filter((c) => /^(entry|class|subclass|name|Quality|ItemLevel|RequiredLevel|InventoryType)$/i.test(c));
+  if (t === "gameobject_template") keep = cols.filter((c) => /^(entry|type|name|data0|data1)$/i.test(c));
+  if (t === "creature" || t === "gameobject") keep = cols.filter((c) => /^(guid|id|map|position_x|position_y)$/i.test(c));
+  if (/_loot_template$/.test(t)) keep = cols.filter((c) => /^(entry|item|ChanceOrQuestChance|groupid|mincountOrRef|maxcount)$/i.test(c));
+  const idx = keep.map((c) => cols.indexOf(c));
+  const out = { columns: keep, rows: rows[t].map((r) => idx.map((i) => r[i])) };
+  fs.writeFileSync(path.join(outDir, t + ".json"), JSON.stringify(out));
+  console.log(`${t.padEnd(28)} ${String(out.rows.length).padStart(7)} rows  cols=${keep.join(",")}`);
+}
+console.log(`done in ${((Date.now() - t0) / 1000).toFixed(1)}s -> ${outDir}`);

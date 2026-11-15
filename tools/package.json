@@ -1,0 +1,19 @@
+{
+  "name": "dropper-tools",
+  "private": true,
+  "type": "module",
+  "description": "Offline data pipeline for the Dropper addon: CMaNGOS classic-db + QuestieDB + Forever client tables -> Lua",
+  "scripts": {
+    "fetch": "node fetch.mjs",
+    "extract": "node extract.mjs",
+    "build": "node build.mjs",
+    "validate": "node validate.mjs",
+    "all": "node fetch.mjs && node extract.mjs && node build.mjs && node validate.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "fengari": "^0.1.5"
+  }
+}
