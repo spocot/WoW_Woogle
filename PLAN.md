@@ -249,6 +249,11 @@ source badge.
   entrances (NPCs that only live inside an instance open the parent zone). "Clear map
   pins" button in the window.
 - `/dropper chat <query>` keeps the old chat output.
+- In-game check of the window and pins passed on 2026-11-15.
+- v0.3: window is resizable (grip, min 480x480, size/position saved in `DropperDB`);
+  the source list grows with the window; sortable columns (Source, Lvl, Zone, Chance);
+  zone dropdown (modern `WowStyle1DropdownTemplate` menu with counts), name filter box,
+  "Hide friendly" toggle; sort and filter preferences persist. Awaiting in-game check.
 
 **Known gaps / next:**
 - 2,398 NPCs have no spawn coordinates (QuestieDB lacks them; e.g. summoned or
