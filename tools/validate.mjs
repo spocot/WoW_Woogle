@@ -38,6 +38,17 @@ const npcs = loadTable("Npcs.lua", "N");
 const objects = loadTable("Objects.lua", "O");
 const instances = loadTable("Instances.lua", "D");
 const uiMaps = loadTable("UiMaps.lua", "M");
+const recipes = new Map(), professions = new Map();
+{
+  const lines = fs.readFileSync(path.join(dir, "Recipes.lua"), "utf8").split("\n");
+  check(lines[0] === "local R = DropperData.recipes" && lines[1] === "local P = DropperData.professions", "Recipes.lua: bad header");
+  for (const line of lines.slice(2)) {
+    if (!line) continue;
+    const m = /^([RP])\[(\d+)\]=(.*)$/.exec(line);
+    if (!m) { failures.push(`Recipes.lua: unparsable line: ${line.slice(0, 80)}`); continue; }
+    try { (m[1] === "R" ? recipes : professions).set(+m[2], parseLua(m[3])); } catch (e) { failures.push(`Recipes.lua: ${e.message}`); }
+  }
+}
 
 // Structural checks
 const sourceRe = /^(\d+):(\d+(?:\.\d+)?)([wq]*)$/;
@@ -60,6 +71,35 @@ for (const [id, row] of items) {
   checkSources(row[8], npcs, "skin", id);
   checkSources(row[9], npcs, "pick", id);
 }
+// Recipes: structure, reagent back-references, used-in lists
+let usedPairs = 0, danglingRecipe = 0, missingBackref = 0;
+for (const [id, r] of recipes) {
+  check(typeof r[0] === "string" && r[0], `recipe ${id}: no name`);
+  check(professions.has(r[1]), `recipe ${id}: unknown profession ${r[1]}`);
+  check(typeof r[7] === "string" && /^(\d+:\d+)(;\d+:\d+)*$/.test(r[7]), `recipe ${id}: bad reagents ${r[7]}`);
+}
+for (const [id, row] of items) {
+  if (!row[10]) continue;
+  for (const part of row[10].split(";")) {
+    const [spell, n] = part.split(":").map(Number);
+    usedPairs++;
+    const rec = recipes.get(spell);
+    if (!rec) { danglingRecipe++; continue; }
+    if (!rec[7].split(";").includes(`${id}:${n}`)) missingBackref++;
+  }
+}
+check(danglingRecipe === 0, `${danglingRecipe} used-in entries reference unknown recipes`);
+check(missingBackref === 0, `${missingBackref} used-in entries not matching the recipe's reagent list`);
+const linenUsed = items.get(2589) && items.get(2589)[10];
+check(linenUsed && /(^|;)2963:2(;|$)/.test(linenUsed), "Linen Cloth should be used in Bolt of Linen Cloth (2963) x2");
+const silk = recipes.get(3839);
+check(silk && silk[0] === "Bolt of Silk Cloth" && silk[2] === 125 && silk[5] === 4305, "Bolt of Silk Cloth: learn at 125, creates 4305");
+check(items.get(2770) && /(^|;)2657:1(;|$)/.test(items.get(2770)[10] || ""), "Copper Ore should be used in Smelt Copper (2657)");
+check(![...recipes.values()].some((r) => /\[DNT\]|\(Test\)|\bOLD\b/.test(r[0])), "test/deprecated recipes should be excluded");
+check(recipes.get(3839) && !recipes.get(3839)[9], "Bolt of Silk Cloth should be origin Classic");
+check(recipes.get(1252229) && recipes.get(1252229)[9] === 2, "Gemmed Copper Boots (1252229) should be origin Forever");
+check(recipes.get(424641) && recipes.get(424641)[9] === 1, "Shredder Autosalvage Unit (424641) should be origin SoD");
+
 check(danglingNpc === 0, `${danglingNpc} drop sources reference unknown NPCs`);
 check(danglingObj === 0, `${danglingObj} object sources reference unknown objects`);
 
@@ -94,6 +134,6 @@ const copper = [...objects.values()].filter((o) => o[0] === "Copper Vein");
 check(copper.length > 0 && copper.some((o) => o[1]), "Copper Vein objects with spawns expected");
 check(instances.get(1581) && instances.get(1581)[0] === "The Deadmines", "Deadmines instance entry expected");
 
-console.log({ items: items.size, itemsWithDrops: [...items.values()].filter((r) => r[6]).length, pairs, npcs: npcs.size, npcsWithSpawns, spawnPts, badUiMap, objects: objects.size, instances: instances.size, uiMaps: uiMaps.size });
+console.log({ items: items.size, itemsWithDrops: [...items.values()].filter((r) => r[6]).length, pairs, npcs: npcs.size, npcsWithSpawns, spawnPts, badUiMap, objects: objects.size, instances: instances.size, uiMaps: uiMaps.size, recipes: recipes.size, professions: professions.size, usedPairs });
 if (failures.length) { console.error("FAILED:\n - " + failures.slice(0, 30).join("\n - ")); process.exit(1); }
 console.log("validate: OK");

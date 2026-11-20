@@ -10,6 +10,8 @@ import { fileURLToPath } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const CACHE = path.join(here, ".cache");
 export const FOREVER_BUILD = process.env.FOREVER_BUILD || "1.60.1.70938";
+// Classic Era client, used only to tell Classic/SoD recipes apart from Forever-new ones.
+export const ERA_BUILD = process.env.ERA_BUILD || "1.15.9.70576";
 const force = process.argv.includes("--force");
 const UA = "DropperTools/0.1 (WoW Forever addon data pipeline)";
 
@@ -25,6 +27,13 @@ export const INPUTS = {
   itemSparse: { url: `https://wago.tools/db2/ItemSparse/csv?build=${FOREVER_BUILD}`, dir: "wago", file: `ItemSparse.${FOREVER_BUILD}.csv` },
   item: { url: `https://wago.tools/db2/Item/csv?build=${FOREVER_BUILD}`, dir: "wago", file: `Item.${FOREVER_BUILD}.csv` },
   uiMap: { url: `https://wago.tools/db2/UiMap/csv?build=${FOREVER_BUILD}`, dir: "wago", file: `UiMap.${FOREVER_BUILD}.csv` },
+  // recipes: reagents, created item, profession + difficulty
+  spellReagents: { url: `https://wago.tools/db2/SpellReagents/csv?build=${FOREVER_BUILD}`, dir: "wago", file: `SpellReagents.${FOREVER_BUILD}.csv` },
+  spellEffect: { url: `https://wago.tools/db2/SpellEffect/csv?build=${FOREVER_BUILD}`, dir: "wago", file: `SpellEffect.${FOREVER_BUILD}.csv` },
+  skillLineAbility: { url: `https://wago.tools/db2/SkillLineAbility/csv?build=${FOREVER_BUILD}`, dir: "wago", file: `SkillLineAbility.${FOREVER_BUILD}.csv` },
+  skillLine: { url: `https://wago.tools/db2/SkillLine/csv?build=${FOREVER_BUILD}`, dir: "wago", file: `SkillLine.${FOREVER_BUILD}.csv` },
+  spellName: { url: `https://wago.tools/db2/SpellName/csv?build=${FOREVER_BUILD}`, dir: "wago", file: `SpellName.${FOREVER_BUILD}.csv` },
+  eraSkillLineAbility: { url: `https://wago.tools/db2/SkillLineAbility/csv?build=${ERA_BUILD}`, dir: "wago", file: `SkillLineAbility.era.${ERA_BUILD}.csv` },
 };
 
 export function inputPath(key) {

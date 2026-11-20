@@ -19,6 +19,10 @@ const WANTED = new Set([
   "creature_zone",
   "gameobject_template",
   "gameobject",
+  // recipe learn-at skill: trainer teach spell -> spell_template trigger -> recipe
+  "npc_trainer",
+  "npc_trainer_template",
+  "spell_template",
 ]);
 
 const outDir = path.join(CACHE, "extract");
@@ -35,7 +39,9 @@ for (const t of WANTED) {
   // Keep only columns we use for the big tables to shrink the JSON.
   let keep = cols;
   if (t === "creature_template") keep = cols.filter((c) => /^(Entry|Name|SubName|MinLevel|MaxLevel|Rank|CreatureType|LootId|PickpocketLootId|SkinningLootId|NpcFlags|Faction)$/i.test(c));
-  if (t === "item_template") keep = cols.filter((c) => /^(entry|class|subclass|name|Quality|ItemLevel|RequiredLevel|InventoryType)$/i.test(c));
+  if (t === "item_template") keep = cols.filter((c) => /^(entry|class|subclass|name|Quality|ItemLevel|RequiredLevel|InventoryType|RequiredSkill|RequiredSkillRank|spellid_[12])$/i.test(c));
+  if (t === "spell_template") keep = cols.filter((c) => /^(Id|Effect[123]|EffectTriggerSpell[123])$/.test(c));
+  if (/^npc_trainer/.test(t)) keep = cols.filter((c) => /^(entry|spell|reqskill|reqskillvalue)$/i.test(c));
   if (t === "gameobject_template") keep = cols.filter((c) => /^(entry|type|name|data0|data1)$/i.test(c));
   if (t === "creature" || t === "gameobject") keep = cols.filter((c) => /^(guid|id|map|position_x|position_y)$/i.test(c));
   if (/_loot_template$/.test(t)) keep = cols.filter((c) => /^(entry|item|ChanceOrQuestChance|groupid|mincountOrRef|maxcount)$/i.test(c));

@@ -50,6 +50,20 @@ local function showItem(id, maxRows)
       if #list > maxRows then msg(string.format("    ... %d more (/dropper %d opens the full list)", #list - maxRows, id)) end
     end
   end
+  local used = DB.GetUsedIn(id)
+  if used and #used > 0 then
+    msg(string.format("  |cffffd100Used in|r (%d recipes):", #used))
+    for i = 1, math.min(maxRows, #used) do
+      local r = DB.GetRecipe(used[i].id)
+      if r then
+        local made = r.createdItem and DB.GetItem(r.createdItem)
+        local skill = r.learnAt and (" " .. r.learnAt) or ""
+        local tag = r.isNewInForever and " |cff33ff99New|r" or (r.isSoD and " |cff888888SoD|r" or "")
+        msg(string.format("    %s x%d |cff888888(%s%s)|r%s", made and colorName(made.name, made.quality) or r.name, used[i].count, r.profession, skill, tag))
+      end
+    end
+    if #used > maxRows then msg(string.format("    ... %d more (/dropper %d opens the full list)", #used - maxRows, id)) end
+  end
   if not shown then msg("  no known drop, container, skinning or pickpocket source (vendor/quest/crafted?)") end
 end
 

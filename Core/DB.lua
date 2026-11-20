@@ -7,7 +7,7 @@ ns.DB = DB
 local tonumber, strsplit, gmatch, floor = tonumber, strsplit, string.gmatch, math.floor
 
 DB.RANK = { [0] = "", [1] = "Elite", [2] = "Rare Elite", [3] = "Boss", [4] = "Rare" }
-DB.KIND = { drops = 7, objs = 8, skin = 9, pick = 10 }
+DB.KIND = { drops = 7, objs = 8, skin = 9, pick = 10 } -- source kinds; recipe usage is DB.GetUsedIn
 
 -- Parse "npc:chance[flags];npc:chance;+N" into { {id=, chance=, quest=bool}, ... }, more
 local sourceCache = {}
@@ -59,7 +59,38 @@ function DB.GetItem(id)
   local row = data.items[id]
   if not row then return nil end
   return { id = id, name = row[1], quality = row[2], class = row[3], subclass = row[4], itemLevel = row[5], requiredLevel = row[6],
-           hasDrops = row[7] ~= nil, hasObjects = row[8] ~= nil, hasSkinning = row[9] ~= nil, hasPickpocket = row[10] ~= nil }
+           hasDrops = row[7] ~= nil, hasObjects = row[8] ~= nil, hasSkinning = row[9] ~= nil, hasPickpocket = row[10] ~= nil,
+           hasUsedIn = row[11] ~= nil }
+end
+
+-- Recipes this item is a reagent for: { {id = recipeSpellId, count = reagentsNeeded}, ... }
+function DB.GetUsedIn(itemId)
+  local row = data.items[itemId]
+  local str = row and row[11]
+  if not str then return nil end
+  local list = {}
+  for spell, n in gmatch(str, "(%d+):(%d+)") do
+    list[#list + 1] = { id = tonumber(spell), count = tonumber(n) }
+  end
+  return list
+end
+
+function DB.GetProfessionName(skillLine)
+  return data.professions[skillLine] or ("Skill " .. tostring(skillLine))
+end
+
+function DB.GetRecipe(spellId)
+  local row = data.recipes[spellId]
+  if not row then return nil end
+  local reagents = {}
+  for item, n in gmatch(row[8] or "", "(%d+):(%d+)") do
+    reagents[#reagents + 1] = { id = tonumber(item), count = tonumber(n) }
+  end
+  return { id = spellId, name = row[1], skillLine = row[2], profession = DB.GetProfessionName(row[2]),
+           learnAt = row[3] ~= 0 and row[3] or nil, yellow = row[4], grey = row[5],
+           createdItem = row[6] ~= 0 and row[6] or nil, createdCount = row[7] or 0,
+           reagents = reagents, teachItem = (row[9] and row[9] ~= 0) and row[9] or nil,
+           origin = row[10] or 0, isSoD = row[10] == 1, isNewInForever = row[10] == 2 }
 end
 
 -- kind: "drops" | "objs" | "skin" | "pick"

@@ -7,7 +7,7 @@ local UI = {}
 ns.UI = UI
 
 local DEFAULT_W, DEFAULT_H = 540, 640
-local MIN_W, MIN_H = 480, 480
+local MIN_W, MIN_H = 500, 480
 local RESULT_ROWS, RESULT_H = 5, 20
 local SOURCE_H = 22
 local BOTTOM_RESERVE = 54 -- note + credit under the source list
@@ -18,8 +18,13 @@ local KINDS = {
   { key = "objs", label = "Contained in", object = true },
   { key = "skin", label = "Skinned from", object = false },
   { key = "pick", label = "Pickpocketed", object = false },
+  { key = "used", label = "Used In", object = false },
 }
-local ALL_ZONES = "All zones"
+-- Column header labels per mode: source lists vs recipe usage.
+local COLUMN_LABELS = {
+  src = { name = "Source", level = "Lvl", zone = "Zone", chance = "Chance" },
+  used = { name = "Recipe", level = "Skill", zone = "Profession", chance = "Needs" },
+}
 
 local frame
 local state = {
@@ -27,9 +32,13 @@ local state = {
   all = {},      -- every source of the current item/kind, enriched
   sources = {},  -- after filter + sort
   more = 0,
-  sort = { key = "chance", desc = true },
-  filter = { zone = nil, text = "", hideFriendly = false },
+  sorts = { src = { key = "chance", desc = true }, used = { key = "level", desc = false } },
+  filter = { zone = nil, text = "", hideFriendly = false, hideSoD = false },
 }
+
+local function mode() return state.kind == "used" and "used" or "src" end
+local function currentSort() return state.sorts[mode()] end
+local function allLabel() return mode() == "used" and "All professions" or "All zones" end
 
 local function db()
   DropperDB = DropperDB or {}
@@ -101,13 +110,47 @@ local function enrich(s, isObject)
   return entry
 end
 
+-- Recipe usage rows reuse the same columns: name = crafted item, level = learn-at skill,
+-- zone = profession, chance = how many of the searched item the recipe needs.
+local function enrichRecipe(u)
+  local r = DB.GetRecipe(u.id)
+  local entry = { id = u.id, isRecipe = true, chance = u.count, located = true, zones = {} }
+  if not r then
+    entry.name, entry.lname, entry.level, entry.levelText, entry.zone, entry.rankName = "recipe " .. u.id, "recipe " .. u.id, 0, "", "", ""
+    return entry
+  end
+  entry.recipe = r
+  local made = r.createdItem and DB.GetItem(r.createdItem)
+  local name = made and made.name or r.name
+  entry.name = made and qcolor(made.name, made.quality) or name
+  if r.createdCount and r.createdCount > 1 then entry.name = entry.name .. " |cff888888x" .. r.createdCount .. "|r" end
+  if r.isNewInForever then entry.name = entry.name .. " |cff33ff99New|r"
+  elseif r.isSoD then entry.name = entry.name .. " |cff888888SoD|r" end
+  entry.isSoD = r.isSoD
+  entry.lname = string.lower(name .. " " .. r.name)
+  entry.rankName = ""
+  if r.learnAt then
+    entry.level, entry.levelText = r.learnAt, tostring(r.learnAt)
+  else
+    -- learn-at unknown (starter or Forever-new recipe): show when it turns yellow instead
+    entry.level, entry.levelText = r.yellow or 0, (r.yellow and r.yellow > 0) and ("|cffffff00~" .. r.yellow .. "|r") or ""
+  end
+  entry.zone = r.profession
+  entry.zones[r.profession] = true
+  return entry
+end
+
 local function buildSources()
   state.all, state.more = {}, 0
   if not state.item then return end
-  local list, more = DB.GetSources(state.item.id, state.kind)
-  state.more = more or 0
-  local isObject = state.kind == "objs"
-  for i, s in ipairs(list or {}) do state.all[i] = enrich(s, isObject) end
+  if state.kind == "used" then
+    for i, u in ipairs(DB.GetUsedIn(state.item.id) or {}) do state.all[i] = enrichRecipe(u) end
+  else
+    local list, more = DB.GetSources(state.item.id, state.kind)
+    state.more = more or 0
+    local isObject = state.kind == "objs"
+    for i, s in ipairs(list or {}) do state.all[i] = enrich(s, isObject) end
+  end
   -- keep the zone filter only if that zone still exists
   if state.filter.zone then
     local keep = false
@@ -132,12 +175,15 @@ local function applyFilterSort()
     if f.zone and not e.zones[f.zone] then ok = false end
     if ok and text and not e.lname:find(text, 1, true) then ok = false end
     if ok and f.hideFriendly and e.farmable == false then ok = false end
+    if ok and f.hideSoD and e.isSoD then ok = false end
     if ok then out[#out + 1] = e end
   end
-  local key, desc = state.sort.key, state.sort.desc
+  local sort = currentSort()
+  local key, desc = sort.key, sort.desc
   local less = comparators[key] or comparators.chance
+  local isUsed = mode() == "used"
   table.sort(out, function(a, b)
-    if key == "chance" then
+    if key == "chance" and not isUsed then
       -- default view: farmable and located first, then chance
       local fa, fb = a.farmable ~= false, b.farmable ~= false
       if fa ~= fb then return fa end
@@ -232,10 +278,13 @@ local function refreshResults()
 end
 
 local function updateSortArrows()
+  local sort = currentSort()
+  local labels = COLUMN_LABELS[mode()]
   for _, h in ipairs(frame.columns) do
-    if h.key == state.sort.key then
+    h.text:SetText(labels[h.key])
+    if h.key == sort.key then
       h.arrow:Show()
-      if state.sort.desc then h.arrow:SetTexCoord(0, 0.5625, 0, 1) else h.arrow:SetTexCoord(0, 0.5625, 1, 0) end
+      if sort.desc then h.arrow:SetTexCoord(0, 0.5625, 0, 1) else h.arrow:SetTexCoord(0, 0.5625, 1, 0) end
     else
       h.arrow:Hide()
     end
@@ -257,7 +306,11 @@ local function refreshSources()
       row.left:SetText(e.name .. rank .. friendly)
       row.lvl:SetText(e.levelText)
       row.mid:SetText(e.zone ~= "" and e.zone or "|cff666666unknown|r")
-      row.right:SetText(fmtChance(e.chance) .. (e.quest and " |cffffff00Q|r" or ""))
+      if e.isRecipe then
+        row.right:SetText("x" .. e.chance)
+      else
+        row.right:SetText(fmtChance(e.chance) .. (e.quest and " |cffffff00Q|r" or ""))
+      end
       row:Show()
     else
       row.entry = nil
@@ -266,9 +319,11 @@ local function refreshSources()
   end
   local note
   if state.item then
+    local filtered = total ~= #state.all and string.format(" (%d of %d after filters)", total, #state.all) or ""
     if #state.all == 0 then note = "No known sources of this kind."
+    elseif mode() == "used" then
+      note = string.format("%d recipes%s. Click a row to look up the crafted item; shift-click to link it.", #state.all, filtered)
     else
-      local filtered = total ~= #state.all and string.format(" (%d of %d after filters)", total, #state.all) or ""
       note = string.format("%d sources%s%s. Click a row to show spawn points on the map.", #state.all, filtered, state.more > 0 and (" (+" .. state.more .. " rarer not listed)") or "")
     end
   end
@@ -285,10 +340,10 @@ end
 local function updateZoneDropdown()
   local dd = frame.zoneDropdown
   if dd.SetDefaultText then
-    dd:SetDefaultText(state.filter.zone or ALL_ZONES)
+    dd:SetDefaultText(state.filter.zone or allLabel())
     if dd.Update then dd:Update() end
   elseif dd.SetText then
-    dd:SetText(state.filter.zone or ALL_ZONES) -- fallback cycling button
+    dd:SetText(state.filter.zone or allLabel()) -- fallback cycling button
   end
 end
 
@@ -303,13 +358,23 @@ local function selectKind(kind)
   for _, tab in ipairs(frame.tabs) do
     if tab.kind == kind then tab:LockHighlight() else tab:UnlockHighlight() end
   end
+  -- one checkbox slot: "Hide friendly" for mob lists, "Hide SoD" for recipes
+  local cb = frame.hideFriendly
+  cb:SetShown(kind ~= "objs")
+  if kind == "used" then
+    cb.label:SetText("Hide SoD")
+    cb:SetChecked(state.filter.hideSoD)
+  else
+    cb.label:SetText("Hide friendly")
+    cb:SetChecked(state.filter.hideFriendly)
+  end
   buildSources()
   updateZoneDropdown()
   rebuildSourceView(true)
 end
 
 local function kindHasData(item, kind)
-  return (kind == "drops" and item.hasDrops) or (kind == "objs" and item.hasObjects) or (kind == "skin" and item.hasSkinning) or (kind == "pick" and item.hasPickpocket) or false
+  return (kind == "drops" and item.hasDrops) or (kind == "objs" and item.hasObjects) or (kind == "skin" and item.hasSkinning) or (kind == "pick" and item.hasPickpocket) or (kind == "used" and item.hasUsedIn) or false
 end
 
 local function selectItem(id)
@@ -371,13 +436,18 @@ local function restoreLayout()
   frame:ClearAllPoints()
   if w.point then frame:SetPoint(w.point, UIParent, w.relPoint or w.point, w.x or 0, w.y or 0) else frame:SetPoint("CENTER") end
   local ui = db().ui
-  if ui.sortKey then state.sort.key, state.sort.desc = ui.sortKey, ui.sortDesc and true or false end
+  if ui.sortKey then state.sorts.src.key, state.sorts.src.desc = ui.sortKey, ui.sortDesc and true or false end
+  if ui.usedSortKey then state.sorts.used.key, state.sorts.used.desc = ui.usedSortKey, ui.usedSortDesc and true or false end
   state.filter.hideFriendly = ui.hideFriendly and true or false
+  state.filter.hideSoD = ui.hideSoD and true or false
 end
 
 local function savePrefs()
   local ui = db().ui
-  ui.sortKey, ui.sortDesc, ui.hideFriendly = state.sort.key, state.sort.desc, state.filter.hideFriendly
+  ui.sortKey, ui.sortDesc = state.sorts.src.key, state.sorts.src.desc
+  ui.usedSortKey, ui.usedSortDesc = state.sorts.used.key, state.sorts.used.desc
+  ui.hideFriendly = state.filter.hideFriendly
+  ui.hideSoD = state.filter.hideSoD
 end
 
 ---------------------------------------------------------------- frame construction
@@ -388,7 +458,7 @@ local function makeZoneDropdown(parent)
       dd:SetWidth(170)
       dd:SetupMenu(function(_, root)
         if root.SetScrollMode then root:SetScrollMode(320) end
-        root:CreateRadio(ALL_ZONES, function() return state.filter.zone == nil end, function() setZoneFilter(nil) end)
+        root:CreateRadio(allLabel(), function() return state.filter.zone == nil end, function() setZoneFilter(nil) end)
         local counts, names = {}, {}
         for _, e in ipairs(state.all) do
           for z in pairs(e.zones) do
@@ -407,7 +477,7 @@ local function makeZoneDropdown(parent)
   -- Fallback: a button that cycles through zones.
   local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
   b:SetSize(170, 22)
-  b:SetText(ALL_ZONES)
+  b:SetText(allLabel())
   b:SetScript("OnClick", function()
     local names, seen = {}, {}
     for _, e in ipairs(state.all) do for z in pairs(e.zones) do if not seen[z] then seen[z] = true names[#names + 1] = z end end end
@@ -530,7 +600,7 @@ local function build()
   local prev
   for i, k in ipairs(KINDS) do
     local tab = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-    tab:SetSize(104, 22)
+    tab:SetSize(88, 22)
     tab:SetText(k.label)
     tab.kind = k.key
     if prev then tab:SetPoint("LEFT", prev, "RIGHT", 4, 0) else tab:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -8) end
@@ -577,7 +647,11 @@ local function build()
   hideFriendly.label:SetPoint("LEFT", hideFriendly, "RIGHT", 2, 0)
   hideFriendly.label:SetText("Hide friendly")
   hideFriendly:SetScript("OnClick", function(self)
-    state.filter.hideFriendly = self:GetChecked() and true or false
+    if state.kind == "used" then
+      state.filter.hideSoD = self:GetChecked() and true or false
+    else
+      state.filter.hideFriendly = self:GetChecked() and true or false
+    end
     savePrefs()
     rebuildSourceView(true)
   end)
@@ -602,8 +676,9 @@ local function build()
     h.arrow:SetPoint("LEFT", h.text, "RIGHT", 2, 0)
     h:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
     h:SetScript("OnClick", function()
-      if state.sort.key == key then state.sort.desc = not state.sort.desc
-      else state.sort.key, state.sort.desc = key, (key == "chance") end
+      local sort = currentSort()
+      if sort.key == key then sort.desc = not sort.desc
+      else sort.key, sort.desc = key, (key == "chance") end
       savePrefs()
       rebuildSourceView(true)
     end)
@@ -624,7 +699,15 @@ local function build()
   frame.sources = makeList(sourcesPanel, SOURCE_H, "DropperSourcesScroll",
     function(row)
       local e = row.entry
-      if not e or not ns.Map then return end
+      if not e then return end
+      if e.isRecipe then
+        local made = e.recipe and e.recipe.createdItem and DB.GetItem(e.recipe.createdItem)
+        if not made then return end
+        if IsModifiedClick("CHATLINK") then ChatEdit_InsertLink(itemLink(made)) return end
+        UI.Open(tostring(made.id))
+        return
+      end
+      if not ns.Map then return end
       local ok, err = e.isObject and ns.Map.ShowObject(e.id) or ns.Map.ShowNpc(e.id)
       if not ok and err then UIErrorsFrame:AddMessage("Dropper: " .. err, 1, 0.5, 0) end
     end,
@@ -632,6 +715,41 @@ local function build()
       local e = row.entry
       if not e then return end
       GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+      if e.isRecipe then
+        local r = e.recipe
+        if not r then return end
+        GameTooltip:SetText(r.name, 1, 0.82, 0)
+        GameTooltip:AddLine(r.profession .. (r.learnAt and ("  |cffffffff(learn at " .. r.learnAt .. ")|r") or "  |cff888888(learn-at skill unknown)|r"), 0.8, 0.8, 0.8)
+        if r.isNewInForever then
+          GameTooltip:AddLine("New in WoW: Forever", 0.2, 1, 0.6)
+        elseif r.isSoD then
+          GameTooltip:AddLine("Season of Discovery recipe in the client data; may not be obtainable in Forever", 0.6, 0.6, 0.6, true)
+        end
+        if (r.yellow or 0) > 0 or (r.grey or 0) > 0 then
+          GameTooltip:AddLine(string.format("|cffffff00yellow %d|r  |cff40c040green %d|r  |cff808080grey %d|r", r.yellow or 0, math.floor(((r.yellow or 0) + (r.grey or 0)) / 2), r.grey or 0), 1, 1, 1)
+        end
+        local made = r.createdItem and DB.GetItem(r.createdItem)
+        if made then GameTooltip:AddLine("Creates: " .. qcolor(made.name, made.quality) .. (r.createdCount > 1 and (" x" .. r.createdCount) or ""), 1, 1, 1) end
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine("Reagents:", 1, 0.82, 0)
+        for _, rg in ipairs(r.reagents) do
+          local it = DB.GetItem(rg.id)
+          local nm = it and qcolor(it.name, it.quality) or ("item " .. rg.id)
+          local mark = (state.item and rg.id == state.item.id) and "|cff33ccff> |r" or "  "
+          GameTooltip:AddLine(mark .. rg.count .. " x " .. nm, 1, 1, 1)
+        end
+        if r.teachItem then
+          local ti = DB.GetItem(r.teachItem)
+          GameTooltip:AddLine(" ")
+          GameTooltip:AddLine("Learned from: " .. (ti and qcolor(ti.name, ti.quality) or ("item " .. r.teachItem)), 0.9, 0.9, 0.9)
+        elseif r.learnAt then
+          GameTooltip:AddLine(" ")
+          GameTooltip:AddLine("Learned from a trainer", 0.9, 0.9, 0.9)
+        end
+        GameTooltip:AddLine("Click to look up the crafted item", 0.5, 0.8, 1)
+        GameTooltip:Show()
+        return
+      end
       local ent = e.isObject and DB.GetObject(e.id) or DB.GetNpc(e.id)
       if not ent then return end
       GameTooltip:SetText(ent.name, 1, 0.82, 0)

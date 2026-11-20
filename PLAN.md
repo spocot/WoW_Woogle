@@ -253,7 +253,14 @@ source badge.
 - v0.3: window is resizable (grip, min 480x480, size/position saved in `DropperDB`);
   the source list grows with the window; sortable columns (Source, Lvl, Zone, Chance);
   zone dropdown (modern `WowStyle1DropdownTemplate` menu with counts), name filter box,
-  "Hide friendly" toggle; sort and filter preferences persist. Awaiting in-game check.
+  "Hide friendly" toggle; sort and filter preferences persist. In-game check passed.
+- v0.4: "Used In" tab listing every recipe that uses the item (2,519 recipes from the
+  Forever client: 1,277 Classic, 935 new in Forever, 307 Season of Discovery leftovers that
+  may not be obtainable). Columns become Recipe / Skill / Profession / Needs; the zone
+  dropdown filters by profession; "Hide SoD" toggle; hover shows reagents, difficulty and
+  the pattern item that teaches it; click looks up the crafted item. Learn-at skill comes
+  from CMaNGOS trainers/pattern items (1,232 recipes); otherwise the yellow threshold is
+  shown as "~N". Awaiting in-game check.
 
 **Known gaps / next:**
 - 2,398 NPCs have no spawn coordinates (QuestieDB lacks them; e.g. summoned or

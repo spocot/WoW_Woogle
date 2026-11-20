@@ -76,6 +76,8 @@ for (const q of queries) {
   console.log(`\n/dropper ${q}   (${Date.now() - t} ms)\n  ` + out.join("\n  "));
   if (q === "linen cloth" && !out.some((l) => /Dropped by \(\d+/.test(l))) failed = true;
   if (q === "5191" && !out.some((l) => /Edwin VanCleef.*20%/.test(l))) failed = true;
+  if (/linen cloth$/.test(q) && !out.some((l) => /Used in \(\d+ recipes\)/.test(l))) failed = true;
+  if (/linen cloth$/.test(q) && !out.some((l) => /Bolt of Linen Cloth x2 \(Tailoring/.test(l))) failed = true;
 }
 run(`__tt = __runTooltip(2589)`);
 lua.lua_getglobal(L, to_luastring("__tt"));

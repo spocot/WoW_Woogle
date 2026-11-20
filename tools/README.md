@@ -22,6 +22,9 @@ node analyze.mjs    # optional statistics / spot checks (pass item ids as args)
 | `areaIdToUiMapId.lua`, `dungeons.lua` | QuestieDB `support/Forever/Zones` | AreaID -> UiMapID, instance names/entrances |
 | `classicItemDrops.lua` | QuestieDB `support/DropTables` | Wowhead-derived rates for quest items (off unless `DROPPER_USE_WOWHEAD=1`) |
 | `ItemSparse`, `Item`, `UiMap` CSV | wago.tools, product `wowf`, build `FOREVER_BUILD` | Forever item names/quality/class (incl. new 270000+ ids), map names |
+| `SpellReagents`, `SpellEffect`, `SkillLineAbility`, `SkillLine`, `SpellName` CSV | wago.tools, `wowf` build | recipes: reagents, created item/count, profession, yellow/grey difficulty |
+| `SkillLineAbility` CSV (Era) | wago.tools, `wow_classic_era` build `ERA_BUILD` | recipe origin: Classic vs Season of Discovery vs new in Forever |
+| `npc_trainer*`, `spell_template`, recipe items | CMaNGOS dump | recipe learn-at skill and the pattern/plans item that teaches it |
 
 Set `FOREVER_BUILD=1.60.1.xxxxx` to target another client build; `--force` re-downloads.
 
@@ -35,6 +38,10 @@ Each `Data/*.lua` file is a list of assignments into `DropperData.*` (created by
   (percent, 2 decimals), `q` = quest-only drop, `+N` = pruned rarer sources.
 - `Npcs.lua`: `N[id]={name, minLvl, maxLvl, rank, spawns, zoneUiMap, subName}` with spawns
   `"uiMapId:x,y|x,y;uiMapId:...;i<areaId>"` (`i` = inside that instance area).
+- Item field 11 `usedIn`: `"recipeSpellId:reagentCount;..."`.
+- `Recipes.lua`: `P[skillLineId]=name` and `R[spellId]={name, skillLine, learnAt, yellow, grey,
+  createdItem, createdCount, "reagent:n;...", teachItem, origin}` (origin 0 Classic, 1 SoD, 2 Forever;
+  learnAt 0 = unknown, typically starter or Forever-new recipes).
 - `Objects.lua`: `O[id]={name, spawns}`; `Instances.lua`: `D[areaId]={name, parentUiMap, "uiMap:x,y;..."}`;
   `UiMaps.lua`: `M[uiMapId]=name`; `Meta.lua`: build info and counts.
 

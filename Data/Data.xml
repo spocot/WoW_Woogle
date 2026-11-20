@@ -27,6 +27,7 @@
   <Script file="Npcs.lua"/>
   <Script file="Objects.lua"/>
   <Script file="Instances.lua"/>
+  <Script file="Recipes.lua"/>
   <Script file="UiMaps.lua"/>
   <Script file="Meta.lua"/>
 </Ui>

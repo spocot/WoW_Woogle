@@ -266,6 +266,119 @@ for (const r of itemTemplate.rows) {
   classicOnlyItems++;
 }
 
+// ---------------------------------------------------------------- recipes (Forever client DB2 + CMaNGOS learn-at)
+// Profession skill lines; class/spec lines, SoD engraving, companions and test lines are excluded.
+const PROFESSIONS = new Set([171, 164, 333, 202, 165, 197, 186, 185, 129, 40, 356, 182, 393]);
+const JUNK_NAME = /\[DNT\]|\(DND\)|\(Test\)|\bOLD\b|\bTEST\b|Deprecated|UNUSED|zzOLD/;
+const recipes = new Map(); // spellId -> { name, skill, learnAt, yellow, grey, item, count, reagents:[[id,n]], teachItem }
+const professionNames = new Map();
+let recipeStats = {};
+{
+  const csv = (k) => { const c = parseCsv(fs.readFileSync(inputPath(k), "utf8")); return { rows: c.rows, ix: (n) => csvIndex(c.header, n) }; };
+  const sl = csv("skillLine");
+  for (const r of sl.rows) { const id = Number(r[sl.ix("ID")]); if (PROFESSIONS.has(id)) professionNames.set(id, r[sl.ix("DisplayName_lang")]); }
+  const sn = csv("spellName");
+  const spellNames = new Map(sn.rows.map((r) => [Number(r[sn.ix("ID")]), r[sn.ix("Name_lang")]]));
+  const se = csv("spellEffect");
+  const creates = new Map();
+  for (const r of se.rows) {
+    if (Number(r[se.ix("Effect")]) !== 24) continue; // SPELL_EFFECT_CREATE_ITEM
+    const item = Number(r[se.ix("EffectItemType")]);
+    if (!item) continue;
+    const count = Math.max(1, Math.round(Number(r[se.ix("EffectBasePointsF")]) || 1));
+    creates.set(Number(r[se.ix("SpellID")]), { item, count });
+  }
+  const sla = csv("skillLineAbility");
+  const abilities = new Map();
+  for (const r of sla.rows) {
+    const skill = Number(r[sla.ix("SkillLine")]);
+    if (!PROFESSIONS.has(skill)) continue;
+    const spell = Number(r[sla.ix("Spell")]);
+    if (abilities.has(spell)) continue;
+    abilities.set(spell, { skill, minRank: Number(r[sla.ix("MinSkillLineRank")]), yellow: Number(r[sla.ix("TrivialSkillLineRankLow")]), grey: Number(r[sla.ix("TrivialSkillLineRankHigh")]) });
+  }
+
+  // learn-at skill: trainers (teach spell -> trigger -> recipe) and recipe items (RequiredSkillRank)
+  const teaches = new Map(); // teach spell -> recipe spell
+  const spellTpl = table("spell_template");
+  for (const r of spellTpl.rows) {
+    for (const i of [1, 2, 3]) {
+      if (spellTpl.col(r, "Effect" + i) === 36) { const t = spellTpl.col(r, "EffectTriggerSpell" + i); if (t) teaches.set(spellTpl.col(r, "Id"), t); }
+    }
+  }
+  const learnAt = new Map();
+  const setLearn = (recipe, v) => { if (v > 0 && (!learnAt.has(recipe) || v < learnAt.get(recipe))) learnAt.set(recipe, v); };
+  for (const t of ["npc_trainer", "npc_trainer_template"]) {
+    const tr = table(t);
+    for (const r of tr.rows) {
+      const spell = tr.col(r, "spell");
+      setLearn(teaches.get(spell) || spell, tr.col(r, "reqskillvalue"));
+    }
+  }
+  const teachItem = new Map();
+  for (const r of itemTemplate.rows) {
+    const c = (n) => itemTemplate.col(r, n);
+    if (c("class") !== 9) continue; // recipe items
+    for (const s of [c("spellid_1"), c("spellid_2")]) {
+      if (!s || s === 483) continue; // 483 = generic "Learning"
+      const recipe = teaches.get(s) || s;
+      if (!teachItem.has(recipe)) teachItem.set(recipe, c("entry"));
+      setLearn(recipe, c("RequiredSkillRank"));
+    }
+  }
+
+  // Origin: 0 = Classic, 1 = Season of Discovery (in the Era client, high spell id), 2 = new in Forever.
+  const eraSla = csv("eraSkillLineAbility");
+  const inEra = new Set(eraSla.rows.map((r) => Number(r[eraSla.ix("Spell")])));
+  const originOf = (spell) => (inEra.has(spell) ? (spell < 400000 ? 0 : 1) : 2);
+
+  const sr = csv("spellReagents");
+  let skippedJunk = 0, skippedNoProf = 0;
+  for (const r of sr.rows) {
+    const spell = Number(r[sr.ix("SpellID")]);
+    const ab = abilities.get(spell);
+    if (!ab) { skippedNoProf++; continue; }
+    const name = spellNames.get(spell) || "";
+    if (!name || JUNK_NAME.test(name)) { skippedJunk++; continue; }
+    const reagents = [];
+    for (let i = 0; i < 8; i++) {
+      const it = Number(r[sr.ix("Reagent_" + i)]), n = Number(r[sr.ix("ReagentCount_" + i)]);
+      if (it > 0 && n > 0) reagents.push([it, n]);
+    }
+    if (!reagents.length) continue;
+    const made = creates.get(spell);
+    recipes.set(spell, {
+      name, skill: ab.skill,
+      learnAt: learnAt.get(spell) || (ab.minRank > 1 ? ab.minRank : 0),
+      yellow: ab.yellow, grey: ab.grey,
+      item: made ? made.item : 0, count: made ? made.count : 0,
+      reagents, teachItem: teachItem.get(spell) || 0,
+      origin: originOf(spell),
+    });
+  }
+  const all = [...recipes.values()];
+  recipeStats = {
+    recipes: recipes.size, skippedJunk, skippedNoProf,
+    withLearnAt: all.filter((x) => x.learnAt).length, withTeachItem: all.filter((x) => x.teachItem).length,
+    recipesClassic: all.filter((x) => x.origin === 0).length, recipesSoD: all.filter((x) => x.origin === 1).length, recipesForever: all.filter((x) => x.origin === 2).length,
+  };
+}
+// reagent item -> [{ spell, n }]
+const usedIn = new Map();
+for (const [spell, rec] of recipes) {
+  for (const [it, n] of rec.reagents) (usedIn.get(it) || usedIn.set(it, []).get(it)).push({ spell, n });
+}
+function encodeUsedIn(itemId) {
+  const list = usedIn.get(itemId);
+  if (!list) return null;
+  list.sort((a, b) => {
+    const ra = recipes.get(a.spell), rb = recipes.get(b.spell);
+    const sa = ra.learnAt || ra.yellow || 0, sb = rb.learnAt || rb.yellow || 0;
+    return ra.skill - rb.skill || (ra.origin === 1) - (rb.origin === 1) || sa - sb || a.spell - b.spell;
+  });
+  return list.map((u) => `${u.spell}:${u.n}`).join(";");
+}
+
 // ---------------------------------------------------------------- emit
 fs.rmSync(DATA_DIR, { recursive: true, force: true });
 fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -324,7 +437,7 @@ for (const id of [...items.keys()].sort((a, b) => a - b)) {
   const b = Math.floor(id / 10000);
   (bucketed.get(b) || bucketed.set(b, []).get(b)).push(id);
 }
-let itemsWithAnySource = 0, dropPairs = 0;
+let itemsWithAnySource = 0, dropPairs = 0, itemsUsedInRecipes = 0;
 for (const [b, ids] of bucketed) {
   const lines = ["local I = DropperData.items"];
   for (const id of ids) {
@@ -334,9 +447,11 @@ for (const [b, ids] of bucketed) {
     const objs = s ? encodeSources(s.objs, id, false) : null;
     const skin = s ? encodeSources(s.skin, id, false) : null;
     const pick = s ? encodeSources(s.pick, id, false) : null;
+    const used = encodeUsedIn(id);
     if (drops || objs || skin || pick) itemsWithAnySource++;
+    if (used) itemsUsedInRecipes++;
     if (s) dropPairs += s.drops.length;
-    lines.push(`I[${id}]=${luaRow([it.name, it.q, it.cls, it.sub, it.ilvl, it.rlvl, drops, objs, skin, pick])}`);
+    lines.push(`I[${id}]=${luaRow([it.name, it.q, it.cls, it.sub, it.ilvl, it.rlvl, drops, objs, skin, pick, used])}`);
   }
   writeData(`Items_${String(b).padStart(2, "0")}`, lines.join("\n") + "\n");
 }
@@ -373,6 +488,16 @@ const orphanItems = [...itemSources.keys()].filter((id) => !items.has(id));
   writeData("Instances", lines.join("\n") + "\n");
 }
 {
+  // R[spellId]={name, skillLineId, learnAt, yellow, grey, createdItem, createdCount, "reagent:n;...", teachItem, origin}
+  const lines = ["local R = DropperData.recipes", "local P = DropperData.professions"];
+  for (const [id, name] of [...professionNames].sort((a, b) => a[0] - b[0])) lines.push(`P[${id}]=${luaString(name)}`);
+  for (const id of [...recipes.keys()].sort((a, b) => a - b)) {
+    const r = recipes.get(id);
+    lines.push(`R[${id}]=${luaRow([r.name, r.skill, r.learnAt || 0, r.yellow || 0, r.grey || 0, r.item || 0, r.count || 0, r.reagents.map(([i, n]) => `${i}:${n}`).join(";"), r.teachItem || 0, r.origin || null])}`);
+  }
+  writeData("Recipes", lines.join("\n") + "\n");
+}
+{
   const h = uiMapCsv.header;
   const iName = csvIndex(h, "Name_lang"), iId = csvIndex(h, "ID");
   const lines = ["local M = DropperData.uiMapNames"];
@@ -383,9 +508,9 @@ const orphanItems = [...itemSources.keys()].filter((id) => !items.has(id));
 const meta = {
   generated: new Date().toISOString(),
   foreverBuild: FOREVER_BUILD,
-  sources: ["cmangos/classic-db (GPLv3)", "Questie/QuestieDB data/Forever (GPLv3)", "wago.tools ItemSparse/Item/UiMap " + FOREVER_BUILD],
+  sources: ["cmangos/classic-db (GPLv3)", "Questie/QuestieDB data/Forever (GPLv3)", "wago.tools ItemSparse/Item/UiMap/Spell*/SkillLine* " + FOREVER_BUILD],
   pruning: { minChance: MIN_CHANCE, keepTop: KEEP_TOP, maxSources: MAX_SOURCES, prunedPairs },
-  counts: { items: items.size, itemsWithAnySource, dropPairs, npcs: npcs.size, npcWithSpawns, npcQuestieOnly, objects: objects.size, classicOnlyItems, orphanLootItems: orphanItems.length },
+  counts: { items: items.size, itemsWithAnySource, dropPairs, npcs: npcs.size, npcWithSpawns, npcQuestieOnly, objects: objects.size, classicOnlyItems, orphanLootItems: orphanItems.length, itemsUsedInRecipes, ...recipeStats },
 };
 writeData("Meta", `DropperData.meta=${JSON.stringify(meta).replace(/"(\w+)":/g, "$1=").replace(/\[/g, "{").replace(/\]/g, "}")}\n`);
 
