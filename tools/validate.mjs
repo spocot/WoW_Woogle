@@ -88,6 +88,18 @@ for (const [id, row] of items) {
     if (!rec[7].split(";").includes(`${id}:${n}`)) missingBackref++;
   }
 }
+let madePairs = 0, badMade = 0;
+for (const [id, row] of items) {
+  if (!row[11]) continue;
+  for (const spell of row[11].split(";").map(Number)) {
+    madePairs++;
+    const rec = recipes.get(spell);
+    if (!rec || rec[5] !== id) badMade++;
+  }
+}
+check(badMade === 0, `${badMade} created-by entries don't match the recipe's created item`);
+check(items.get(4305) && /(^|;)3839(;|$)/.test(items.get(4305)[11] || ""), "Bolt of Silk Cloth (4305) should be created by recipe 3839");
+check(items.get(12640) && items.get(12640)[11], "Lionheart Helm (12640) should have a created-by recipe");
 check(danglingRecipe === 0, `${danglingRecipe} used-in entries reference unknown recipes`);
 check(missingBackref === 0, `${missingBackref} used-in entries not matching the recipe's reagent list`);
 const linenUsed = items.get(2589) && items.get(2589)[10];
@@ -134,6 +146,6 @@ const copper = [...objects.values()].filter((o) => o[0] === "Copper Vein");
 check(copper.length > 0 && copper.some((o) => o[1]), "Copper Vein objects with spawns expected");
 check(instances.get(1581) && instances.get(1581)[0] === "The Deadmines", "Deadmines instance entry expected");
 
-console.log({ items: items.size, itemsWithDrops: [...items.values()].filter((r) => r[6]).length, pairs, npcs: npcs.size, npcsWithSpawns, spawnPts, badUiMap, objects: objects.size, instances: instances.size, uiMaps: uiMaps.size, recipes: recipes.size, professions: professions.size, usedPairs });
+console.log({ items: items.size, itemsWithDrops: [...items.values()].filter((r) => r[6]).length, pairs, npcs: npcs.size, npcsWithSpawns, spawnPts, badUiMap, objects: objects.size, instances: instances.size, uiMaps: uiMaps.size, recipes: recipes.size, professions: professions.size, usedPairs, madePairs });
 if (failures.length) { console.error("FAILED:\n - " + failures.slice(0, 30).join("\n - ")); process.exit(1); }
 console.log("validate: OK");

@@ -368,6 +368,20 @@ const usedIn = new Map();
 for (const [spell, rec] of recipes) {
   for (const [it, n] of rec.reagents) (usedIn.get(it) || usedIn.set(it, []).get(it)).push({ spell, n });
 }
+// crafted item -> [spell] (recipes that create it)
+const createdBy = new Map();
+for (const [spell, rec] of recipes) {
+  if (rec.item) (createdBy.get(rec.item) || createdBy.set(rec.item, []).get(rec.item)).push(spell);
+}
+function encodeCreatedBy(itemId) {
+  const list = createdBy.get(itemId);
+  if (!list) return null;
+  list.sort((a, b) => {
+    const ra = recipes.get(a), rb = recipes.get(b);
+    return (ra.origin === 1) - (rb.origin === 1) || ra.skill - rb.skill || (ra.learnAt || ra.yellow || 0) - (rb.learnAt || rb.yellow || 0) || a - b;
+  });
+  return list.join(";");
+}
 function encodeUsedIn(itemId) {
   const list = usedIn.get(itemId);
   if (!list) return null;
@@ -437,7 +451,7 @@ for (const id of [...items.keys()].sort((a, b) => a - b)) {
   const b = Math.floor(id / 10000);
   (bucketed.get(b) || bucketed.set(b, []).get(b)).push(id);
 }
-let itemsWithAnySource = 0, dropPairs = 0, itemsUsedInRecipes = 0;
+let itemsWithAnySource = 0, dropPairs = 0, itemsUsedInRecipes = 0, itemsCrafted = 0;
 for (const [b, ids] of bucketed) {
   const lines = ["local I = DropperData.items"];
   for (const id of ids) {
@@ -448,10 +462,12 @@ for (const [b, ids] of bucketed) {
     const skin = s ? encodeSources(s.skin, id, false) : null;
     const pick = s ? encodeSources(s.pick, id, false) : null;
     const used = encodeUsedIn(id);
+    const made = encodeCreatedBy(id);
     if (drops || objs || skin || pick) itemsWithAnySource++;
     if (used) itemsUsedInRecipes++;
+    if (made) itemsCrafted++;
     if (s) dropPairs += s.drops.length;
-    lines.push(`I[${id}]=${luaRow([it.name, it.q, it.cls, it.sub, it.ilvl, it.rlvl, drops, objs, skin, pick, used])}`);
+    lines.push(`I[${id}]=${luaRow([it.name, it.q, it.cls, it.sub, it.ilvl, it.rlvl, drops, objs, skin, pick, used, made])}`);
   }
   writeData(`Items_${String(b).padStart(2, "0")}`, lines.join("\n") + "\n");
 }
@@ -510,7 +526,7 @@ const meta = {
   foreverBuild: FOREVER_BUILD,
   sources: ["cmangos/classic-db (GPLv3)", "Questie/QuestieDB data/Forever (GPLv3)", "wago.tools ItemSparse/Item/UiMap/Spell*/SkillLine* " + FOREVER_BUILD],
   pruning: { minChance: MIN_CHANCE, keepTop: KEEP_TOP, maxSources: MAX_SOURCES, prunedPairs },
-  counts: { items: items.size, itemsWithAnySource, dropPairs, npcs: npcs.size, npcWithSpawns, npcQuestieOnly, objects: objects.size, classicOnlyItems, orphanLootItems: orphanItems.length, itemsUsedInRecipes, ...recipeStats },
+  counts: { items: items.size, itemsWithAnySource, dropPairs, npcs: npcs.size, npcWithSpawns, npcQuestieOnly, objects: objects.size, classicOnlyItems, orphanLootItems: orphanItems.length, itemsUsedInRecipes, itemsCrafted, ...recipeStats },
 };
 writeData("Meta", `DropperData.meta=${JSON.stringify(meta).replace(/"(\w+)":/g, "$1=").replace(/\[/g, "{").replace(/\]/g, "}")}\n`);
 

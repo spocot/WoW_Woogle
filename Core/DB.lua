@@ -60,7 +60,17 @@ function DB.GetItem(id)
   if not row then return nil end
   return { id = id, name = row[1], quality = row[2], class = row[3], subclass = row[4], itemLevel = row[5], requiredLevel = row[6],
            hasDrops = row[7] ~= nil, hasObjects = row[8] ~= nil, hasSkinning = row[9] ~= nil, hasPickpocket = row[10] ~= nil,
-           hasUsedIn = row[11] ~= nil }
+           hasUsedIn = row[11] ~= nil, hasCreatedBy = row[12] ~= nil }
+end
+
+-- Recipes that create this item: { {id = recipeSpellId}, ... }
+function DB.GetCreatedBy(itemId)
+  local row = data.items[itemId]
+  local str = row and row[12]
+  if not str then return nil end
+  local list = {}
+  for spell in gmatch(str, "%d+") do list[#list + 1] = { id = tonumber(spell) } end
+  return list
 end
 
 -- Recipes this item is a reagent for: { {id = recipeSpellId, count = reagentsNeeded}, ... }

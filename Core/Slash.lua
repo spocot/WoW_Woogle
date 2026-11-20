@@ -50,6 +50,20 @@ local function showItem(id, maxRows)
       if #list > maxRows then msg(string.format("    ... %d more (/dropper %d opens the full list)", #list - maxRows, id)) end
     end
   end
+  local madeBy = DB.GetCreatedBy(id)
+  if madeBy and #madeBy > 0 then
+    shown = true
+    msg(string.format("  |cffffd100Created by|r (%d recipes):", #madeBy))
+    for i = 1, math.min(maxRows, #madeBy) do
+      local r = DB.GetRecipe(madeBy[i].id)
+      if r then
+        local skill = r.learnAt and (" " .. r.learnAt) or ""
+        local tag = r.isNewInForever and " |cff33ff99New|r" or (r.isSoD and " |cff888888SoD|r" or "")
+        local teach = r.teachItem and DB.GetItem(r.teachItem)
+        msg(string.format("    %s |cff888888(%s%s)|r%s%s", r.name, r.profession, skill, tag, teach and (" from " .. colorName(teach.name, teach.quality)) or ""))
+      end
+    end
+  end
   local used = DB.GetUsedIn(id)
   if used and #used > 0 then
     msg(string.format("  |cffffd100Used in|r (%d recipes):", #used))

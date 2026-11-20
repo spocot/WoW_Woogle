@@ -260,7 +260,13 @@ source badge.
   dropdown filters by profession; "Hide SoD" toggle; hover shows reagents, difficulty and
   the pattern item that teaches it; click looks up the crafted item. Learn-at skill comes
   from CMaNGOS trainers/pattern items (1,232 recipes); otherwise the yellow threshold is
-  shown as "~N". Awaiting in-game check.
+  shown as "~N". In-game check passed.
+- v0.5: "Created By" tab (2,009 craftable items) with recipe, reagent summary, skill,
+  profession and output count; clicking a row opens the pattern/plans item that teaches
+  it, so its drop sources are one click away. Back button (left of the search box) with a
+  50-entry history covering searches, result clicks and recipe navigation; restores the
+  previous search text and tab. Tabs pack left to right and only show when they have
+  data. Awaiting in-game check.
 
 **Known gaps / next:**
 - 2,398 NPCs have no spawn coordinates (QuestieDB lacks them; e.g. summoned or

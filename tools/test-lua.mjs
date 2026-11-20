@@ -78,6 +78,7 @@ for (const q of queries) {
   if (q === "5191" && !out.some((l) => /Edwin VanCleef.*20%/.test(l))) failed = true;
   if (/linen cloth$/.test(q) && !out.some((l) => /Used in \(\d+ recipes\)/.test(l))) failed = true;
   if (/linen cloth$/.test(q) && !out.some((l) => /Bolt of Linen Cloth x2 \(Tailoring/.test(l))) failed = true;
+  if (/lionheart helm$/.test(q) && !out.some((l) => /Lionheart Helm \(Blacksmithing 300\).*from Plans: Lionheart Helm/.test(l))) failed = true;
 }
 run(`__tt = __runTooltip(2589)`);
 lua.lua_getglobal(L, to_luastring("__tt"));

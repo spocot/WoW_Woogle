@@ -38,7 +38,7 @@ Each `Data/*.lua` file is a list of assignments into `DropperData.*` (created by
   (percent, 2 decimals), `q` = quest-only drop, `+N` = pruned rarer sources.
 - `Npcs.lua`: `N[id]={name, minLvl, maxLvl, rank, spawns, zoneUiMap, subName}` with spawns
   `"uiMapId:x,y|x,y;uiMapId:...;i<areaId>"` (`i` = inside that instance area).
-- Item field 11 `usedIn`: `"recipeSpellId:reagentCount;..."`.
+- Item field 11 `usedIn`: `"recipeSpellId:reagentCount;..."`; field 12 `createdBy`: `"recipeSpellId;..."`.
 - `Recipes.lua`: `P[skillLineId]=name` and `R[spellId]={name, skillLine, learnAt, yellow, grey,
   createdItem, createdCount, "reagent:n;...", teachItem, origin}` (origin 0 Classic, 1 SoD, 2 Forever;
   learnAt 0 = unknown, typically starter or Forever-new recipes).
