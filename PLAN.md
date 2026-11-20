@@ -266,7 +266,7 @@ source badge.
   it, so its drop sources are one click away. Back button (left of the search box) with a
   50-entry history covering searches, result clicks and recipe navigation; restores the
   previous search text and tab. Tabs pack left to right and only show when they have
-  data. Awaiting in-game check.
+  data. In-game check passed.
 
 **Known gaps / next:**
 - 2,398 NPCs have no spawn coordinates (QuestieDB lacks them; e.g. summoned or
