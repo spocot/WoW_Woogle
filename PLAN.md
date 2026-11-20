@@ -267,6 +267,16 @@ source badge.
   50-entry history covering searches, result clicks and recipe navigation; restores the
   previous search text and tab. Tabs pack left to right and only show when they have
   data. In-game check passed.
+- v0.6: loot recorder (`Recorder/LootRecorder.lua`, account-wide in `DropperDB.rec`).
+  Records each looted corpse/object by source GUID: drops, skinning (new items on an
+  already-looted corpse), pickpocket (Pick Pocket cast in the last 3 s) and gathering
+  objects; reopened corpses are not counted twice; fishing is ignored. Keeps up to 40
+  positions per mob per map, names/levels of mobs and names of items missing from the
+  bundled data. Lookups merge it: your rate (corpses with the item / corpses looted)
+  replaces the Classic rate after 10 corpses and shows in blue; mobs and items only you
+  have seen become searchable; mobs without bundled coordinates get yours. Rates are per
+  looted corpse, so mobs that often leave no loot read high. `/dropper recorder
+  [on|off|reset]`. Simulated session passes in the VM test. Awaiting in-game check.
 
 **Known gaps / next:**
 - 2,398 NPCs have no spawn coordinates (QuestieDB lacks them; e.g. summoned or

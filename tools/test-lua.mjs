@@ -21,8 +21,9 @@ SlashCmdList = {}
 Enum = { TooltipDataType = { Item = 0 } }
 C_Map = { GetMapInfo = function(id) return { name = "map" .. id } end }
 UnitFactionGroup = function() return "Alliance" end
-strsplit = function(sep, s) local t = {} for p in string.gmatch(s, "[^" .. sep .. "]+") do t[#t+1] = p end return unpack and unpack(t) or table.unpack(t) end
 unpack = unpack or table.unpack
+-- like the client: keeps empty fields and returns every part
+strsplit = function(sep, s) local t = {} for p in string.gmatch(s .. sep, "(.-)" .. sep:gsub("%p", "%%%0")) do t[#t+1] = p end return unpack(t) end
 local tooltipCalls = {}
 TooltipDataProcessor = { AddTooltipPostCall = function(kind, fn) __tooltipFn = fn end }
 function __runTooltip(itemId)
@@ -87,5 +88,67 @@ lua.lua_pushnil(L);
 while (lua.lua_next(L, -2) !== 0) { ttLines.push(to_jsstring(lua.lua_tostring(L, -1))); lua.lua_pop(L, 1); }
 console.log("\ntooltip(2589):\n  " + ttLines.map((l) => l.replace(/\|c[0-9a-f]{8}/gi, "").replace(/\|r/g, "")).join("\n  "));
 if (!ttLines.some((l) => /Dropped by/.test(l))) failed = true;
+// ---- loot recorder: simulate a looting session and check the merged lookups
+run(`
+local R, DB, S = Dropper.Recorder, Dropper.DB, Dropper.Search
+DropperDB = {}
+R.Init(DropperDB)
+local function guid(npc, n) return "Creature-0-1-0-0-" .. npc .. "-" .. n end
+local function check(cond, msg) if not cond then error("recorder test: " .. msg, 2) end end
+-- Forever-new mob 999001 with a new item 299999 in 3 of 12 corpses; every corpse has money
+R.NoteNpc(999001, "Test Murloc", 12)
+for i = 1, 12 do
+  local slots = { { sources = { { guid = guid(999001, i) } } } } -- money
+  if i % 4 == 0 then slots[2] = { itemId = 299999, name = "Test Fin", quality = 2, sources = { { guid = guid(999001, i), qty = 1 } } } end
+  R.Record({ slots = slots, pos = { uiMap = 1429, x = 40 + i, y = 50 } })
+end
+-- reopening corpse 4 (same contents) must not count again
+R.Record({ slots = { { itemId = 299999, name = "Test Fin", quality = 2, sources = { { guid = guid(999001, 4), qty = 1 } } } } })
+check(DropperDB.rec.drops[999001].n == 12, "reopen counted twice: n=" .. DropperDB.rec.drops[999001].n)
+-- skinning corpse 4 yields Light Leather (2318): new items on a looted corpse = skin
+R.Record({ slots = { { itemId = 2318, name = "Light Leather", quality = 1, sources = { { guid = guid(999001, 4), qty = 2 } } } } })
+-- pickpocket a live one
+R.Record({ pickpocket = true, slots = { { itemId = 5364, name = "Dry Salt Lick", quality = 0, sources = { { guid = guid(999001, 50) } } } } })
+-- VanCleef (639): Classic Cruel Barb 20%; 10 corpses with 5 barbs -> your rate 50% replaces it
+for i = 1, 10 do
+  local slots = { { sources = { { guid = guid(639, i) } } } }
+  if i <= 5 then slots[2] = { itemId = 5191, name = "Cruel Barb", quality = 3, sources = { { guid = guid(639, i) } } } end
+  R.Record({ slots = slots })
+end
+-- a gameobject
+R.Record({ slots = { { itemId = 2770, name = "Copper Ore", quality = 1, sources = { { guid = "GameObject-0-1-0-0-1731-77" } } } }, pos = { uiMap = 1411, x = 55, y = 60 } })
+
+local fin = DB.GetItem(299999)
+check(fin and fin.name == "Test Fin" and fin.hasDrops and fin.recordedOnly, "recorded-only item lookup")
+local src = DB.GetSources(299999, "drops")
+check(src and #src == 1 and src[1].id == 999001 and src[1].fromRecord and math.abs(src[1].chance - 25) < 0.01, "recorded-only source rate")
+local mob = DB.GetNpc(999001)
+check(mob and mob.name == "Test Murloc" and mob.spawns and mob.spawns[1429] and #mob.spawns[1429] == 12, "recorded mob name/positions")
+check(DB.DescribeLocation(mob) == "Elwynn Forest", "recorded mob location: " .. DB.DescribeLocation(mob))
+check(DB.GetItem(2318).hasSkinning, "skinning recorded")
+local skin = DB.GetSources(2318, "skin")
+local foundSkin = false
+for _, s in ipairs(skin) do if s.id == 999001 and s.recordedOnly then foundSkin = true end end
+check(foundSkin, "skin source merged")
+check(DropperDB.rec.drops[999001].i[2318] == nil, "skinned leather must not count as a drop")
+check(DB.GetItem(5364).hasPickpocket and DropperDB.rec.pick[999001], "pickpocket recorded")
+local barb = DB.GetSources(5191, "drops")
+check(barb[1].id == 639 and barb[1].fromRecord and math.abs(barb[1].chance - 50) < 0.01 and barb[1].classicChance == 20, "own rate replaces Classic after 10 corpses")
+check(#S.Find("test fin") == 1 and S.Find("test fin")[1].id == 299999, "search finds recorded-only item")
+check(DropperDB.rec.objs[1731] and DropperDB.rec.objs[1731].n == 1, "object loot recorded")
+local st = R.Stats()
+check(st.corpses == 22 and st.newNpcs == 1, "stats corpses=" .. tostring(st.corpses))
+`);
+for (const q of ["recorder", "chat 299999", "chat cruel barb"]) {
+  const out = slash(q);
+  console.log(`\n/dropper ${q}\n  ` + out.join("\n  "));
+  if (q === "chat 299999" && !out.some((l) => /Test Murloc \[12\] \(Elwynn Forest\) 25% \(you 3\/12\)/.test(l))) failed = true;
+  if (q === "chat cruel barb" && !out.some((l) => /Edwin VanCleef.*50% \(you 5\/10\)/.test(l))) failed = true;
+  if (q === "recorder" && !out.some((l) => /22 corpses from 2 mobs/.test(l))) failed = true;
+}
+run(`Dropper.Recorder.Reset()`);
+const afterReset = slash("chat cruel barb");
+if (!afterReset.some((l) => /Edwin VanCleef.*20%$/.test(l))) { console.error("reset did not restore Classic rate"); failed = true; }
+
 if (failed) { console.error("\nTEST FAILED"); process.exit(1); }
 console.log("\ntest-lua: OK");

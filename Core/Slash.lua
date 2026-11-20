@@ -17,11 +17,18 @@ local function fmtChance(c)
   return string.format("%.2f%%", c)
 end
 
+-- "12% (you 3/25)" when your own loot is the source of the rate, "12%" otherwise
+local function chanceText(s)
+  local c = fmtChance(s.chance)
+  if s.fromRecord then return "|cff33ccff" .. c .. " (you " .. (s.seen or 0) .. "/" .. (s.looted or 0) .. ")|r" end
+  return c
+end
+
 local function describeSource(s, isObject)
   if isObject then
     local o = DB.GetObject(s.id)
     if not o then return "object " .. s.id end
-    return string.format("%s (%s) %s", o.name, DB.DescribeLocation(o), fmtChance(s.chance))
+    return string.format("%s (%s) %s", o.name, DB.DescribeLocation(o), chanceText(s))
   end
   local n = DB.GetNpc(s.id)
   if not n then return "npc " .. s.id end
@@ -29,7 +36,32 @@ local function describeSource(s, isObject)
   local rank = n.rankName ~= "" and (" " .. n.rankName) or ""
   local quest = s.quest and " |cffffff00(quest)|r" or ""
   local friendly = (s.farmable == false) and " |cff888888(friendly)|r" or ""
-  return string.format("%s [%s%s] (%s) %s%s%s", n.name, lvl, rank, DB.DescribeLocation(n), fmtChance(s.chance), quest, friendly)
+  return string.format("%s [%s%s] (%s) %s%s%s", n.name, lvl, rank, DB.DescribeLocation(n), chanceText(s), quest, friendly)
+end
+
+local function recorderCommand(args)
+  local R = ns.Recorder
+  if not R or not R.IsReady() then msg("loot recorder not loaded yet") return end
+  if args == "on" or args == "off" then
+    R.SetEnabled(args == "on")
+    msg("loot recorder " .. (args == "on" and "|cff33ff99on|r" or "|cffff5555off|r"))
+    return
+  end
+  if args == "reset" then
+    msg("this deletes everything the recorder has stored. Type |cffffd100/dropper recorder reset confirm|r to do it.")
+    return
+  end
+  if args == "reset confirm" then
+    R.Reset()
+    msg("loot recorder data cleared")
+    return
+  end
+  local s = R.Stats()
+  msg(string.format("loot recorder is %s: %d corpses from %d mobs, %d objects, %d items seen.",
+    s.enabled and "|cff33ff99on|r" or "|cffff5555off|r", s.corpses or 0, s.npcs or 0, s.objects or 0, s.items or 0))
+  msg(string.format("  %d mobs and %d items not in the bundled data. Your rate replaces the Classic one after %d corpses.",
+    s.newNpcs or 0, s.newItems or 0, R.MIN_SAMPLES))
+  msg("  /dropper recorder on | off | reset")
 end
 
 local function showItem(id, maxRows)
@@ -84,7 +116,12 @@ end
 local function handler(input)
   input = (input or ""):gsub("^%s+", ""):gsub("%s+$", "")
   if input == "help" then
-    msg("usage: /dropper [item name|link|id] opens the window  |  /dropper chat <query> prints to chat  |  /dropper stats")
+    msg("usage: /dropper [item name|link|id] opens the window  |  /dropper chat <query> prints to chat  |  /dropper stats  |  /dropper recorder")
+    return
+  end
+  local recArgs = input:match("^recorder%s*(.*)$")
+  if recArgs then
+    recorderCommand((recArgs:gsub("%s+$", "")))
     return
   end
   if input == "" then

@@ -78,7 +78,8 @@ end
 -- Enrich a raw source with everything the list needs to show, filter and sort.
 local function enrich(s, isObject)
   local e = isObject and DB.GetObject(s.id) or DB.GetNpc(s.id)
-  local entry = { id = s.id, chance = s.chance, quest = s.quest, isObject = isObject, zones = {} }
+  local entry = { id = s.id, chance = s.chance, quest = s.quest, isObject = isObject, zones = {},
+                  classicChance = s.classicChance, seen = s.seen, looted = s.looted, fromRecord = s.fromRecord, recordedOnly = s.recordedOnly }
   if not e then
     entry.name, entry.lname, entry.level, entry.levelText, entry.zone, entry.rankName = "#" .. s.id, "#" .. s.id, 0, "", "", ""
     return entry
@@ -334,7 +335,9 @@ local function refreshSources()
       if e.isRecipe then
         row.right:SetText("x" .. e.chance)
       else
-        row.right:SetText(fmtChance(e.chance) .. (e.quest and " |cffffff00Q|r" or ""))
+        local chance = fmtChance(e.chance)
+        if e.fromRecord then chance = "|cff33ccff" .. chance .. "|r" end -- your own loot
+        row.right:SetText(chance .. (e.quest and " |cffffff00Q|r" or ""))
       end
       row:Show()
     else
@@ -351,7 +354,11 @@ local function refreshSources()
     elseif mode() == "made" then
       note = string.format("%d recipes%s. Click a row to look up the pattern or plans that teach it.", #state.all, filtered)
     else
-      note = string.format("%d sources%s%s. Click a row to show spawn points on the map.", #state.all, filtered, state.more > 0 and (" (+" .. state.more .. " rarer not listed)") or "")
+      local anyRecorded = false
+      for _, e in ipairs(state.all) do if e.fromRecord then anyRecorded = true break end end
+      note = string.format("%d sources%s%s. Click a row to show spawn points on the map.%s", #state.all, filtered,
+        state.more > 0 and (" (+" .. state.more .. " rarer not listed)") or "",
+        anyRecorded and " |cff33ccffBlue|r = rate from your own loot." or "")
     end
   end
   frame.sourceNote:SetText(note or "")
@@ -868,7 +875,18 @@ local function build()
         end
       end
       GameTooltip:AddLine(" ")
-      GameTooltip:AddLine("Chance: " .. fmtChance(e.chance) .. (e.quest and " (quest drop)" or "") .. "  |cff888888Classic data|r", 0.9, 0.9, 0.9)
+      if e.looted then
+        GameTooltip:AddLine(string.format("Your loot: %d of %d corpses (%s)", e.seen or 0, e.looted, fmtChance((e.seen or 0) / e.looted * 100)), 0.2, 0.8, 1)
+        if not e.fromRecord then
+          GameTooltip:AddLine(string.format("Used once you have looted %d", ns.Recorder and ns.Recorder.MIN_SAMPLES or 10), 0.5, 0.5, 0.5)
+        end
+      end
+      if e.classicChance then
+        GameTooltip:AddLine("Classic data: " .. fmtChance(e.classicChance) .. (e.quest and " (quest drop)" or ""), 0.9, 0.9, 0.9)
+      elseif e.recordedOnly then
+        GameTooltip:AddLine("Not in the bundled data: seen only in your own loot", 0.6, 0.6, 0.6)
+      end
+      if ent.recordedSpawns then GameTooltip:AddLine("Location from where you looted it", 0.6, 0.6, 0.6) end
       GameTooltip:AddLine("Click to show on the map", 0.5, 0.8, 1)
       GameTooltip:Show()
     end,

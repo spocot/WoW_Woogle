@@ -24,7 +24,11 @@ local function onItemTooltip(tooltip, tooltipData)
     local n = DB.GetNpc(s.id)
     if n then
       local where = DB.DescribeLocation(n)
-      tooltip:AddDoubleLine("  " .. n.name .. " |cff888888(" .. where .. ")|r", fmtChance(s.chance), 0.8, 0.8, 0.8, 1, 1, 1)
+      if s.fromRecord then
+        tooltip:AddDoubleLine("  " .. n.name .. " |cff888888(" .. where .. ")|r", fmtChance(s.chance), 0.8, 0.8, 0.8, 0.2, 0.8, 1)
+      else
+        tooltip:AddDoubleLine("  " .. n.name .. " |cff888888(" .. where .. ")|r", fmtChance(s.chance), 0.8, 0.8, 0.8, 1, 1, 1)
+      end
     end
   end
   local rest = #list - MAX_LINES + (more or 0)

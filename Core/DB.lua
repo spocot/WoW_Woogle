@@ -55,11 +55,22 @@ local function decodeSpawns(str)
   return spawns, instances
 end
 
+local function rec() return ns.Recorder and ns.Recorder.IsReady() and ns.Recorder or nil end
+local function recHas(id, kind) local r = rec() return r ~= nil and r.HasSources(id, kind) end
+
 function DB.GetItem(id)
   local row = data.items[id]
-  if not row then return nil end
+  if not row then
+    -- an item only the loot recorder knows (e.g. a Forever item hidden when the data was built)
+    local r = rec()
+    local ri = r and r.GetItem(id)
+    if not ri then return nil end
+    return { id = id, name = ri[1], quality = ri[2] or 1, itemLevel = 0, requiredLevel = 0, recordedOnly = true,
+             hasDrops = recHas(id, "drops"), hasObjects = recHas(id, "objs"), hasSkinning = recHas(id, "skin"), hasPickpocket = recHas(id, "pick") }
+  end
   return { id = id, name = row[1], quality = row[2], class = row[3], subclass = row[4], itemLevel = row[5], requiredLevel = row[6],
-           hasDrops = row[7] ~= nil, hasObjects = row[8] ~= nil, hasSkinning = row[9] ~= nil, hasPickpocket = row[10] ~= nil,
+           hasDrops = row[7] ~= nil or recHas(id, "drops"), hasObjects = row[8] ~= nil or recHas(id, "objs"),
+           hasSkinning = row[9] ~= nil or recHas(id, "skin"), hasPickpocket = row[10] ~= nil or recHas(id, "pick"),
            hasUsedIn = row[11] ~= nil, hasCreatedBy = row[12] ~= nil }
 end
 
@@ -104,19 +115,73 @@ function DB.GetRecipe(spellId)
 end
 
 -- kind: "drops" | "objs" | "skin" | "pick"
+-- Entries: { id, chance, quest, wowhead, classicChance, seen, looted, fromRecord, recordedOnly }.
+-- chance is your own rate once a source has MIN_SAMPLES looted corpses (or when there is no
+-- bundled rate), otherwise the bundled Classic rate.
 function DB.GetSources(id, kind)
+  kind = kind or "drops"
   local row = data.items[id]
-  if not row then return nil, 0 end
-  return decodeSources(row[DB.KIND[kind or "drops"]])
+  local static, more = nil, 0
+  if row then static, more = decodeSources(row[DB.KIND[kind]]) end
+  local r = rec()
+  local recorded = r and r.GetSources(id, kind)
+  if not recorded then return static, more end
+  -- merge into a fresh list (the decoded static list is cached and must not be modified)
+  local out, byId = {}, {}
+  for i, s in ipairs(static or {}) do
+    local e = { id = s.id, chance = s.chance, quest = s.quest, wowhead = s.wowhead, classicChance = s.chance }
+    out[i] = e
+    byId[s.id] = e
+  end
+  local minSamples = r.MIN_SAMPLES
+  for _, rs in ipairs(recorded) do
+    local e = byId[rs.id]
+    if not e then
+      e = { id = rs.id, recordedOnly = true }
+      out[#out + 1] = e
+    end
+    e.seen, e.looted = rs.seen, rs.looted
+    if e.recordedOnly or rs.looted >= minSamples then
+      e.chance = rs.looted > 0 and (rs.seen / rs.looted * 100) or 0
+      e.fromRecord = true
+    end
+  end
+  table.sort(out, function(a, b) if a.chance ~= b.chance then return a.chance > b.chance end return a.id < b.id end)
+  return out, more
+end
+
+-- Spawn points the recorder saw, in the same shape as bundled spawns.
+local function recordedSpawns(id, isObject)
+  local r = rec()
+  local byMap = r and r.GetPositions(id, isObject)
+  if not byMap or not next(byMap) then return nil end
+  local spawns = {}
+  for uiMap, pts in pairs(byMap) do spawns[uiMap] = pts end
+  return spawns
 end
 
 function DB.GetNpc(id)
   local row = data.npcs[id]
-  if not row then return nil end
+  if not row then
+    local r = rec()
+    local named = r and r.GetNpcName(id)
+    local spawns = recordedSpawns(id, false)
+    if not named and not spawns then return nil end
+    local minL, maxL = named and named[2] or 0, named and named[3] or 0
+    return { id = id, name = named and named[1] or ("Unknown mob #" .. id), minLevel = minL, maxLevel = maxL, rank = 0, rankName = "",
+             spawns = spawns, recordedSpawns = spawns ~= nil, instances = nil, flags = 0, recordedOnly = true,
+             friendlyAlliance = false, friendlyHorde = false, hasNpcFunction = false }
+  end
   local spawns, instances = decodeSpawns(row[5])
+  local recordedOnlySpawns = false
+  if (not spawns or not next(spawns)) and (not instances or #instances == 0) then
+    -- bundled data has no location: fall back to where you looted it
+    local rs = recordedSpawns(id, false)
+    if rs then spawns, recordedOnlySpawns = rs, true end
+  end
   local flags = row[8] or 0
   return { id = id, name = row[1], minLevel = row[2], maxLevel = row[3], rank = row[4], rankName = DB.RANK[row[4]] or "",
-           spawns = spawns, instances = instances, zoneUiMap = row[6], subName = row[7], flags = flags,
+           spawns = spawns, recordedSpawns = recordedOnlySpawns, instances = instances, zoneUiMap = row[6], subName = row[7], flags = flags,
            friendlyAlliance = flags % 2 == 1, friendlyHorde = math.floor(flags / 2) % 2 == 1, hasNpcFunction = math.floor(flags / 4) % 2 == 1 }
 end
 
@@ -138,7 +203,8 @@ function DB.SortSources(list)
     local s = list[i]
     local npc = DB.GetNpc(s.id)
     local located = npc ~= nil and ((npc.spawns ~= nil and next(npc.spawns) ~= nil) or (npc.instances ~= nil and #npc.instances > 0))
-    out[i] = { id = s.id, chance = s.chance, quest = s.quest, wowhead = s.wowhead, farmable = DB.IsFarmable(npc), located = located }
+    out[i] = { id = s.id, chance = s.chance, quest = s.quest, wowhead = s.wowhead, farmable = DB.IsFarmable(npc), located = located,
+               classicChance = s.classicChance, seen = s.seen, looted = s.looted, fromRecord = s.fromRecord, recordedOnly = s.recordedOnly }
   end
   -- farmable and located first, then by chance
   table.sort(out, function(a, b)
@@ -152,9 +218,17 @@ end
 
 function DB.GetObject(id)
   local row = data.objects[id]
-  if not row then return nil end
+  if not row then
+    local spawns = recordedSpawns(id, true)
+    return { id = id, name = "Object #" .. id, spawns = spawns, recordedSpawns = spawns ~= nil, recordedOnly = true }
+  end
   local spawns, instances = decodeSpawns(row[2])
-  return { id = id, name = row[1], spawns = spawns, instances = instances }
+  local recordedOnlySpawns = false
+  if (not spawns or not next(spawns)) and (not instances or #instances == 0) then
+    local rs = recordedSpawns(id, true)
+    if rs then spawns, recordedOnlySpawns = rs, true end
+  end
+  return { id = id, name = row[1], spawns = spawns, recordedSpawns = recordedOnlySpawns, instances = instances }
 end
 
 function DB.GetInstance(areaId)

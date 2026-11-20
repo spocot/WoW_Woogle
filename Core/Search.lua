@@ -1,22 +1,36 @@
--- Name search over the bundled item list. Index is built lazily on first use.
+-- Name search over the bundled item list plus items only the loot recorder knows.
+-- The index is built lazily on first use and rebuilt after Search.Invalidate().
 local _, ns = ...
 local data = ns.data
 local Search = {}
 ns.Search = Search
 
 local lower = string.lower
-local index -- { {id=, name=, lname=}, ... } sorted by name
+local index -- { {id=, name=, lname=, has=bool}, ... } sorted by name
 local byName -- [lname] = id
 
 local function build()
   index, byName = {}, {}
-  for id, row in pairs(data.items) do
-    local name = row[1]
+  local function add(id, name, has)
     local lname = lower(name)
-    index[#index + 1] = { id = id, name = name, lname = lname }
-    if not byName[lname] or data.items[id][7] then byName[lname] = id end
+    index[#index + 1] = { id = id, name = name, lname = lname, has = has }
+    if not byName[lname] or has then byName[lname] = id end
+  end
+  for id, row in pairs(data.items) do add(id, row[1], row[7] ~= nil) end
+  local rec = ns.Recorder and ns.Recorder.IsReady() and ns.Recorder
+  if rec then
+    for id, ri in pairs(rec.AllItems()) do
+      if not data.items[id] and type(ri[1]) == "string" then add(id, ri[1], true) end
+    end
   end
   table.sort(index, function(a, b) if a.lname == b.lname then return a.id < b.id end return a.lname < b.lname end)
+end
+
+function Search.Invalidate() index, byName = nil, nil end
+
+local function nameOf(id)
+  local item = ns.DB.GetItem(id)
+  return item and item.name
 end
 
 -- Accepts an item link, an item id, or free text. Returns an array of { id=, name=, score= }.
@@ -28,13 +42,14 @@ function Search.Find(query, limit)
   local numId = linkId or query:match("^%s*(%d+)%s*$")
   if numId then
     local id = tonumber(numId)
-    if data.items[id] then results[1] = { id = id, name = data.items[id][1], score = 3 } end
+    local name = nameOf(id)
+    if name then results[1] = { id = id, name = name, score = 3 } end
     return results
   end
   local q = lower(query:gsub("^%s+", ""):gsub("%s+$", ""))
   if q == "" then return results end
   local exact = byName[q]
-  if exact then results[#results + 1] = { id = exact, name = data.items[exact][1], score = 3 } end
+  if exact then results[#results + 1] = { id = exact, name = nameOf(exact), score = 3 } end
   local prefix, contains = {}, {}
   for i = 1, #index do
     local e = index[i]
@@ -46,8 +61,7 @@ function Search.Find(query, limit)
   -- Items that actually have sources rank above pure catalog entries.
   local function rank(list, score)
     table.sort(list, function(a, b)
-      local ha, hb = data.items[a.id][7] ~= nil, data.items[b.id][7] ~= nil
-      if ha ~= hb then return ha end
+      if a.has ~= b.has then return a.has end
       return a.lname < b.lname
     end)
     for _, e in ipairs(list) do
