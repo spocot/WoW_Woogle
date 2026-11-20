@@ -116,7 +116,12 @@ end
 local function handler(input)
   input = (input or ""):gsub("^%s+", ""):gsub("%s+$", "")
   if input == "help" then
-    msg("usage: /dropper [item name|link|id] opens the window  |  /dropper chat <query> prints to chat  |  /dropper stats  |  /dropper recorder")
+    msg("usage: /dropper [item name|link|id] opens the window  |  /dropper loot [mob] opens My Loot  |  /dropper chat <query> prints to chat  |  /dropper stats  |  /dropper recorder")
+    return
+  end
+  local lootQuery = input:match("^loot%s*(.*)$")
+  if lootQuery then
+    if ns.UI then ns.UI.OpenLoot(lootQuery) else msg("the window is not available") end
     return
   end
   local recArgs = input:match("^recorder%s*(.*)$")

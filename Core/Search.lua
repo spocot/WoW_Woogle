@@ -74,6 +74,41 @@ function Search.Find(query, limit)
   return results
 end
 
+-- Same ranking as Find, over any list of { name = ... } entries: exact match, then prefix,
+-- then substring; within each group `better(a, b)` decides, then the name. An empty query
+-- returns everything ordered by `better`. Each returned entry gets a `score` (3/2/1/0).
+function Search.Rank(entries, query, limit, better)
+  local q = lower((query or ""):gsub("^%s+", ""):gsub("%s+$", ""))
+  local groups = { {}, {}, {}, {} } -- exact, prefix, contains, all (empty query)
+  for _, e in ipairs(entries) do
+    e.lname = e.lname or lower(e.name or "")
+    if q == "" then
+      groups[4][#groups[4] + 1] = e
+    elseif e.lname == q then
+      groups[1][#groups[1] + 1] = e
+    else
+      local pos = e.lname:find(q, 1, true)
+      if pos == 1 then groups[2][#groups[2] + 1] = e elseif pos then groups[3][#groups[3] + 1] = e end
+    end
+  end
+  local out = {}
+  for g, list in ipairs(groups) do
+    table.sort(list, function(a, b)
+      if better then
+        if better(a, b) then return true end
+        if better(b, a) then return false end
+      end
+      return a.lname < b.lname
+    end)
+    for _, e in ipairs(list) do
+      if limit and #out >= limit then return out end
+      e.score = (g == 4) and 0 or (4 - g)
+      out[#out + 1] = e
+    end
+  end
+  return out
+end
+
 function Search.Count()
   if not index then build() end
   return #index

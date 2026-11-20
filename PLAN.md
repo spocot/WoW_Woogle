@@ -276,7 +276,16 @@ source badge.
   replaces the Classic rate after 10 corpses and shows in blue; mobs and items only you
   have seen become searchable; mobs without bundled coordinates get yours. Rates are per
   looted corpse, so mobs that often leave no loot read high. `/dropper recorder
-  [on|off|reset]`. Simulated session passes in the VM test. Awaiting in-game check.
+  [on|off|reset]`. Simulated session passes in the VM test.
+- v0.7: "My Loot" view (Items | My Loot switch at the top, `/dropper loot [mob]`). Lists
+  every mob and node you have looted, most-looted first, searchable with the same exact >
+  prefix > contains ranking (`Search.Rank`). Selecting one shows the items you got with
+  Qty (average per drop), Seen (corpses with it / corpses looted) and Drop %, sortable,
+  with Loot / Skinned / Pickpocket / Gathered tabs; header click pins it on the map; item
+  click opens it in the Items view. Back button history spans both views. Fixed: the
+  checkbox on Created By toggled "Hide friendly" instead of "Hide SoD".
+  `tools/test-ui.mjs` now runs the real window code against mock frames. Awaiting
+  in-game check.
 
 **Known gaps / next:**
 - 2,398 NPCs have no spawn coordinates (QuestieDB lacks them; e.g. summoned or

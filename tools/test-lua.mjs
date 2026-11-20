@@ -138,6 +138,23 @@ check(#S.Find("test fin") == 1 and S.Find("test fin")[1].id == 299999, "search f
 check(DropperDB.rec.objs[1731] and DropperDB.rec.objs[1731].n == 1, "object loot recorded")
 local st = R.Stats()
 check(st.corpses == 22 and st.newNpcs == 1, "stats corpses=" .. tostring(st.corpses))
+-- My Loot listing and ranking
+local list = R.ListSources()
+local byKey = {}
+for _, s in ipairs(list) do byKey[s.kind .. s.id] = s end
+check(byKey.npc999001 and byKey.npc999001.looted == 12 and byKey.npc999001.skinned == 1 and byKey.npc999001.picked == 1, "ListSources mob counts")
+check(byKey.npc639 and byKey.npc639.looted == 10 and byKey.obj1731 and byKey.obj1731.looted == 1, "ListSources VanCleef/object")
+local items = R.GetSourceItems("drops", 639)
+check(#items == 1 and items[1].itemId == 5191 and items[1].seen == 5 and items[1].looted == 10, "GetSourceItems")
+local entries = {
+  { name = "Edwin VanCleef", looted = 10 }, { name = "Test Murloc", looted = 12 },
+  { name = "Murloc Forager", looted = 3 }, { name = "Murloc", looted = 1 },
+}
+local ranked = S.Rank(entries, "murloc", nil, function(a, b) return a.looted > b.looted end)
+check(#ranked == 3 and ranked[1].name == "Murloc" and ranked[1].score == 3, "Rank exact first")
+check(ranked[2].name == "Murloc Forager" and ranked[2].score == 2 and ranked[3].name == "Test Murloc" and ranked[3].score == 1, "Rank prefix then contains")
+local all = S.Rank(entries, "", nil, function(a, b) return a.looted > b.looted end)
+check(#all == 4 and all[1].name == "Test Murloc" and all[1].score == 0, "Rank empty query = all by corpses")
 `);
 for (const q of ["recorder", "chat 299999", "chat cruel barb"]) {
   const out = slash(q);

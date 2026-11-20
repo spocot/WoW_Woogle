@@ -1,5 +1,7 @@
--- Search window: search box -> item matches -> source tabs -> filterable, sortable rows that pin
--- spawns on the map. Resizable; the source list grows with the window.
+-- Search window with two views:
+--   Items:   search items -> source tabs -> filterable, sortable rows that pin spawns on the map.
+--   My Loot: search mobs/nodes you have looted -> the items you got, with counts and drop %.
+-- Resizable; the lower list grows with the window. A back button walks both views' history.
 local ADDON, ns = ...
 if not CreateFrame then return end -- headless test VM
 local DB, Search = ns.DB, ns.Search
@@ -14,37 +16,49 @@ local SOURCE_H = 22
 local BOTTOM_RESERVE = 54 -- note + credit under the source list
 local COL = { chance = 56, zone = 150, level = 44 } -- fixed column widths; name takes the rest
 local QUALITY_HEX = { [0] = "9d9d9d", "ffffff", "1eff00", "0070dd", "a335ee", "ff8000", "e6cc80", "00ccff" }
+-- Tabs; `mobLabel` is the label in the My Loot view (nil = not used there).
 local KINDS = {
-  { key = "drops", label = "Dropped by", object = false },
-  { key = "objs", label = "Contained in", object = true },
-  { key = "skin", label = "Skinned", object = false },
-  { key = "pick", label = "Pickpocket", object = false },
-  { key = "made", label = "Created By", object = false },
-  { key = "used", label = "Used In", object = false },
+  { key = "drops", label = "Dropped by", mobLabel = "Loot" },
+  { key = "objs", label = "Contained in", mobLabel = "Gathered" },
+  { key = "skin", label = "Skinned", mobLabel = "Skinned" },
+  { key = "pick", label = "Pickpocket", mobLabel = "Pickpocket" },
+  { key = "made", label = "Created By" },
+  { key = "used", label = "Used In" },
 }
--- Column header labels per mode: source lists, recipe usage, recipes that create the item.
+-- Column header labels per mode.
 local COLUMN_LABELS = {
   src = { name = "Source", level = "Lvl", zone = "Zone", chance = "Chance" },
   used = { name = "Recipe", level = "Skill", zone = "Profession", chance = "Needs" },
   made = { name = "Recipe", level = "Skill", zone = "Profession", chance = "Makes" },
+  mob = { name = "Item", level = "Qty", zone = "Seen", chance = "Drop %" },
 }
+local ICON_MOB = "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01"
+local ICON_OBJ = "Interface\\Icons\\INV_Ore_Copper_01"
 
 local frame
 local state = {
-  results = {}, item = nil, kind = "drops", query = "",
-  all = {},      -- every source of the current item/kind, enriched
-  sources = {},  -- after filter + sort
+  view = "items",            -- "items" | "mobs"
+  results = {},              -- current view's search results
+  item = nil,                -- selected item (Items view)
+  mob = nil,                 -- selected source (My Loot view): { kind = "npc"|"obj", id =, name = }
+  kind = "drops",            -- current tab
+  kinds = { items = "drops", mobs = "drops" },
+  query = "", queries = { items = "", mobs = "" },
+  all = {},                  -- every row of the current item/source and tab, enriched
+  sources = {},              -- after filter + sort
   more = 0,
-  sorts = { src = { key = "chance", desc = true }, used = { key = "level", desc = false }, made = { key = "level", desc = false } },
+  sorts = { src = { key = "chance", desc = true }, used = { key = "level", desc = false },
+            made = { key = "level", desc = false }, mob = { key = "chance", desc = true } },
   filter = { zone = nil, text = "", hideFriendly = false, hideSoD = false },
-  history = {},  -- previously viewed { id, kind, query }, newest last
+  history = {},              -- { view, id, mobKind, kind, query }, newest last
 }
 
 local function mode()
+  if state.view == "mobs" then return "mob" end
   if state.kind == "used" or state.kind == "made" then return state.kind end
   return "src"
 end
-local function isRecipeMode() return mode() ~= "src" end
+local function isRecipeMode() local m = mode() return m == "used" or m == "made" end
 local function currentSort() return state.sorts[mode()] end
 local function allLabel() return isRecipeMode() and "All professions" or "All zones" end
 
@@ -73,9 +87,16 @@ local function itemLink(item)
   end
   return "|cff" .. (QUALITY_HEX[item.quality or 1] or "ffffff") .. "|Hitem:" .. item.id .. "::::::::1:::::::::|h[" .. item.name .. "]|h|r"
 end
+local function recorder() return ns.Recorder and ns.Recorder.IsReady() and ns.Recorder or nil end
+local function sourceEntity(kind, id)
+  local ent
+  if kind == "obj" then ent = DB.GetObject(id) else ent = DB.GetNpc(id) end
+  -- a recorded mob we never saw a name or position for still needs to be selectable
+  return ent or { id = id, name = (kind == "obj" and "Object #" or "Unknown mob #") .. id, minLevel = 0, maxLevel = 0 }
+end
 
----------------------------------------------------------------- source model
--- Enrich a raw source with everything the list needs to show, filter and sort.
+---------------------------------------------------------------- row models
+-- A mob/object that drops the item (Items view).
 local function enrich(s, isObject)
   local e = isObject and DB.GetObject(s.id) or DB.GetNpc(s.id)
   local entry = { id = s.id, chance = s.chance, quest = s.quest, isObject = isObject, zones = {},
@@ -119,9 +140,8 @@ local function enrich(s, isObject)
   return entry
 end
 
--- Recipe rows reuse the same columns: name = crafted item (Used In) or recipe + reagents
--- (Created By), level = learn-at skill, zone = profession, chance = reagent count needed
--- (Used In) or number of items made (Created By).
+-- Recipe rows: name = crafted item (Used In) or recipe + reagents (Created By), level = learn-at
+-- skill, zone = profession, chance = reagents needed (Used In) or items made (Created By).
 local function enrichRecipe(u, isMade)
   local r = DB.GetRecipe(u.id)
   local entry = { id = u.id, isRecipe = true, isMade = isMade, chance = u.count or 1, located = true, zones = {} }
@@ -132,7 +152,6 @@ local function enrichRecipe(u, isMade)
   entry.recipe = r
   local name
   if isMade then
-    -- Created By: the crafted item is the one being viewed, so show the recipe and its reagents
     entry.chance = r.createdCount or 1
     name = r.name
     local parts = {}
@@ -156,7 +175,6 @@ local function enrichRecipe(u, isMade)
   if r.learnAt then
     entry.level, entry.levelText = r.learnAt, tostring(r.learnAt)
   else
-    -- learn-at unknown (starter or Forever-new recipe): show when it turns yellow instead
     entry.level, entry.levelText = r.yellow or 0, (r.yellow and r.yellow > 0) and ("|cffffff00~" .. r.yellow .. "|r") or ""
   end
   entry.zone = r.profession
@@ -164,8 +182,29 @@ local function enrichRecipe(u, isMade)
   return entry
 end
 
+-- An item you looted from the selected mob/object (My Loot view): level = average quantity,
+-- zone = "seen / looted", chance = your drop rate.
+local function enrichLoot(it)
+  local item = DB.GetItem(it.itemId)
+  local name = item and item.name or ("item " .. it.itemId)
+  local avg = it.seen > 0 and it.qty / it.seen or 0
+  return {
+    id = it.itemId, isLoot = true, item = item, seen = it.seen, qty = it.qty, looted = it.looted,
+    name = item and qcolor(item.name, item.quality) or name, lname = string.lower(name),
+    level = avg, levelText = (avg >= 1.05) and string.format("%.1f", avg) or "1",
+    zone = it.seen .. " / " .. it.looted, zoneSort = it.seen,
+    chance = it.looted > 0 and it.seen / it.looted * 100 or 0, rankName = "", located = true, zones = {},
+  }
+end
+
 local function buildSources()
   state.all, state.more = {}, 0
+  if state.view == "mobs" then
+    local R = recorder()
+    if not state.mob or not R then return end
+    for i, it in ipairs(R.GetSourceItems(state.kind, state.mob.id) or {}) do state.all[i] = enrichLoot(it) end
+    return
+  end
   if not state.item then return end
   if state.kind == "used" then
     for i, u in ipairs(DB.GetUsedIn(state.item.id) or {}) do state.all[i] = enrichRecipe(u, false) end
@@ -188,28 +227,29 @@ end
 local comparators = {
   name = function(a, b) return a.lname < b.lname end,
   level = function(a, b) return a.level < b.level end,
-  zone = function(a, b) return a.zone < b.zone end,
+  zone = function(a, b) return (a.zoneSort or a.zone) < (b.zoneSort or b.zone) end,
   chance = function(a, b) return a.chance < b.chance end,
 }
 
 local function applyFilterSort()
   local f = state.filter
   local text = f.text ~= "" and string.lower(f.text) or nil
+  local itemsView = state.view == "items"
   local out = {}
   for _, e in ipairs(state.all) do
     local ok = true
-    if f.zone and not e.zones[f.zone] then ok = false end
+    if itemsView and f.zone and not e.zones[f.zone] then ok = false end
     if ok and text and not e.lname:find(text, 1, true) then ok = false end
-    if ok and f.hideFriendly and e.farmable == false then ok = false end
-    if ok and f.hideSoD and e.isSoD then ok = false end
+    if ok and itemsView and f.hideFriendly and e.farmable == false then ok = false end
+    if ok and itemsView and f.hideSoD and e.isSoD then ok = false end
     if ok then out[#out + 1] = e end
   end
   local sort = currentSort()
   local key, desc = sort.key, sort.desc
   local less = comparators[key] or comparators.chance
-  local recipeMode = isRecipeMode()
+  local sourceMode = mode() == "src"
   table.sort(out, function(a, b)
-    if key == "chance" and not recipeMode then
+    if key == "chance" and sourceMode then
       -- default view: farmable and located first, then chance
       local fa, fb = a.farmable ~= false, b.farmable ~= false
       if fa ~= fb then return fa end
@@ -285,10 +325,22 @@ local function refreshResults()
   local total = #state.results
   FauxScrollFrame_Update(list.scroll, total, list.visible, list.rowHeight)
   local offset = FauxScrollFrame_GetOffset(list.scroll)
+  local mobsView = state.view == "mobs"
   for i = 1, list.visible do
     local row = list.rows[i]
     local r = state.results[i + offset]
-    if r then
+    row.item, row.src = nil, nil
+    if r and mobsView then
+      row.src = r
+      local extra = {}
+      if r.skinned > 0 then extra[#extra + 1] = r.skinned .. " skinned" end
+      if r.picked > 0 then extra[#extra + 1] = r.picked .. " picked" end
+      row.left:SetText((r.kind == "obj" and "|cffc0c0ff" or "") .. r.name .. (r.kind == "obj" and "|r" or "")
+        .. (#extra > 0 and (" |cff888888(" .. table.concat(extra, ", ") .. ")|r") or ""))
+      row.right:SetText(r.looted > 0 and ("|cff888888" .. r.looted .. (r.kind == "obj" and " opened" or " looted") .. "|r") or "")
+      if state.mob and state.mob.kind == r.kind and state.mob.id == r.id then row:LockHighlight() else row:UnlockHighlight() end
+      row:Show()
+    elseif r then
       local item = DB.GetItem(r.id)
       row.item = item
       row.left:SetText(qcolor(item.name, item.quality))
@@ -296,11 +348,18 @@ local function refreshResults()
       if state.item and state.item.id == item.id then row:LockHighlight() else row:UnlockHighlight() end
       row:Show()
     else
-      row.item = nil
       row:Hide()
     end
   end
-  frame.resultsEmpty:SetShown(total == 0 and frame.search:GetText() ~= "")
+  if mobsView then
+    local R = recorder()
+    local none = not R or #R.ListSources() == 0
+    frame.resultsEmpty:SetText(none and "Nothing recorded yet. Loot some mobs and they appear here." or "No looted mob or node matches.")
+    frame.resultsEmpty:SetShown(total == 0)
+  else
+    frame.resultsEmpty:SetText("No items match.")
+    frame.resultsEmpty:SetShown(total == 0 and frame.search:GetText() ~= "")
+  end
 end
 
 local function updateSortArrows()
@@ -334,6 +393,8 @@ local function refreshSources()
       row.mid:SetText(e.zone ~= "" and e.zone or "|cff666666unknown|r")
       if e.isRecipe then
         row.right:SetText("x" .. e.chance)
+      elseif e.isLoot then
+        row.right:SetText("|cff33ccff" .. fmtChance(e.chance) .. "|r")
       else
         local chance = fmtChance(e.chance)
         if e.fromRecord then chance = "|cff33ccff" .. chance .. "|r" end -- your own loot
@@ -346,8 +407,18 @@ local function refreshSources()
     end
   end
   local note
-  if state.item then
-    local filtered = total ~= #state.all and string.format(" (%d of %d after filters)", total, #state.all) or ""
+  local filtered = total ~= #state.all and string.format(" (%d of %d after filters)", total, #state.all) or ""
+  if state.view == "mobs" then
+    if state.mob then
+      if #state.all == 0 then note = "Nothing recorded of this kind."
+      else
+        local R = recorder()
+        local looted = R and R.GetLooted(state.kind, state.mob.id) or 0
+        note = string.format("%d items%s from %d %s. Click an item to look it up; shift-click to link it.", #state.all, filtered,
+          looted, state.mob.kind == "obj" and "opens" or "corpses")
+      end
+    end
+  elseif state.item then
     if #state.all == 0 then note = "No known sources of this kind."
     elseif mode() == "used" then
       note = string.format("%d recipes%s. Click a row to look up the crafted item; shift-click to link it.", #state.all, filtered)
@@ -387,21 +458,34 @@ local function setZoneFilter(zone)
   rebuildSourceView(true)
 end
 
-local function selectKind(kind)
-  state.kind = kind
-  for _, tab in ipairs(frame.tabs) do
-    if tab.kind == kind then tab:LockHighlight() else tab:UnlockHighlight() end
-  end
-  -- one checkbox slot: "Hide friendly" for mob lists, "Hide SoD" for recipes
+-- Filter-row controls that apply to the current view/tab.
+local function updateFilterControls()
+  local itemsView = state.view == "items"
+  frame.zoneDropdown:SetShown(itemsView)
   local cb = frame.hideFriendly
-  cb:SetShown(kind ~= "objs")
-  if kind == "used" or kind == "made" then
+  cb:SetShown(itemsView and state.kind ~= "objs")
+  if isRecipeMode() then
     cb.label:SetText("Hide SoD")
     cb:SetChecked(state.filter.hideSoD)
   else
     cb.label:SetText("Hide friendly")
     cb:SetChecked(state.filter.hideFriendly)
   end
+  frame.nameFilter:ClearAllPoints()
+  if itemsView then
+    frame.nameFilter:SetPoint("LEFT", frame.zoneDropdown, "RIGHT", 14, 0)
+  else
+    frame.nameFilter:SetPoint("LEFT", frame.filterRow, "LEFT", 6, 0)
+  end
+end
+
+local function selectKind(kind)
+  state.kind = kind
+  state.kinds[state.view] = kind
+  for _, tab in ipairs(frame.tabs) do
+    if tab.kind == kind then tab:LockHighlight() else tab:UnlockHighlight() end
+  end
+  updateFilterControls()
   buildSources()
   updateZoneDropdown()
   rebuildSourceView(true)
@@ -412,33 +496,72 @@ local function kindHasData(item, kind)
     or (kind == "pick" and item.hasPickpocket) or (kind == "made" and item.hasCreatedBy) or (kind == "used" and item.hasUsedIn) or false
 end
 
+local function mobKindHasData(mob, kind)
+  local R = recorder()
+  if not R or not mob then return false end
+  if mob.kind == "obj" then return kind == "objs" and R.HasSourceData("objs", mob.id) end
+  return (kind == "drops" or kind == "skin" or kind == "pick") and R.HasSourceData(kind, mob.id)
+end
+
+-- Show the tabs for which `has(kind)` is true, packed left to right; pick one to select.
+local function layoutTabs(has, preferred)
+  local firstKind, prev
+  local mobsView = state.view == "mobs"
+  for i, tab in ipairs(frame.tabs) do
+    local k = KINDS[i]
+    tab:SetText(mobsView and (k.mobLabel or k.label) or k.label)
+    local show = has(tab.kind) and (not mobsView or k.mobLabel ~= nil)
+    tab:SetShown(show)
+    if show then
+      tab:ClearAllPoints()
+      if prev then tab:SetPoint("LEFT", prev, "RIGHT", 4, 0) else tab:SetPoint("TOPLEFT", frame.header, "BOTTOMLEFT", 0, -8) end
+      prev = tab
+      if not firstKind then firstKind = tab.kind end
+    end
+  end
+  return has(preferred) and preferred or firstKind or "drops"
+end
+
 ---------------------------------------------------------------- navigation history
 local function updateBackButton()
-  local b = frame.back
-  local prev = state.history[#state.history]
-  if prev then b:Enable() else b:Disable() end
+  if state.history[#state.history] then frame.back:Enable() else frame.back:Disable() end
+end
+
+local function currentEntry()
+  if state.view == "mobs" then
+    if not state.mob then return nil end
+    return { view = "mobs", id = state.mob.id, mobKind = state.mob.kind, kind = state.kind, query = state.query }
+  end
+  if not state.item then return nil end
+  return { view = "items", id = state.item.id, kind = state.kind, query = state.query }
 end
 
 local function pushHistory()
-  if not state.item then return end
+  local e = currentEntry()
+  if not e then return end
   local h = state.history
   local top = h[#h]
-  if top and top.id == state.item.id and top.query == state.query then return end
-  h[#h + 1] = { id = state.item.id, kind = state.kind, query = state.query }
+  if top and top.view == e.view and top.id == e.id and top.mobKind == e.mobKind and top.query == e.query then return end
+  h[#h + 1] = e
   if #h > HISTORY_MAX then table.remove(h, 1) end
 end
 
--- Show an item. Records the previously shown item for the back button unless restoring.
+local function clearSelectionDisplay()
+  frame.header:Hide()
+  for _, tab in ipairs(frame.tabs) do tab:Hide() end
+  state.all = {}
+  updateFilterControls()
+  rebuildSourceView(true)
+end
+
+-- Show an item (Items view). Records the previous selection for the back button unless restoring.
 local function selectItem(id, restoring)
   if not restoring and (not state.item or state.item.id ~= id) then pushHistory() end
   local item = id and DB.GetItem(id)
   state.item = item
   updateBackButton()
   if not item then
-    frame.header:Hide()
-    for _, tab in ipairs(frame.tabs) do tab:Hide() end
-    state.all = {}
-    rebuildSourceView(true)
+    clearSelectionDisplay()
     refreshResults()
     return
   end
@@ -446,45 +569,133 @@ local function selectItem(id, restoring)
   frame.header.icon:SetTexture(itemIcon(id))
   frame.header.name:SetText(qcolor(item.name, item.quality))
   frame.header.info:SetText(string.format("ilvl %d  |cff888888id %d|r", item.itemLevel or 0, id))
-  -- show only tabs with data, packed left to right
-  local firstKind, prev
-  for _, tab in ipairs(frame.tabs) do
-    local has = kindHasData(item, tab.kind)
-    tab:SetShown(has)
-    if has then
-      tab:ClearAllPoints()
-      if prev then tab:SetPoint("LEFT", prev, "RIGHT", 4, 0) else tab:SetPoint("TOPLEFT", frame.header, "BOTTOMLEFT", 0, -8) end
-      prev = tab
-      if not firstKind then firstKind = tab.kind end
-    end
-  end
-  selectKind(kindHasData(item, state.kind) and state.kind or firstKind or "drops")
+  selectKind(layoutTabs(function(k) return kindHasData(item, k) end, state.kind))
   refreshResults()
+end
+
+-- Show a looted mob/object (My Loot view).
+local function selectMob(kind, id, restoring)
+  if not restoring and (not state.mob or state.mob.kind ~= kind or state.mob.id ~= id) then pushHistory() end
+  local ent = kind and id and sourceEntity(kind, id)
+  state.mob = ent and { kind = kind, id = id, name = ent.name } or nil
+  updateBackButton()
+  if not state.mob then
+    clearSelectionDisplay()
+    refreshResults()
+    return
+  end
+  local R = recorder()
+  frame.header:Show()
+  frame.header.icon:SetTexture(kind == "obj" and ICON_OBJ or ICON_MOB)
+  frame.header.name:SetText(ent.name)
+  local parts = {}
+  if kind == "npc" and ent.minLevel and ent.minLevel > 0 then
+    parts[#parts + 1] = "Lvl " .. (ent.minLevel == ent.maxLevel and ent.minLevel or (ent.minLevel .. "-" .. ent.maxLevel))
+  end
+  parts[#parts + 1] = DB.DescribeLocation(ent)
+  if R then
+    if kind == "obj" then parts[#parts + 1] = R.GetLooted("objs", id) .. " opened"
+    else parts[#parts + 1] = R.GetLooted("drops", id) .. " corpses looted" end
+  end
+  frame.header.info:SetText(table.concat(parts, "  ·  ") .. "  |cff888888click: map|r")
+  local mob = state.mob
+  selectKind(layoutTabs(function(k) return mobKindHasData(mob, k) end, state.kind))
+  refreshResults()
+end
+
+local function setSearchText(text)
+  frame.restoring = true
+  frame.search:SetText(text or "")
+  frame.restoring = false
+end
+
+local function mobSearch(text)
+  local R = recorder()
+  local entries = {}
+  for _, s in ipairs(R and R.ListSources() or {}) do
+    local ent = sourceEntity(s.kind, s.id)
+    entries[#entries + 1] = { kind = s.kind, id = s.id, name = ent and ent.name or ("#" .. s.id),
+                              looted = s.looted, skinned = s.skinned, picked = s.picked, items = s.items }
+  end
+  return Search.Rank(entries, text, nil, function(a, b) return a.looted > b.looted end)
+end
+
+-- Switch between the Items and My Loot views, keeping each view's search and selection.
+local function setView(view)
+  if state.view == view then return end
+  state.queries[state.view] = state.query
+  state.kinds[state.view] = state.kind
+  state.view = view
+  state.query = state.queries[view] or ""
+  state.kind = state.kinds[view] or "drops"
+  state.filter.text = ""
+  frame.nameFilter:SetText("")
+  for _, b in ipairs(frame.viewButtons) do
+    if b.view == view then b:LockHighlight() else b:UnlockHighlight() end
+  end
+  if frame.search.Instructions then
+    frame.search.Instructions:SetText(view == "mobs" and "Mob or node you looted" or "Item name, link or id")
+  end
+  setSearchText(state.query)
+  FauxScrollFrame_SetOffset(frame.results.scroll, 0)
+  if view == "mobs" then
+    state.results = mobSearch(state.query)
+    if state.mob then selectMob(state.mob.kind, state.mob.id, true) else clearSelectionDisplay() refreshResults() end
+  else
+    state.results = state.query ~= "" and Search.Find(state.query, 60) or {}
+    if state.item then selectItem(state.item.id, true) else clearSelectionDisplay() refreshResults() end
+  end
 end
 
 local function goBack()
   local entry = table.remove(state.history)
   if not entry then return end
+  if entry.view ~= state.view then
+    -- switch without disturbing the other view's saved state, then restore the entry
+    setView(entry.view)
+  end
   state.query = entry.query or ""
-  frame.restoring = true
-  frame.search:SetText(state.query)
-  frame.restoring = false
-  state.results = state.query ~= "" and Search.Find(state.query, 60) or {}
+  setSearchText(state.query)
   FauxScrollFrame_SetOffset(frame.results.scroll, 0)
   state.kind = entry.kind or state.kind
-  selectItem(entry.id, true)
+  if entry.view == "mobs" then
+    state.results = mobSearch(state.query)
+    selectMob(entry.mobKind, entry.id, true)
+  else
+    state.results = state.query ~= "" and Search.Find(state.query, 60) or {}
+    selectItem(entry.id, true)
+  end
 end
 
 local function runSearch(text)
   state.query = text or ""
-  state.results = Search.Find(text, 60)
   FauxScrollFrame_SetOffset(frame.results.scroll, 0)
+  if state.view == "mobs" then
+    state.results = mobSearch(state.query)
+    refreshResults()
+    local first = state.results[1]
+    if first and (first.score == 3 or (#state.results == 1 and state.query ~= "")) then selectMob(first.kind, first.id) end
+    return
+  end
+  state.results = Search.Find(state.query, 60)
   refreshResults()
   if #state.results == 1 or (state.results[1] and state.results[1].score == 3) then
     selectItem(state.results[1].id)
   elseif state.item and not state.results[1] then
     selectItem(nil)
   end
+end
+
+-- From My Loot: open an item in the Items view (one back step returns to the mob).
+local function openItemFromLoot(itemId)
+  pushHistory()
+  setView("items")
+  state.query = tostring(itemId)
+  setSearchText(state.query)
+  state.results = Search.Find(state.query, 60)
+  FauxScrollFrame_SetOffset(frame.results.scroll, 0)
+  selectItem(itemId, true)
+  updateBackButton()
 end
 
 ---------------------------------------------------------------- layout / persistence
@@ -504,26 +715,116 @@ local function saveLayout()
   w.point, w.relPoint, w.x, w.y = point, relPoint, x, y
 end
 
+local SORT_PREFS = { src = "sort", used = "usedSort", made = "madeSort", mob = "mobSort" }
+
 local function restoreLayout()
   local w = db().window
   frame:SetSize(math.max(MIN_W, w.width or DEFAULT_W), math.max(MIN_H, w.height or DEFAULT_H))
   frame:ClearAllPoints()
   if w.point then frame:SetPoint(w.point, UIParent, w.relPoint or w.point, w.x or 0, w.y or 0) else frame:SetPoint("CENTER") end
   local ui = db().ui
-  if ui.sortKey then state.sorts.src.key, state.sorts.src.desc = ui.sortKey, ui.sortDesc and true or false end
-  if ui.usedSortKey then state.sorts.used.key, state.sorts.used.desc = ui.usedSortKey, ui.usedSortDesc and true or false end
-  if ui.madeSortKey then state.sorts.made.key, state.sorts.made.desc = ui.madeSortKey, ui.madeSortDesc and true or false end
+  for m, prefix in pairs(SORT_PREFS) do
+    if ui[prefix .. "Key"] then state.sorts[m].key, state.sorts[m].desc = ui[prefix .. "Key"], ui[prefix .. "Desc"] and true or false end
+  end
   state.filter.hideFriendly = ui.hideFriendly and true or false
   state.filter.hideSoD = ui.hideSoD and true or false
 end
 
 local function savePrefs()
   local ui = db().ui
-  ui.sortKey, ui.sortDesc = state.sorts.src.key, state.sorts.src.desc
-  ui.usedSortKey, ui.usedSortDesc = state.sorts.used.key, state.sorts.used.desc
-  ui.madeSortKey, ui.madeSortDesc = state.sorts.made.key, state.sorts.made.desc
+  for m, prefix in pairs(SORT_PREFS) do ui[prefix .. "Key"], ui[prefix .. "Desc"] = state.sorts[m].key, state.sorts[m].desc end
   ui.hideFriendly = state.filter.hideFriendly
   ui.hideSoD = state.filter.hideSoD
+end
+
+---------------------------------------------------------------- tooltips
+local function recipeTooltip(e)
+  local r = e.recipe
+  if not r then return end
+  GameTooltip:SetText(r.name, 1, 0.82, 0)
+  GameTooltip:AddLine(r.profession .. (r.learnAt and ("  |cffffffff(learn at " .. r.learnAt .. ")|r") or "  |cff888888(learn-at skill unknown)|r"), 0.8, 0.8, 0.8)
+  if r.isNewInForever then
+    GameTooltip:AddLine("New in WoW: Forever", 0.2, 1, 0.6)
+  elseif r.isSoD then
+    GameTooltip:AddLine("Season of Discovery recipe in the client data; may not be obtainable in Forever", 0.6, 0.6, 0.6, true)
+  end
+  if (r.yellow or 0) > 0 or (r.grey or 0) > 0 then
+    GameTooltip:AddLine(string.format("|cffffff00yellow %d|r  |cff40c040green %d|r  |cff808080grey %d|r", r.yellow or 0, math.floor(((r.yellow or 0) + (r.grey or 0)) / 2), r.grey or 0), 1, 1, 1)
+  end
+  local made = r.createdItem and DB.GetItem(r.createdItem)
+  if made then GameTooltip:AddLine("Creates: " .. qcolor(made.name, made.quality) .. (r.createdCount > 1 and (" x" .. r.createdCount) or ""), 1, 1, 1) end
+  GameTooltip:AddLine(" ")
+  GameTooltip:AddLine("Reagents:", 1, 0.82, 0)
+  for _, rg in ipairs(r.reagents) do
+    local it = DB.GetItem(rg.id)
+    local nm = it and qcolor(it.name, it.quality) or ("item " .. rg.id)
+    local mark = (state.item and rg.id == state.item.id) and "|cff33ccff> |r" or "  "
+    GameTooltip:AddLine(mark .. rg.count .. " x " .. nm, 1, 1, 1)
+  end
+  if r.teachItem then
+    local ti = DB.GetItem(r.teachItem)
+    GameTooltip:AddLine(" ")
+    GameTooltip:AddLine("Learned from: " .. (ti and qcolor(ti.name, ti.quality) or ("item " .. r.teachItem)), 0.9, 0.9, 0.9)
+  elseif r.learnAt then
+    GameTooltip:AddLine(" ")
+    GameTooltip:AddLine("Learned from a trainer", 0.9, 0.9, 0.9)
+  end
+  if not e.isMade then
+    GameTooltip:AddLine("Click to look up the crafted item", 0.5, 0.8, 1)
+  elseif r.teachItem then
+    GameTooltip:AddLine("Click to see where the recipe item comes from", 0.5, 0.8, 1)
+  end
+end
+
+-- The bundled (Classic) rate for this item from the selected source, if any.
+local function classicChanceFor(itemId, kind, sourceId)
+  for _, s in ipairs(DB.GetSources(itemId, kind) or {}) do
+    if s.id == sourceId then return s.classicChance or (not s.fromRecord and s.chance) or nil end
+  end
+  return nil
+end
+
+local function lootTooltip(e)
+  if e.item and not e.item.recordedOnly then GameTooltip:SetItemByID(e.id) else GameTooltip:SetText(e.name, 1, 1, 1) end
+  GameTooltip:AddLine(" ")
+  GameTooltip:AddLine(string.format("You got it from %d of %d %s (%s)", e.seen, e.looted,
+    state.mob and state.mob.kind == "obj" and "opens" or "corpses", fmtChance(e.chance)), 0.2, 0.8, 1)
+  if e.qty > e.seen then GameTooltip:AddLine(string.format("%d in total, %.1f each time", e.qty, e.qty / e.seen), 0.8, 0.8, 0.8) end
+  local classic = state.mob and classicChanceFor(e.id, state.kind, state.mob.id)
+  if classic then GameTooltip:AddLine("Classic data: " .. fmtChance(classic), 0.9, 0.9, 0.9) end
+  GameTooltip:AddLine("Click to look up this item", 0.5, 0.8, 1)
+end
+
+local function sourceTooltip(e)
+  local ent = e.isObject and DB.GetObject(e.id) or DB.GetNpc(e.id)
+  if not ent then return end
+  GameTooltip:SetText(ent.name, 1, 0.82, 0)
+  if ent.subName and ent.subName ~= "" then GameTooltip:AddLine(ent.subName, 0.8, 0.8, 0.8) end
+  if ent.spawns then
+    for uiMap, pts in pairs(ent.spawns) do
+      GameTooltip:AddDoubleLine(DB.GetMapName(uiMap), #pts .. " spawn points", 1, 1, 1, 0.7, 0.7, 0.7)
+    end
+  end
+  if ent.instances then
+    for _, area in ipairs(ent.instances) do
+      local inst = DB.GetInstance(area)
+      GameTooltip:AddLine("Inside " .. (inst and inst.name or ("instance " .. area)), 1, 1, 1)
+    end
+  end
+  GameTooltip:AddLine(" ")
+  if e.looted then
+    GameTooltip:AddLine(string.format("Your loot: %d of %d corpses (%s)", e.seen or 0, e.looted, fmtChance((e.seen or 0) / e.looted * 100)), 0.2, 0.8, 1)
+    if not e.fromRecord then
+      GameTooltip:AddLine(string.format("Used once you have looted %d", ns.Recorder and ns.Recorder.MIN_SAMPLES or 10), 0.5, 0.5, 0.5)
+    end
+  end
+  if e.classicChance then
+    GameTooltip:AddLine("Classic data: " .. fmtChance(e.classicChance) .. (e.quest and " (quest drop)" or ""), 0.9, 0.9, 0.9)
+  elseif e.recordedOnly then
+    GameTooltip:AddLine("Not in the bundled data: seen only in your own loot", 0.6, 0.6, 0.6)
+  end
+  if ent.recordedSpawns then GameTooltip:AddLine("Location from where you looted it", 0.6, 0.6, 0.6) end
+  GameTooltip:AddLine("Click to show on the map", 0.5, 0.8, 1)
 end
 
 ---------------------------------------------------------------- frame construction
@@ -588,6 +889,21 @@ local function build()
   local close = CreateFrame("Button", nil, frame, "UIPanelCloseButton")
   close:SetPoint("TOPRIGHT", -6, -6)
 
+  -- view switch: Items | My Loot
+  frame.viewButtons = {}
+  local prevView
+  for _, v in ipairs({ { "items", "Items" }, { "mobs", "My Loot" } }) do
+    local b = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+    b:SetSize(72, 20)
+    b:SetText(v[2])
+    b.view = v[1]
+    if prevView then b:SetPoint("LEFT", prevView, "RIGHT", 4, 0) else b:SetPoint("TOPLEFT", 18, -14) end
+    b:SetScript("OnClick", function() setView(v[1]) end)
+    frame.viewButtons[#frame.viewButtons + 1] = b
+    prevView = b
+  end
+  frame.viewButtons[1]:LockHighlight()
+
   -- resize grip
   local grip = CreateFrame("Button", nil, frame)
   grip:SetSize(16, 16)
@@ -598,7 +914,7 @@ local function build()
   grip:SetScript("OnMouseDown", function() frame:StartSizing("BOTTOMRIGHT") end)
   grip:SetScript("OnMouseUp", function() frame:StopMovingOrSizing() saveLayout() end)
 
-  -- back button: returns to the previously shown item
+  -- back button: returns to the previously shown item or mob
   local back = CreateFrame("Button", nil, frame)
   back:SetSize(26, 26)
   back:SetPoint("TOPLEFT", 18, -43)
@@ -610,10 +926,15 @@ local function build()
   back:SetScript("OnEnter", function(self)
     local prev = state.history[#state.history]
     if not prev then return end
-    local it = DB.GetItem(prev.id)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     GameTooltip:SetText("Back", 1, 0.82, 0)
-    if it then GameTooltip:AddLine(qcolor(it.name, it.quality), 1, 1, 1) end
+    if prev.view == "mobs" then
+      local ent = sourceEntity(prev.mobKind, prev.id)
+      if ent then GameTooltip:AddLine(ent.name .. " |cff888888(My Loot)|r", 1, 1, 1) end
+    else
+      local it = DB.GetItem(prev.id)
+      if it then GameTooltip:AddLine(qcolor(it.name, it.quality), 1, 1, 1) end
+    end
     GameTooltip:AddLine(#state.history .. " in history", 0.6, 0.6, 0.6)
     GameTooltip:Show()
   end)
@@ -631,7 +952,7 @@ local function build()
   local pending
   search:HookScript("OnTextChanged", function(self, userInput)
     local text = self:GetText()
-    if frame.restoring then return end -- goBack sets the text itself
+    if frame.restoring then return end -- view switches and goBack set the text themselves
     if not userInput and text ~= "" then return end
     pending = text
     C_Timer.After(0.2, function()
@@ -647,28 +968,37 @@ local function build()
   clearPins:SetText("Clear map pins")
   clearPins:SetScript("OnClick", function() if ns.Map then ns.Map.Clear() end end)
 
-  -- results list (fixed height)
+  -- results list (fixed height): items or looted mobs/nodes
   local resultsPanel = CreateFrame("Frame", nil, frame)
   resultsPanel:SetPoint("TOPLEFT", 20, -76)
   resultsPanel:SetPoint("TOPRIGHT", -20, -76)
   resultsPanel:SetHeight(RESULT_ROWS * RESULT_H)
   frame.results = makeList(resultsPanel, RESULT_H, "DropperResultsScroll",
-    function(row) if row.item then selectItem(row.item.id) end end,
     function(row)
-      if not row.item then return end
-      GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
-      GameTooltip:SetItemByID(row.item.id)
-      GameTooltip:Show()
+      if row.src then selectMob(row.src.kind, row.src.id)
+      elseif row.item then selectItem(row.item.id) end
+    end,
+    function(row)
+      if row.item then
+        GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+        GameTooltip:SetItemByID(row.item.id)
+        GameTooltip:Show()
+      elseif row.src then
+        GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+        GameTooltip:SetText(row.src.name, 1, 0.82, 0)
+        GameTooltip:AddLine(string.format("%d %s, %d different items", row.src.looted, row.src.kind == "obj" and "opened" or "corpses looted", row.src.items), 0.8, 0.8, 0.8)
+        GameTooltip:Show()
+      end
     end)
   ensureRows(frame.results, RESULT_ROWS)
-  for _, r in ipairs(frame.results.rows) do r.left:SetPoint("RIGHT", r, "RIGHT", -70, 0) end
+  for _, r in ipairs(frame.results.rows) do r.left:SetPoint("RIGHT", r, "RIGHT", -90, 0) end
   frame.results.scroll:SetScript("OnVerticalScroll", function(self, offset) FauxScrollFrame_OnVerticalScroll(self, offset, RESULT_H, refreshResults) end)
   frame.resultsEmpty = resultsPanel:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
   frame.resultsEmpty:SetPoint("TOPLEFT", 4, -4)
   frame.resultsEmpty:SetText("No items match.")
   frame.resultsEmpty:Hide()
 
-  -- item header
+  -- header: selected item or mob
   local header = CreateFrame("Button", nil, frame)
   header:SetPoint("TOPLEFT", resultsPanel, "BOTTOMLEFT", 0, -10)
   header:SetPoint("TOPRIGHT", resultsPanel, "BOTTOMRIGHT", 0, -10)
@@ -683,14 +1013,21 @@ local function build()
   header.info = header:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
   header.info:SetPoint("BOTTOMLEFT", header.icon, "BOTTOMRIGHT", 8, 1)
   header:SetScript("OnEnter", function(self)
-    if not state.item then return end
-    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:SetItemByID(state.item.id)
-    GameTooltip:Show()
+    if state.view == "items" and state.item then
+      GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+      GameTooltip:SetItemByID(state.item.id)
+      GameTooltip:Show()
+    end
   end)
   header:SetScript("OnLeave", function() GameTooltip:Hide() end)
   header:SetScript("OnClick", function()
-    if state.item and IsModifiedClick("CHATLINK") then ChatEdit_InsertLink(itemLink(state.item)) end
+    if state.view == "mobs" and state.mob and ns.Map then
+      local ok, err
+      if state.mob.kind == "obj" then ok, err = ns.Map.ShowObject(state.mob.id) else ok, err = ns.Map.ShowNpc(state.mob.id) end
+      if not ok and err then UIErrorsFrame:AddMessage("Dropper: " .. err, 1, 0.5, 0) end
+    elseif state.item and IsModifiedClick("CHATLINK") then
+      ChatEdit_InsertLink(itemLink(state.item))
+    end
   end)
   header:Hide()
   frame.header = header
@@ -710,11 +1047,12 @@ local function build()
     prev = tab
   end
 
-  -- filter row: zone dropdown, name filter, hide friendly
+  -- filter row: zone dropdown, name filter, hide friendly / hide SoD
   local filterRow = CreateFrame("Frame", nil, frame)
-  filterRow:SetPoint("TOPLEFT", frame.tabs[1], "BOTTOMLEFT", 0, -6)
+  filterRow:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -36)
   filterRow:SetPoint("TOPRIGHT", header, "BOTTOMRIGHT", 0, -36)
   filterRow:SetHeight(24)
+  frame.filterRow = filterRow
   frame.zoneDropdown = makeZoneDropdown(filterRow)
   frame.zoneDropdown:SetPoint("LEFT", filterRow, "LEFT", 0, 0)
   updateZoneDropdown()
@@ -747,7 +1085,7 @@ local function build()
   hideFriendly.label:SetPoint("LEFT", hideFriendly, "RIGHT", 2, 0)
   hideFriendly.label:SetText("Hide friendly")
   hideFriendly:SetScript("OnClick", function(self)
-    if state.kind == "used" then
+    if isRecipeMode() then
       state.filter.hideSoD = self:GetChecked() and true or false
     else
       state.filter.hideFriendly = self:GetChecked() and true or false
@@ -791,7 +1129,7 @@ local function build()
   colHeader("level", "Lvl", function(h) h:SetPoint("RIGHT", colRow, "RIGHT", -(COL.chance + COL.zone + 12), 0) h:SetWidth(COL.level) end)
   colHeader("name", "Source", function(h) h:SetPoint("LEFT", colRow, "LEFT", 0, 0) h:SetPoint("RIGHT", colRow, "RIGHT", -(COL.chance + COL.zone + COL.level + 16), 0) end)
 
-  -- sources list: fills the remaining height
+  -- lower list: fills the remaining height
   local sourcesPanel = CreateFrame("Frame", nil, frame)
   sourcesPanel:SetPoint("TOPLEFT", colRow, "BOTTOMLEFT", 0, -2)
   sourcesPanel:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -20, BOTTOM_RESERVE)
@@ -800,6 +1138,11 @@ local function build()
     function(row)
       local e = row.entry
       if not e then return end
+      if e.isLoot then
+        if IsModifiedClick("CHATLINK") and e.item then ChatEdit_InsertLink(itemLink(e.item)) return end
+        openItemFromLoot(e.id)
+        return
+      end
       if e.isRecipe then
         -- Used In: go to the crafted item. Created By: go to the pattern/plans that teach it.
         local targetId = e.recipe and (e.isMade and e.recipe.teachItem or (not e.isMade and e.recipe.createdItem))
@@ -813,81 +1156,17 @@ local function build()
         return
       end
       if not ns.Map then return end
-      local ok, err = e.isObject and ns.Map.ShowObject(e.id) or ns.Map.ShowNpc(e.id)
+      local ok, err
+      if e.isObject then ok, err = ns.Map.ShowObject(e.id) else ok, err = ns.Map.ShowNpc(e.id) end
       if not ok and err then UIErrorsFrame:AddMessage("Dropper: " .. err, 1, 0.5, 0) end
     end,
     function(row)
       local e = row.entry
       if not e then return end
       GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
-      if e.isRecipe then
-        local r = e.recipe
-        if not r then return end
-        GameTooltip:SetText(r.name, 1, 0.82, 0)
-        GameTooltip:AddLine(r.profession .. (r.learnAt and ("  |cffffffff(learn at " .. r.learnAt .. ")|r") or "  |cff888888(learn-at skill unknown)|r"), 0.8, 0.8, 0.8)
-        if r.isNewInForever then
-          GameTooltip:AddLine("New in WoW: Forever", 0.2, 1, 0.6)
-        elseif r.isSoD then
-          GameTooltip:AddLine("Season of Discovery recipe in the client data; may not be obtainable in Forever", 0.6, 0.6, 0.6, true)
-        end
-        if (r.yellow or 0) > 0 or (r.grey or 0) > 0 then
-          GameTooltip:AddLine(string.format("|cffffff00yellow %d|r  |cff40c040green %d|r  |cff808080grey %d|r", r.yellow or 0, math.floor(((r.yellow or 0) + (r.grey or 0)) / 2), r.grey or 0), 1, 1, 1)
-        end
-        local made = r.createdItem and DB.GetItem(r.createdItem)
-        if made then GameTooltip:AddLine("Creates: " .. qcolor(made.name, made.quality) .. (r.createdCount > 1 and (" x" .. r.createdCount) or ""), 1, 1, 1) end
-        GameTooltip:AddLine(" ")
-        GameTooltip:AddLine("Reagents:", 1, 0.82, 0)
-        for _, rg in ipairs(r.reagents) do
-          local it = DB.GetItem(rg.id)
-          local nm = it and qcolor(it.name, it.quality) or ("item " .. rg.id)
-          local mark = (state.item and rg.id == state.item.id) and "|cff33ccff> |r" or "  "
-          GameTooltip:AddLine(mark .. rg.count .. " x " .. nm, 1, 1, 1)
-        end
-        if r.teachItem then
-          local ti = DB.GetItem(r.teachItem)
-          GameTooltip:AddLine(" ")
-          GameTooltip:AddLine("Learned from: " .. (ti and qcolor(ti.name, ti.quality) or ("item " .. r.teachItem)), 0.9, 0.9, 0.9)
-        elseif r.learnAt then
-          GameTooltip:AddLine(" ")
-          GameTooltip:AddLine("Learned from a trainer", 0.9, 0.9, 0.9)
-        end
-        if not e.isMade then
-          GameTooltip:AddLine("Click to look up the crafted item", 0.5, 0.8, 1)
-        elseif r.teachItem then
-          GameTooltip:AddLine("Click to see where the recipe item comes from", 0.5, 0.8, 1)
-        end
-        GameTooltip:Show()
-        return
-      end
-      local ent = e.isObject and DB.GetObject(e.id) or DB.GetNpc(e.id)
-      if not ent then return end
-      GameTooltip:SetText(ent.name, 1, 0.82, 0)
-      if ent.subName and ent.subName ~= "" then GameTooltip:AddLine(ent.subName, 0.8, 0.8, 0.8) end
-      if ent.spawns then
-        for uiMap, pts in pairs(ent.spawns) do
-          GameTooltip:AddDoubleLine(DB.GetMapName(uiMap), #pts .. " spawn points", 1, 1, 1, 0.7, 0.7, 0.7)
-        end
-      end
-      if ent.instances then
-        for _, area in ipairs(ent.instances) do
-          local inst = DB.GetInstance(area)
-          GameTooltip:AddLine("Inside " .. (inst and inst.name or ("instance " .. area)), 1, 1, 1)
-        end
-      end
-      GameTooltip:AddLine(" ")
-      if e.looted then
-        GameTooltip:AddLine(string.format("Your loot: %d of %d corpses (%s)", e.seen or 0, e.looted, fmtChance((e.seen or 0) / e.looted * 100)), 0.2, 0.8, 1)
-        if not e.fromRecord then
-          GameTooltip:AddLine(string.format("Used once you have looted %d", ns.Recorder and ns.Recorder.MIN_SAMPLES or 10), 0.5, 0.5, 0.5)
-        end
-      end
-      if e.classicChance then
-        GameTooltip:AddLine("Classic data: " .. fmtChance(e.classicChance) .. (e.quest and " (quest drop)" or ""), 0.9, 0.9, 0.9)
-      elseif e.recordedOnly then
-        GameTooltip:AddLine("Not in the bundled data: seen only in your own loot", 0.6, 0.6, 0.6)
-      end
-      if ent.recordedSpawns then GameTooltip:AddLine("Location from where you looted it", 0.6, 0.6, 0.6) end
-      GameTooltip:AddLine("Click to show on the map", 0.5, 0.8, 1)
+      if e.isLoot then lootTooltip(e)
+      elseif e.isRecipe then recipeTooltip(e)
+      else sourceTooltip(e) end
       GameTooltip:Show()
     end,
     layoutSourceColumns)
@@ -905,35 +1184,55 @@ local function build()
   credit:SetText("Drop data: CMaNGOS classic-db · spawns: QuestieDB · build " .. tostring((meta.generated or "?"):sub(1, 10)))
 
   restoreLayout()
-  hideFriendly:SetChecked(state.filter.hideFriendly)
+  updateFilterControls()
   relayoutSources()
-  frame:SetScript("OnShow", function() relayoutSources() refreshResults() refreshSources() end)
+  frame:SetScript("OnShow", function()
+    relayoutSources()
+    if state.view == "mobs" then state.results = mobSearch(state.query) end -- pick up new loot
+    refreshResults()
+    refreshSources()
+  end)
 end
 
 ---------------------------------------------------------------- public API
+-- Open the Items view, optionally searching for `query`.
 function UI.Open(query)
   if not frame then build() end
   frame:Show()
+  setView("items")
   if query and query ~= "" then
-    frame.search:SetText(query)
+    setSearchText(query)
     runSearch(query)
   else
     frame.search:SetFocus()
   end
 end
 
+-- Open the My Loot view, optionally searching for a mob/node name.
+function UI.OpenLoot(query)
+  if not frame then build() end
+  frame:Show()
+  setView("mobs")
+  setSearchText(query or "")
+  runSearch(query or "")
+  if not query or query == "" then frame.search:SetFocus() end
+end
+
+-- Show/hide, keeping whichever view was open.
 function UI.Toggle()
-  if frame and frame:IsShown() then frame:Hide() else UI.Open() end
+  if not frame then UI.Open() return end
+  if frame:IsShown() then frame:Hide() else frame:Show() end
 end
 
 function UI.ShowItem(id)
   UI.Open(tostring(id))
 end
 
--- Shift-clicking an item while the search box has focus puts the link into it.
+-- Shift-clicking an item while the search box has focus searches it in the Items view.
 hooksecurefunc("ChatEdit_InsertLink", function(link)
-  if frame and frame:IsShown() and frame.search:HasFocus() and link then
-    frame.search:SetText(link)
+  if frame and frame:IsShown() and frame.search:HasFocus() and link and link:find("|Hitem:") then
+    setView("items")
+    setSearchText(link)
     runSearch(link)
   end
 end)

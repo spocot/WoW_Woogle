@@ -13,6 +13,15 @@ node analyze.mjs    # optional statistics / spot checks (pass item ids as args)
 
 `npm run all` runs the four steps in order.
 
+Addon tests (fengari Lua VM, `npm install` once for the dev dependency):
+
+```
+node test-lua.mjs   # loads the addon headless: lookups, chat output, tooltip, simulated looting
+node test-ui.mjs    # runs UI/Window.lua against mock frames: views, search, clicks, back, sorting
+```
+
+`npm test` runs both.
+
 ## Inputs
 
 | Input | Source | Used for |

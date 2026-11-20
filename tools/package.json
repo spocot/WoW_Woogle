@@ -8,6 +8,7 @@
     "extract": "node extract.mjs",
     "build": "node build.mjs",
     "validate": "node validate.mjs",
+    "test": "node test-lua.mjs && node test-ui.mjs",
     "all": "node fetch.mjs && node extract.mjs && node build.mjs && node validate.mjs"
   },
   "engines": {

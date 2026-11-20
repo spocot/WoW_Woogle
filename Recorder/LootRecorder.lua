@@ -200,6 +200,40 @@ function Recorder.HasSources(itemId, kind)
   return rec ~= nil and index[kind] ~= nil and index[kind][itemId] ~= nil
 end
 
+-- Every mob and object with recorded loot:
+-- { { kind = "npc"|"obj", id =, looted = corpses/opens, skinned =, picked =, items = distinct items }, ... }
+function Recorder.ListSources()
+  local out = {}
+  if not rec then return out end
+  local function count(t) local n = 0 for _ in pairs(t) do n = n + 1 end return n end
+  local npcs = {}
+  for _, bucket in ipairs({ "drops", "skin", "pick" }) do
+    for id, src in pairs(rec[bucket]) do
+      local e = npcs[id]
+      if not e then e = { kind = "npc", id = id, looted = 0, skinned = 0, picked = 0, items = 0 }; npcs[id] = e; out[#out + 1] = e end
+      if bucket == "drops" then e.looted = src.n elseif bucket == "skin" then e.skinned = src.n else e.picked = src.n end
+      e.items = e.items + count(src.i)
+    end
+  end
+  for id, src in pairs(rec.objs) do
+    out[#out + 1] = { kind = "obj", id = id, looted = src.n, skinned = 0, picked = 0, items = count(src.i) }
+  end
+  return out
+end
+
+-- Items recorded from one source: { { itemId =, seen =, qty =, looted = }, ... }
+function Recorder.GetSourceItems(bucket, id)
+  local src = rec and rec[bucket] and rec[bucket][id]
+  if not src then return nil end
+  local out = {}
+  for itemId, it in pairs(src.i) do out[#out + 1] = { itemId = itemId, seen = it[1], qty = it[2], looted = src.n } end
+  return out
+end
+
+function Recorder.HasSourceData(bucket, id)
+  return rec ~= nil and rec[bucket] ~= nil and rec[bucket][id] ~= nil
+end
+
 function Recorder.GetItem(itemId) return rec and rec.items[itemId] end
 function Recorder.GetNpcName(npcId) return rec and rec.names[npcId] end
 function Recorder.GetPositions(id, isObject)
