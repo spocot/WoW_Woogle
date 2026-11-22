@@ -88,7 +88,7 @@ function run(code, name = "test") {
 run(mocks, "mocks");
 
 // load the addon in TOC order with (addonName, ns)
-const toc = fs.readFileSync(path.join(root, "Dropper.toc"), "utf8").split(/\r?\n/).filter((l) => l && !l.startsWith("#"));
+const toc = fs.readFileSync(path.join(root, "Woogle.toc"), "utf8").split(/\r?\n/).filter((l) => l && !l.startsWith("#"));
 const files = [];
 for (const entry of toc) {
   const p = path.join(root, entry.replace(/\\/g, "/"));
@@ -100,18 +100,18 @@ run("__ns = {}");
 for (const f of files) {
   const src = fs.readFileSync(f, "utf8");
   check(src, "@" + path.relative(root, f));
-  lua.lua_pushstring(L, to_luastring("Dropper"));
+  lua.lua_pushstring(L, to_luastring("Woogle"));
   lua.lua_getglobal(L, to_luastring("__ns"));
   if (lua.lua_pcall(L, 2, 0, 0) !== lua.LUA_OK) throw new Error(`runtime in ${path.relative(root, f)}: ` + to_jsstring(lua.lua_tostring(L, -1)));
 }
 console.log(`loaded ${files.length} files with mock frames`);
 
 const scenario = `
-local R, UI = Dropper.Recorder, Dropper.UI
+local R, UI = Woogle.Recorder, Woogle.UI
 local function fail(msg) error("ui test: " .. msg, 2) end
 local function strip(s) return (tostring(s or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
-DropperDB = {}
-R.Init(DropperDB)
+WoogleDB = {}
+R.Init(WoogleDB)
 local function g(npc, n) return "Creature-0-1-0-0-" .. npc .. "-" .. n end
 R.NoteNpc(999001, "Test Murloc", 12)
 for i = 1, 12 do
@@ -122,7 +122,7 @@ for i = 1, 12 do
 end
 for i = 1, 4 do R.Record({ slots = { { itemId = 5191, name = "Cruel Barb", quality = 3, sources = { { guid = g(639, i) } } } } }) end
 
-local F = DropperFrame
+local F = WoogleFrame
 local function visibleRows(list)
   local out = {}
   for i = 1, list.visible do local r = list.rows[i] if r._shown then out[#out + 1] = r end end
@@ -133,7 +133,7 @@ local function hover(row) row._scripts.OnEnter(row) end
 
 -- 1. My Loot view, empty search lists every looted source by corpses
 UI.OpenLoot("")
-F = DropperFrame
+F = WoogleFrame
 local res = visibleRows(F.results)
 if #res ~= 2 then fail("expected 2 looted sources, got " .. #res) end
 if not strip(res[1].left._text):find("Test Murloc") then fail("most-looted first, got " .. strip(res[1].left._text)) end
@@ -192,7 +192,7 @@ madeTab._scripts.OnClick(madeTab)
 if strip(F.hideFriendly.label._text) ~= "Hide SoD" then fail("checkbox label on Created By") end
 F.hideFriendly._checked = true
 F.hideFriendly._scripts.OnClick(F.hideFriendly)
-if not DropperDB.ui.hideSoD or DropperDB.ui.hideFriendly then fail("Created By checkbox must toggle Hide SoD only") end
+if not WoogleDB.ui.hideSoD or WoogleDB.ui.hideFriendly then fail("Created By checkbox must toggle Hide SoD only") end
 F.hideFriendly._checked = false
 F.hideFriendly._scripts.OnClick(F.hideFriendly)
 

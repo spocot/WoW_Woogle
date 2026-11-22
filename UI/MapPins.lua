@@ -5,7 +5,7 @@ local DB = ns.DB
 local Map = {}
 ns.Map = Map
 
-local TEMPLATE = "DropperMapPinTemplate"
+local TEMPLATE = "WoogleMapPinTemplate"
 local RAID_ICONS = "Interface\\TargetingFrame\\UI-RaidTargetingIcons"
 -- tex coords within the raid icon sheet: skull for mobs, diamond for objects, square for entrances
 local ICON = {
@@ -46,14 +46,14 @@ function Provider:RefreshAllData()
 end
 
 ---------------------------------------------------------------- pin
-DropperMapPinMixin = CreateFromMixins(MapCanvasPinMixin)
+WoogleMapPinMixin = CreateFromMixins(MapCanvasPinMixin)
 
-function DropperMapPinMixin:OnLoad()
+function WoogleMapPinMixin:OnLoad()
   self:UseFrameLevelType("PIN_FRAME_LEVEL_AREA_POI")
   self:SetScalingLimits(1, 1.0, 1.2)
 end
 
-function DropperMapPinMixin:OnAcquired(kind, name, x, y, label)
+function WoogleMapPinMixin:OnAcquired(kind, name, x, y, label)
   self.kind, self.name, self.label = kind, name, label
   self:SetPosition(x, y)
   local size = kind == "entrance" and 22 or 18
@@ -62,7 +62,7 @@ function DropperMapPinMixin:OnAcquired(kind, name, x, y, label)
   self.texture:SetTexCoord(unpack(ICON[kind] or ICON.npc))
 end
 
-function DropperMapPinMixin:OnMouseEnter()
+function WoogleMapPinMixin:OnMouseEnter()
   GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
   if self.kind == "entrance" then
     GameTooltip:SetText(self.label or "Instance entrance", 1, 0.82, 0)
@@ -71,11 +71,11 @@ function DropperMapPinMixin:OnMouseEnter()
     GameTooltip:SetText(self.name, 1, 0.82, 0)
     GameTooltip:AddLine(self.kind == "object" and "Object spawn point" or "Spawn point", 0.8, 0.8, 0.8)
   end
-  GameTooltip:AddLine("|cff888888Dropper|r", 0.5, 0.5, 0.5)
+  GameTooltip:AddLine("|cff888888Woogle|r", 0.5, 0.5, 0.5)
   GameTooltip:Show()
 end
 
-function DropperMapPinMixin:OnMouseLeave()
+function WoogleMapPinMixin:OnMouseLeave()
   GameTooltip:Hide()
 end
 

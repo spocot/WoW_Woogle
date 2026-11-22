@@ -1,4 +1,4 @@
-# Dropper data pipeline
+# Woogle data pipeline
 
 Converts open loot/spawn databases into the Lua tables under `../Data/`. Needs Node 20+.
 No npm dependencies.
@@ -29,7 +29,7 @@ node test-ui.mjs    # runs UI/Window.lua against mock frames: views, search, cli
 | `classic-world-db.zip` | github.com/cmangos/classic-db releases (GPLv3) | creature/reference/gameobject/skinning/pickpocket loot templates, creature & item templates, spawns |
 | `foreverNpcDB.lua`, `foreverObjectDB.lua` | github.com/Questie/QuestieDB `data/Forever` (GPLv3) | NPC/object spawn coordinates already converted to Forever map frames, Forever name corrections |
 | `areaIdToUiMapId.lua`, `dungeons.lua` | QuestieDB `support/Forever/Zones` | AreaID -> UiMapID, instance names/entrances |
-| `classicItemDrops.lua` | QuestieDB `support/DropTables` | Wowhead-derived rates for quest items (off unless `DROPPER_USE_WOWHEAD=1`) |
+| `classicItemDrops.lua` | QuestieDB `support/DropTables` | Wowhead-derived rates for quest items (off unless `WOOGLE_USE_WOWHEAD=1`) |
 | `ItemSparse`, `Item`, `UiMap` CSV | wago.tools, product `wowf`, build `FOREVER_BUILD` | Forever item names/quality/class (incl. new 270000+ ids), map names |
 | `SpellReagents`, `SpellEffect`, `SkillLineAbility`, `SkillLine`, `SpellName` CSV | wago.tools, `wowf` build | recipes: reagents, created item/count, profession, yellow/grey difficulty |
 | `SkillLineAbility` CSV (Era) | wago.tools, `wow_classic_era` build `ERA_BUILD` | recipe origin: Classic vs Season of Discovery vs new in Forever |
@@ -39,7 +39,7 @@ Set `FOREVER_BUILD=1.60.1.xxxxx` to target another client build; `--force` re-do
 
 ## Output format
 
-Each `Data/*.lua` file is a list of assignments into `DropperData.*` (created by
+Each `Data/*.lua` file is a list of assignments into `WoogleData.*` (created by
 `Core/Namespace.lua`, which the TOC loads first).
 
 - `Items_NN.lua` (ids NN*10000..): `I[id]={name, quality, classId, subclassId, itemLevel, reqLevel, drops, objs, skin, pick}`

@@ -1,12 +1,12 @@
 ## Interface: 16001
-## Title: Dropper
+## Title: Woogle
 ## Notes: Search any item and see which mobs drop it, how often, and where they spawn.
-## Version: 0.7.0
-## Author: Dropper contributors
+## Version: 0.8.0
+## Author: Woogle contributors
 ## IconTexture: Interface\Icons\INV_Misc_Bag_10
-## SavedVariables: DropperDB
+## SavedVariables: WoogleDB
 ## OptionalDeps: QuestieDB, AllTheThings, TomTom
-## AddonCompartmentFunc: Dropper_OnAddonCompartmentClick
+## AddonCompartmentFunc: Woogle_OnAddonCompartmentClick
 ## X-License: GPL-3.0 (bundled data derived from cmangos/classic-db and Questie/QuestieDB)
 ## X-Website: https://github.com/cmangos/classic-db
 

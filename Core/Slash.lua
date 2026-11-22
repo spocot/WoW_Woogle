@@ -1,6 +1,6 @@
--- /dropper <item name | item link | item id>   prints where an item comes from
--- /dropper npc <name>                          not yet
--- /dropper stats                               data counts
+-- /woogle <item name | item link | item id>   prints where an item comes from
+-- /woogle npc <name>                          not yet
+-- /woogle stats                               data counts
 local ADDON, ns = ...
 local DB, Search = ns.DB, ns.Search
 
@@ -9,7 +9,7 @@ local function colorName(name, quality)
   return "|cff" .. (QUALITY_HEX[quality or 1] or "ffffff") .. name .. "|r"
 end
 local function msg(text)
-  DEFAULT_CHAT_FRAME:AddMessage("|cff33ccffDropper|r: " .. text)
+  DEFAULT_CHAT_FRAME:AddMessage("|cff33ccffWoogle|r: " .. text)
 end
 local function fmtChance(c)
   if c >= 10 then return string.format("%d%%", math.floor(c + 0.5)) end
@@ -48,7 +48,7 @@ local function recorderCommand(args)
     return
   end
   if args == "reset" then
-    msg("this deletes everything the recorder has stored. Type |cffffd100/dropper recorder reset confirm|r to do it.")
+    msg("this deletes everything the recorder has stored. Type |cffffd100/woogle recorder reset confirm|r to do it.")
     return
   end
   if args == "reset confirm" then
@@ -61,7 +61,7 @@ local function recorderCommand(args)
     s.enabled and "|cff33ff99on|r" or "|cffff5555off|r", s.corpses or 0, s.npcs or 0, s.objects or 0, s.items or 0))
   msg(string.format("  %d mobs and %d items not in the bundled data. Your rate replaces the Classic one after %d corpses.",
     s.newNpcs or 0, s.newItems or 0, R.MIN_SAMPLES))
-  msg("  /dropper recorder on | off | reset")
+  msg("  /woogle recorder on | off | reset")
 end
 
 local function showItem(id, maxRows)
@@ -79,7 +79,7 @@ local function showItem(id, maxRows)
       for i = 1, math.min(maxRows, #list) do
         msg("    " .. describeSource(list[i], kind[3]))
       end
-      if #list > maxRows then msg(string.format("    ... %d more (/dropper %d opens the full list)", #list - maxRows, id)) end
+      if #list > maxRows then msg(string.format("    ... %d more (/woogle %d opens the full list)", #list - maxRows, id)) end
     end
   end
   local madeBy = DB.GetCreatedBy(id)
@@ -108,7 +108,7 @@ local function showItem(id, maxRows)
         msg(string.format("    %s x%d |cff888888(%s%s)|r%s", made and colorName(made.name, made.quality) or r.name, used[i].count, r.profession, skill, tag))
       end
     end
-    if #used > maxRows then msg(string.format("    ... %d more (/dropper %d opens the full list)", #used - maxRows, id)) end
+    if #used > maxRows then msg(string.format("    ... %d more (/woogle %d opens the full list)", #used - maxRows, id)) end
   end
   if not shown then msg("  no known drop, container, skinning or pickpocket source (vendor/quest/crafted?)") end
 end
@@ -116,7 +116,7 @@ end
 local function handler(input)
   input = (input or ""):gsub("^%s+", ""):gsub("%s+$", "")
   if input == "help" then
-    msg("usage: /dropper [item name|link|id] opens the window  |  /dropper loot [mob] opens My Loot  |  /dropper chat <query> prints to chat  |  /dropper stats  |  /dropper recorder")
+    msg("usage: /woogle [item name|link|id] opens the window  |  /woogle loot [mob] opens My Loot  |  /woogle chat <query> prints to chat  |  /woogle stats  |  /woogle recorder")
     return
   end
   local lootQuery = input:match("^loot%s*(.*)$")
@@ -130,7 +130,7 @@ local function handler(input)
     return
   end
   if input == "" then
-    if ns.UI then ns.UI.Toggle() else msg("usage: /dropper <item name|link|id>") end
+    if ns.UI then ns.UI.Toggle() else msg("usage: /woogle <item name|link|id>") end
     return
   end
   local chatQuery = input:match("^chat%s+(.+)$")
@@ -158,8 +158,9 @@ local function handler(input)
   end
 end
 
-SLASH_DROPPER1 = "/dropper"
-SLASH_DROPPER2 = "/drop"
-SlashCmdList.DROPPER = handler
+SLASH_WOOGLE1 = "/woogle"
+SLASH_WOOGLE2 = "/woo"
+SLASH_WOOGLE3 = "/dropper" -- the addon's former name, kept so old macros keep working
+SlashCmdList.WOOGLE = handler
 
 ns.ShowItem = showItem

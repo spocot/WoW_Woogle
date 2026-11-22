@@ -1,2 +1,2 @@
-local I = DropperData.items
+local I = WoogleData.items
 I[290333]={"Berdun's Trusty Rifle",2,2,3,48,0}

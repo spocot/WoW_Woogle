@@ -63,10 +63,10 @@ local function currentSort() return state.sorts[mode()] end
 local function allLabel() return isRecipeMode() and "All professions" or "All zones" end
 
 local function db()
-  DropperDB = DropperDB or {}
-  DropperDB.window = DropperDB.window or {}
-  DropperDB.ui = DropperDB.ui or {}
-  return DropperDB
+  WoogleDB = WoogleDB or {}
+  WoogleDB.window = WoogleDB.window or {}
+  WoogleDB.ui = WoogleDB.ui or {}
+  return WoogleDB
 end
 
 local function fmtChance(c)
@@ -867,7 +867,7 @@ local function makeZoneDropdown(parent)
 end
 
 local function build()
-  frame = CreateFrame("Frame", "DropperFrame", UIParent, "BackdropTemplate")
+  frame = CreateFrame("Frame", "WoogleFrame", UIParent, "BackdropTemplate")
   frame:SetSize(DEFAULT_W, DEFAULT_H)
   frame:SetPoint("CENTER")
   frame:SetFrameStrata("HIGH")
@@ -881,11 +881,11 @@ local function build()
   frame:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() saveLayout() end)
   frame:SetBackdrop({ bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark", edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border", tile = true, tileSize = 32, edgeSize = 32, insets = { left = 11, right = 12, top = 12, bottom = 11 } })
   frame:Hide()
-  tinsert(UISpecialFrames, "DropperFrame")
+  tinsert(UISpecialFrames, "WoogleFrame")
 
   local title = frame:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
   title:SetPoint("TOP", 0, -16)
-  title:SetText("Dropper")
+  title:SetText("Woogle")
   local close = CreateFrame("Button", nil, frame, "UIPanelCloseButton")
   close:SetPoint("TOPRIGHT", -6, -6)
 
@@ -943,7 +943,7 @@ local function build()
   frame.back = back
 
   -- search box
-  local search = CreateFrame("EditBox", "DropperSearchBox", frame, "SearchBoxTemplate")
+  local search = CreateFrame("EditBox", "WoogleSearchBox", frame, "SearchBoxTemplate")
   search:SetSize(280, 24)
   search:SetPoint("LEFT", back, "RIGHT", 8, 0)
   search:SetAutoFocus(false)
@@ -973,7 +973,7 @@ local function build()
   resultsPanel:SetPoint("TOPLEFT", 20, -76)
   resultsPanel:SetPoint("TOPRIGHT", -20, -76)
   resultsPanel:SetHeight(RESULT_ROWS * RESULT_H)
-  frame.results = makeList(resultsPanel, RESULT_H, "DropperResultsScroll",
+  frame.results = makeList(resultsPanel, RESULT_H, "WoogleResultsScroll",
     function(row)
       if row.src then selectMob(row.src.kind, row.src.id)
       elseif row.item then selectItem(row.item.id) end
@@ -1024,7 +1024,7 @@ local function build()
     if state.view == "mobs" and state.mob and ns.Map then
       local ok, err
       if state.mob.kind == "obj" then ok, err = ns.Map.ShowObject(state.mob.id) else ok, err = ns.Map.ShowNpc(state.mob.id) end
-      if not ok and err then UIErrorsFrame:AddMessage("Dropper: " .. err, 1, 0.5, 0) end
+      if not ok and err then UIErrorsFrame:AddMessage("Woogle: " .. err, 1, 0.5, 0) end
     elseif state.item and IsModifiedClick("CHATLINK") then
       ChatEdit_InsertLink(itemLink(state.item))
     end
@@ -1057,7 +1057,7 @@ local function build()
   frame.zoneDropdown:SetPoint("LEFT", filterRow, "LEFT", 0, 0)
   updateZoneDropdown()
 
-  local nameFilter = CreateFrame("EditBox", "DropperNameFilter", filterRow, "InputBoxTemplate")
+  local nameFilter = CreateFrame("EditBox", "WoogleNameFilter", filterRow, "InputBoxTemplate")
   nameFilter:SetSize(120, 20)
   nameFilter:SetPoint("LEFT", frame.zoneDropdown, "RIGHT", 14, 0)
   nameFilter:SetAutoFocus(false)
@@ -1134,7 +1134,7 @@ local function build()
   sourcesPanel:SetPoint("TOPLEFT", colRow, "BOTTOMLEFT", 0, -2)
   sourcesPanel:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -20, BOTTOM_RESERVE)
   frame.sourcesPanel = sourcesPanel
-  frame.sources = makeList(sourcesPanel, SOURCE_H, "DropperSourcesScroll",
+  frame.sources = makeList(sourcesPanel, SOURCE_H, "WoogleSourcesScroll",
     function(row)
       local e = row.entry
       if not e then return end
@@ -1148,7 +1148,7 @@ local function build()
         local targetId = e.recipe and (e.isMade and e.recipe.teachItem or (not e.isMade and e.recipe.createdItem))
         local target = targetId and DB.GetItem(targetId)
         if not target then
-          if e.isMade then UIErrorsFrame:AddMessage("Dropper: taught by a trainer, no recipe item to look up", 1, 0.8, 0) end
+          if e.isMade then UIErrorsFrame:AddMessage("Woogle: taught by a trainer, no recipe item to look up", 1, 0.8, 0) end
           return
         end
         if IsModifiedClick("CHATLINK") then ChatEdit_InsertLink(itemLink(target)) return end
@@ -1158,7 +1158,7 @@ local function build()
       if not ns.Map then return end
       local ok, err
       if e.isObject then ok, err = ns.Map.ShowObject(e.id) else ok, err = ns.Map.ShowNpc(e.id) end
-      if not ok and err then UIErrorsFrame:AddMessage("Dropper: " .. err, 1, 0.5, 0) end
+      if not ok and err then UIErrorsFrame:AddMessage("Woogle: " .. err, 1, 0.5, 0) end
     end,
     function(row)
       local e = row.entry
@@ -1237,6 +1237,6 @@ hooksecurefunc("ChatEdit_InsertLink", function(link)
   end
 end)
 
-function Dropper_OnAddonCompartmentClick()
+function Woogle_OnAddonCompartmentClick()
   UI.Toggle()
 end

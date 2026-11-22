@@ -1,4 +1,4 @@
-local O = DropperData.objects
+local O = WoogleData.objects
 O[32]={"Sunken Chest","1433:36.43,54.66"}
 O[41]={"Ambassador's Locker","1431:64.99,66.12"}
 O[52]={"Fall of Gurubashi","1434:22.95,12.02"}

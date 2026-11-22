@@ -1,5 +1,5 @@
 <Ui xmlns="http://www.blizzard.com/wow/ui/">
-  <Frame name="DropperMapPinTemplate" hidden="true" enableMouse="true" mixin="DropperMapPinMixin" virtual="true">
+  <Frame name="WoogleMapPinTemplate" hidden="true" enableMouse="true" mixin="WoogleMapPinMixin" virtual="true">
     <Size x="20" y="20"/>
     <Layers>
       <Layer level="OVERLAY">

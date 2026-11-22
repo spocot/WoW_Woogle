@@ -1,4 +1,4 @@
-local N = DropperData.npcs
+local N = WoogleData.npcs
 N[1]={"Waypoint (Only GM can see it)",1,1,0,nil,nil,"Visual",3}
 N[2]={"Spawn Point (Only GM can see it)",1,1,0,nil,nil,nil,3}
 N[3]={"Flesh Eater",24,25,0,"1431:25.06,38.2|25.37,36.04|25.69,34.45|23.81,39.21|22.81,39.09|22.04,32.62|21.7,38.3|22.2,36.96|25.37,39.03",1431}

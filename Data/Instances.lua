@@ -1,4 +1,4 @@
-local D = DropperData.instances
+local D = WoogleData.instances
 D[133]={"Gnomeregan",1426,"1426:24.3,39.8"}
 D[206]={"Utgarde Keep",nil,"0:58.8,48.3"}
 D[209]={"Shadowfang Keep",1421,"1421:44.8,67.8"}

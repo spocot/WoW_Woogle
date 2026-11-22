@@ -1,5 +1,5 @@
-local R = DropperData.recipes
-local P = DropperData.professions
+local R = WoogleData.recipes
+local P = WoogleData.professions
 P[40]="Poisons"
 P[129]="First Aid"
 P[164]="Blacksmithing"

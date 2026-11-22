@@ -1,5 +1,5 @@
 // Runs the addon's Lua (TOC order) inside the fengari Lua VM with a minimal WoW API stub,
-// then exercises /dropper. Catches syntax errors and decoder bugs without launching the game.
+// then exercises /woogle. Catches syntax errors and decoder bugs without launching the game.
 //   node test-lua.mjs [query ...]
 import fs from "node:fs";
 import path from "node:path";
@@ -38,7 +38,7 @@ lua.lua_setglobal(L, to_luastring("__chat"));
 if (lauxlib.luaL_dostring(L, to_luastring(stub)) !== lua.LUA_OK) throw new Error("stub: " + to_jsstring(lua.lua_tostring(L, -1)));
 
 // --- load files in TOC order, passing (addonName, ns) like the client does --------------
-const toc = fs.readFileSync(path.join(root, "Dropper.toc"), "utf8").split(/\r?\n/).filter((l) => l && !l.startsWith("##") && !l.startsWith("#"));
+const toc = fs.readFileSync(path.join(root, "Woogle.toc"), "utf8").split(/\r?\n/).filter((l) => l && !l.startsWith("##") && !l.startsWith("#"));
 const files = [];
 for (const entry of toc) {
   const p = path.join(root, entry.replace(/\\/g, "/"));
@@ -54,7 +54,7 @@ for (const f of files) {
   if (lauxlib.luaL_loadbuffer(L, to_luastring(src), src.length, to_luastring("@" + path.relative(root, f))) !== lua.LUA_OK) {
     throw new Error("syntax: " + to_jsstring(lua.lua_tostring(L, -1)));
   }
-  lua.lua_pushstring(L, to_luastring("Dropper"));
+  lua.lua_pushstring(L, to_luastring("Woogle"));
   lua.lua_getglobal(L, to_luastring("__ns"));
   if (lua.lua_pcall(L, 2, 0, 0) !== lua.LUA_OK) throw new Error(`runtime in ${path.relative(root, f)}: ` + to_jsstring(lua.lua_tostring(L, -1)));
 }
@@ -65,7 +65,7 @@ function run(code) {
 }
 function slash(q) {
   chat.length = 0;
-  run(`SlashCmdList.DROPPER(${JSON.stringify(q)})`);
+  run(`SlashCmdList.WOOGLE(${JSON.stringify(q)})`);
   return chat.map((l) => l.replace(/\|c[0-9a-f]{8}/gi, "").replace(/\|r/g, ""));
 }
 
@@ -74,7 +74,7 @@ let failed = false;
 for (const q of queries) {
   const t = Date.now();
   const out = slash(q);
-  console.log(`\n/dropper ${q}   (${Date.now() - t} ms)\n  ` + out.join("\n  "));
+  console.log(`\n/woogle ${q}   (${Date.now() - t} ms)\n  ` + out.join("\n  "));
   if (q === "linen cloth" && !out.some((l) => /Dropped by \(\d+/.test(l))) failed = true;
   if (q === "5191" && !out.some((l) => /Edwin VanCleef.*20%/.test(l))) failed = true;
   if (/linen cloth$/.test(q) && !out.some((l) => /Used in \(\d+ recipes\)/.test(l))) failed = true;
@@ -90,9 +90,9 @@ console.log("\ntooltip(2589):\n  " + ttLines.map((l) => l.replace(/\|c[0-9a-f]{8
 if (!ttLines.some((l) => /Dropped by/.test(l))) failed = true;
 // ---- loot recorder: simulate a looting session and check the merged lookups
 run(`
-local R, DB, S = Dropper.Recorder, Dropper.DB, Dropper.Search
-DropperDB = {}
-R.Init(DropperDB)
+local R, DB, S = Woogle.Recorder, Woogle.DB, Woogle.Search
+WoogleDB = {}
+R.Init(WoogleDB)
 local function guid(npc, n) return "Creature-0-1-0-0-" .. npc .. "-" .. n end
 local function check(cond, msg) if not cond then error("recorder test: " .. msg, 2) end end
 -- Forever-new mob 999001 with a new item 299999 in 3 of 12 corpses; every corpse has money
@@ -104,7 +104,7 @@ for i = 1, 12 do
 end
 -- reopening corpse 4 (same contents) must not count again
 R.Record({ slots = { { itemId = 299999, name = "Test Fin", quality = 2, sources = { { guid = guid(999001, 4), qty = 1 } } } } })
-check(DropperDB.rec.drops[999001].n == 12, "reopen counted twice: n=" .. DropperDB.rec.drops[999001].n)
+check(WoogleDB.rec.drops[999001].n == 12, "reopen counted twice: n=" .. WoogleDB.rec.drops[999001].n)
 -- skinning corpse 4 yields Light Leather (2318): new items on a looted corpse = skin
 R.Record({ slots = { { itemId = 2318, name = "Light Leather", quality = 1, sources = { { guid = guid(999001, 4), qty = 2 } } } } })
 -- pickpocket a live one
@@ -130,12 +130,12 @@ local skin = DB.GetSources(2318, "skin")
 local foundSkin = false
 for _, s in ipairs(skin) do if s.id == 999001 and s.recordedOnly then foundSkin = true end end
 check(foundSkin, "skin source merged")
-check(DropperDB.rec.drops[999001].i[2318] == nil, "skinned leather must not count as a drop")
-check(DB.GetItem(5364).hasPickpocket and DropperDB.rec.pick[999001], "pickpocket recorded")
+check(WoogleDB.rec.drops[999001].i[2318] == nil, "skinned leather must not count as a drop")
+check(DB.GetItem(5364).hasPickpocket and WoogleDB.rec.pick[999001], "pickpocket recorded")
 local barb = DB.GetSources(5191, "drops")
 check(barb[1].id == 639 and barb[1].fromRecord and math.abs(barb[1].chance - 50) < 0.01 and barb[1].classicChance == 20, "own rate replaces Classic after 10 corpses")
 check(#S.Find("test fin") == 1 and S.Find("test fin")[1].id == 299999, "search finds recorded-only item")
-check(DropperDB.rec.objs[1731] and DropperDB.rec.objs[1731].n == 1, "object loot recorded")
+check(WoogleDB.rec.objs[1731] and WoogleDB.rec.objs[1731].n == 1, "object loot recorded")
 local st = R.Stats()
 check(st.corpses == 22 and st.newNpcs == 1, "stats corpses=" .. tostring(st.corpses))
 -- My Loot listing and ranking
@@ -158,12 +158,12 @@ check(#all == 4 and all[1].name == "Test Murloc" and all[1].score == 0, "Rank em
 `);
 for (const q of ["recorder", "chat 299999", "chat cruel barb"]) {
   const out = slash(q);
-  console.log(`\n/dropper ${q}\n  ` + out.join("\n  "));
+  console.log(`\n/woogle ${q}\n  ` + out.join("\n  "));
   if (q === "chat 299999" && !out.some((l) => /Test Murloc \[12\] \(Elwynn Forest\) 25% \(you 3\/12\)/.test(l))) failed = true;
   if (q === "chat cruel barb" && !out.some((l) => /Edwin VanCleef.*50% \(you 5\/10\)/.test(l))) failed = true;
   if (q === "recorder" && !out.some((l) => /22 corpses from 2 mobs/.test(l))) failed = true;
 }
-run(`Dropper.Recorder.Reset()`);
+run(`Woogle.Recorder.Reset()`);
 const afterReset = slash("chat cruel barb");
 if (!afterReset.some((l) => /Edwin VanCleef.*20%$/.test(l))) { console.error("reset did not restore Classic rate"); failed = true; }
 

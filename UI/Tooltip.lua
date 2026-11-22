@@ -33,7 +33,7 @@ local function onItemTooltip(tooltip, tooltipData)
   end
   local rest = #list - MAX_LINES + (more or 0)
   if rest > 0 then
-    tooltip:AddLine("  |cff666666+" .. rest .. " more: /dropper " .. id .. "|r")
+    tooltip:AddLine("  |cff666666+" .. rest .. " more: /woogle " .. id .. "|r")
   end
 end
 

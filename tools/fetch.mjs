@@ -13,7 +13,7 @@ export const FOREVER_BUILD = process.env.FOREVER_BUILD || "1.60.1.70938";
 // Classic Era client, used only to tell Classic/SoD recipes apart from Forever-new ones.
 export const ERA_BUILD = process.env.ERA_BUILD || "1.15.9.70576";
 const force = process.argv.includes("--force");
-const UA = "DropperTools/0.1 (WoW Forever addon data pipeline)";
+const UA = "WoogleTools/0.1 (WoW Forever addon data pipeline)";
 
 const QDB = "https://raw.githubusercontent.com/Questie/QuestieDB/master";
 export const INPUTS = {

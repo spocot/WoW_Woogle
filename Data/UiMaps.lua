@@ -1,4 +1,4 @@
-local M = DropperData.uiMapNames
+local M = WoogleData.uiMapNames
 M[947]="Azeroth"
 M[1411]="Durotar"
 M[1412]="Mulgore"

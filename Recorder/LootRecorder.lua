@@ -1,6 +1,6 @@
 -- Records what the player loots, from which mob or object, and where.
 -- Counts are per looted corpse/object: rate = corpses that held the item / corpses looted.
--- Stored account-wide in DropperDB.rec; merged into lookups by Core/DB.lua.
+-- Stored account-wide in WoogleDB.rec; merged into lookups by Core/DB.lua.
 local ADDON, ns = ...
 local Recorder = {}
 ns.Recorder = Recorder
@@ -11,7 +11,7 @@ local POINT_SPACING = 1.0   -- percent of map; closer points are treated as the 
 local SEEN_LIMIT = 1000     -- GUIDs remembered this session (skinning / reopen detection)
 local KINDS = { "drops", "skin", "pick", "objs" }
 
-local rec            -- DropperDB.rec
+local rec            -- WoogleDB.rec
 local index          -- index[kind][itemId] = { [sourceId] = true }
 local seen = {}      -- seen[guid] = { drops = {items}, skin = {items}, pick = {items}, objs = {items} }
 local seenCount = 0
@@ -329,8 +329,8 @@ if f.RegisterUnitEvent then f:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "pla
 f:SetScript("OnEvent", function(_, event, arg1, _, arg3)
   if event == "ADDON_LOADED" then
     if arg1 == ADDON then
-      DropperDB = DropperDB or {}
-      Recorder.Init(DropperDB)
+      WoogleDB = WoogleDB or {}
+      Recorder.Init(WoogleDB)
       pickpocketName = safe(C_Spell and C_Spell.GetSpellName, PICKPOCKET_ID)
     end
   elseif event == "LOOT_READY" then

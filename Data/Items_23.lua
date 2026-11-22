@@ -1,4 +1,4 @@
-local I = DropperData.items
+local I = WoogleData.items
 I[230008]={"Linkue Combatant Icon",4,13,0,77,60}
 I[230018]={"Mannoroc Orb Fragments",1,12,0,60,0}
 I[230903]={"Scroll: Essence of Fire",4,12,0,71,1}

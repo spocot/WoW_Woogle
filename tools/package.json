@@ -1,8 +1,8 @@
 {
-  "name": "dropper-tools",
+  "name": "woogle-tools",
   "private": true,
   "type": "module",
-  "description": "Offline data pipeline for the Dropper addon: CMaNGOS classic-db + QuestieDB + Forever client tables -> Lua",
+  "description": "Offline data pipeline for the Woogle addon: CMaNGOS classic-db + QuestieDB + Forever client tables -> Lua",
   "scripts": {
     "fetch": "node fetch.mjs",
     "extract": "node extract.mjs",

@@ -1,4 +1,4 @@
-# Dropper — implementation plan
+# Woogle — implementation plan
 
 An addon for **World of Warcraft: Forever** with a search-bar interface: type any item
 name (or shift-click a link) and see every mob that drops it, the drop chance, and
@@ -120,7 +120,7 @@ CMaNGOS since it is one zip and actively released; swap or merge later if needed
 
 ## 3. Offline data pipeline (the core of the project)
 
-Runs on the developer machine; output is committed into `Dropper/Data/`. Node.js is
+Runs on the developer machine; output is committed into `Woogle/Data/`. Node.js is
 available here (`pnpm`'s node); no Python or Lua installed, so write the generator in
 Node (or use QuestieDB's bundled Lua 5.1 in `tools/lua-binary/`).
 
@@ -143,9 +143,9 @@ tools/
   names.mjs        item names/quality/class from Forever ItemSparse (fallback
                    item_template); npc names/levels/rank from creature_template
                    (QuestieDB corrections win where present)
-  emit-lua.mjs     writes Dropper/Data/Items_<bucket>.lua, Npcs.lua, Objects.lua,
+  emit-lua.mjs     writes Woogle/Data/Items_<bucket>.lua, Npcs.lua, Objects.lua,
                    Index.lua as compact Lua literals; buckets by itemID/1000 so a
-                   lookup loads one chunk (LoadAddOn of Dropper_Data_NN or string
+                   lookup loads one chunk (LoadAddOn of Woogle_Data_NN or string
                    tables parsed lazily)
   validate.mjs     spot-checks: Linen Cloth has >100 sources, Snapjaw Crocolisk has
                    spawns in Barrens, no dangling npc ids
@@ -155,17 +155,17 @@ Output shape (illustrative):
 
 ```lua
 -- Data/Items_002.lua  (items 2000-2999)
-Dropper_Items[2589] = { name="Linen Cloth", q=1, cls=7,
+Woogle_Items[2589] = { name="Linen Cloth", q=1, cls=7,
   drops = { {36,67.1}, {38,55.2}, {40,52.0}, ... },      -- {npcId, chance%}
   objs  = { {2843,2.1} },                                -- {objectId, chance%}
   skin  = nil, pick = nil }
 -- Data/Npcs.lua
-Dropper_Npcs[1152] = { name="Snapjaw Crocolisk", lvl={35,36}, rank=0, zone=17,
+Woogle_Npcs[1152] = { name="Snapjaw Crocolisk", lvl={35,36}, rank=0, zone=17,
   spawns = { [1413]={{41.42,20.72},{41.35,19.11},...} } }  -- UiMapID -> {x,y} %
 ```
 
 Estimated size: ~150k drop pairs ≈ 2–3 MB of Lua; acceptable (QuestieDB is 6 MB).
-Licence consequence: the bundled data is GPLv3, so Dropper ships as **GPLv3** with the
+Licence consequence: the bundled data is GPLv3, so Woogle ships as **GPLv3** with the
 CMaNGOS COPYRIGHT/LICENSE files included and credits in the UI.
 
 ---
@@ -173,10 +173,10 @@ CMaNGOS COPYRIGHT/LICENSE files included and credits in the UI.
 ## 4. Addon architecture
 
 ```
-Dropper/
-  Dropper.toc              Interface 16001; OptionalDeps: QuestieDB, AllTheThings, TomTom
-  Dropper_Data/            (or Data/ inside) generated tables, load-on-demand chunks
-  Core/Init.lua            namespace, SavedVariables (DropperDB), slash /dropper /drop
+Woogle/
+  Woogle.toc              Interface 16001; OptionalDeps: QuestieDB, AllTheThings, TomTom
+  Woogle_Data/            (or Data/ inside) generated tables, load-on-demand chunks
+  Core/Init.lua            namespace, SavedVariables (WoogleDB), slash /woogle /drop
   Core/Util.lua            item link parsing, coord helpers
   Providers/Provider.lua   interface (below) + aggregator
   Providers/Bundled.lua    primary: generated CMaNGOS+QuestieDB data
@@ -230,15 +230,15 @@ source badge.
   10,384 NPCs (7,520 with Forever-converted spawn coordinates, 55k points), 647 loot
   objects, 231 instance areas. Validator checks structure plus known facts (Cruel Barb 20%
   from VanCleef, Linen Cloth >100 sources, Snapjaw Crocolisk in Stranglethorn, ...).
-- Addon shell: `Dropper.toc`, `Core/Namespace.lua`, `Core/DB.lua` (decoders, farmable
-  sort), `Core/Search.lua` (name/link/id search), `Core/Slash.lua` (`/dropper <query>`,
-  `/dropper stats`), `UI/Tooltip.lua` (top 3 "Dropped by" lines).
+- Addon shell: `Woogle.toc`, `Core/Namespace.lua`, `Core/DB.lua` (decoders, farmable
+  sort), `Core/Search.lua` (name/link/id search), `Core/Slash.lua` (`/woogle <query>`,
+  `/woogle stats`), `UI/Tooltip.lua` (top 3 "Dropped by" lines).
 - `tools/test-lua.mjs` runs the addon in the fengari Lua VM with a WoW API stub; all
   queries pass. In-game check of M1 passed on 2026-11-15 (no login slowdown, tooltips
-  and `/dropper` work).
+  and `/woogle` work).
 
 **Done (M2 + first part of M3), awaiting in-game check:**
-- `UI/Window.lua`: movable window (`/dropper`, `/dropper <query>`, addon compartment),
+- `UI/Window.lua`: movable window (`/woogle`, `/woogle <query>`, addon compartment),
   search box with 0.2 s debounce, item matches list, item header (icon, shift-click to
   link), tabs for Dropped by / Contained in / Skinned from / Pickpocketed, scrolling
   source list sorted farmable → located → chance, hover tooltips with per-zone spawn
@@ -248,9 +248,9 @@ source badge.
   `WorldMapFrame`; skull pins for mob spawns, diamond for objects, square for instance
   entrances (NPCs that only live inside an instance open the parent zone). "Clear map
   pins" button in the window.
-- `/dropper chat <query>` keeps the old chat output.
+- `/woogle chat <query>` keeps the old chat output.
 - In-game check of the window and pins passed on 2026-11-15.
-- v0.3: window is resizable (grip, min 480x480, size/position saved in `DropperDB`);
+- v0.3: window is resizable (grip, min 480x480, size/position saved in `WoogleDB`);
   the source list grows with the window; sortable columns (Source, Lvl, Zone, Chance);
   zone dropdown (modern `WowStyle1DropdownTemplate` menu with counts), name filter box,
   "Hide friendly" toggle; sort and filter preferences persist. In-game check passed.
@@ -267,7 +267,7 @@ source badge.
   50-entry history covering searches, result clicks and recipe navigation; restores the
   previous search text and tab. Tabs pack left to right and only show when they have
   data. In-game check passed.
-- v0.6: loot recorder (`Recorder/LootRecorder.lua`, account-wide in `DropperDB.rec`).
+- v0.6: loot recorder (`Recorder/LootRecorder.lua`, account-wide in `WoogleDB.rec`).
   Records each looted corpse/object by source GUID: drops, skinning (new items on an
   already-looted corpse), pickpocket (Pick Pocket cast in the last 3 s) and gathering
   objects; reopened corpses are not counted twice; fishing is ignored. Keeps up to 40
@@ -275,9 +275,9 @@ source badge.
   bundled data. Lookups merge it: your rate (corpses with the item / corpses looted)
   replaces the Classic rate after 10 corpses and shows in blue; mobs and items only you
   have seen become searchable; mobs without bundled coordinates get yours. Rates are per
-  looted corpse, so mobs that often leave no loot read high. `/dropper recorder
+  looted corpse, so mobs that often leave no loot read high. `/woogle recorder
   [on|off|reset]`. Simulated session passes in the VM test.
-- v0.7: "My Loot" view (Items | My Loot switch at the top, `/dropper loot [mob]`). Lists
+- v0.7: "My Loot" view (Items | My Loot switch at the top, `/woogle loot [mob]`). Lists
   every mob and node you have looted, most-looted first, searchable with the same exact >
   prefix > contains ranking (`Search.Rank`). Selecting one shows the items you got with
   Qty (average per drop), Seen (corpses with it / corpses looted) and Drop %, sortable,
@@ -304,7 +304,7 @@ tooltip post-call, a test map pin, `/dump EJ_GetNumTiers()`, item name resolutio
 hidden item, QuestieDB/ATT globals present.
 
 **M1 — Pipeline v1 + bundled provider.** Generator emits Items/Npcs/Objects/Index;
-addon loads chunks lazily; `/dropper <name|link|id>` prints sources to chat.
+addon loads chunks lazily; `/woogle <name|link|id>` prints sources to chat.
 
 **M2 — Search UI.** Window with search bar (prefix/substring, quality colours, icons
 when cached), result list, "Dropped by" / "Contained in" / "Skinned from" tabs sorted by
@@ -317,7 +317,7 @@ of the selected NPC, TomTom/Questie waypoint handoff, minimap/addon-compartment 
 dungeon import with credit line; badges "Classic data" vs "Forever".
 
 **M5 — Recorder + sharing.** Record own loot per NPC with spawn position; show "seen by
-you n/kills"; `/dropper export` string; consider contributing to foreverdroprate.com or
+you n/kills"; `/woogle export` string; consider contributing to foreverdroprate.com or
 QuestieDB traces.
 
 **M6 — Polish and release.** Settings, locales (QuestieDB `l10n` when present), perf,

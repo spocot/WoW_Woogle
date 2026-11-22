@@ -1,4 +1,4 @@
-// Builds Dropper/Data/*.lua from the extracted CMaNGOS tables, QuestieDB spawns and the
+// Builds Woogle/Data/*.lua from the extracted CMaNGOS tables, QuestieDB spawns and the
 // Forever client item list.
 //   node build.mjs
 //
@@ -400,12 +400,12 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 // Pruning: shared "world drop" reference tables attach >1,000 near-zero sources to every
 // gem and green. Keep every source at or above MIN_CHANCE, always keep the top KEEP_TOP, and
 // cap at MAX_SOURCES per item. The dropped count is recorded so the UI can say "+N more".
-const MIN_CHANCE = Number(process.env.DROPPER_MIN_CHANCE ?? 0.05); // percent
+const MIN_CHANCE = Number(process.env.WOOGLE_MIN_CHANCE ?? 0.05); // percent
 const KEEP_TOP = 20;
 const MAX_SOURCES = 120;
 // QuestieDB's Wowhead-derived rates exist only for quest items and have tiny samples for
 // incidental sources; off by default so all numbers share one origin (CMaNGOS).
-const USE_WOWHEAD = process.env.DROPPER_USE_WOWHEAD === "1";
+const USE_WOWHEAD = process.env.WOOGLE_USE_WOWHEAD === "1";
 let prunedPairs = 0;
 
 const pct = (p) => Math.round(p * 10000) / 100; // percent, 2 decimals
@@ -453,7 +453,7 @@ for (const id of [...items.keys()].sort((a, b) => a - b)) {
 }
 let itemsWithAnySource = 0, dropPairs = 0, itemsUsedInRecipes = 0, itemsCrafted = 0;
 for (const [b, ids] of bucketed) {
-  const lines = ["local I = DropperData.items"];
+  const lines = ["local I = WoogleData.items"];
   for (const id of ids) {
     const it = items.get(id);
     const s = itemSources.get(id);
@@ -475,7 +475,7 @@ for (const [b, ids] of bucketed) {
 const orphanItems = [...itemSources.keys()].filter((id) => !items.has(id));
 
 {
-  const lines = ["local N = DropperData.npcs"];
+  const lines = ["local N = WoogleData.npcs"];
   for (const id of [...npcs.keys()].sort((a, b) => a - b)) {
     const n = npcs.get(id);
     const zoneUi = n.zone ? areaToUiMap[n.zone] || null : null;
@@ -484,7 +484,7 @@ const orphanItems = [...itemSources.keys()].filter((id) => !items.has(id));
   writeData("Npcs", lines.join("\n") + "\n");
 }
 {
-  const lines = ["local O = DropperData.objects"];
+  const lines = ["local O = WoogleData.objects"];
   for (const id of [...objects.keys()].sort((a, b) => a - b)) {
     const o = objects.get(id);
     lines.push(`O[${id}]=${luaRow([o.name, encodeSpawns(o)])}`);
@@ -493,7 +493,7 @@ const orphanItems = [...itemSources.keys()].filter((id) => !items.has(id));
 }
 {
   // Instance areas: name + parent zone UiMap + entrance coords, so "inside <dungeon>" can be shown and pinned.
-  const lines = ["local D = DropperData.instances"];
+  const lines = ["local D = WoogleData.instances"];
   const seen = new Set();
   for (const [area, d] of Object.entries(dungeons)) {
     if (seen.has(d)) { lines.push(`D[${area}]=D[${[...Object.entries(dungeons)].find(([, v]) => v === d)[0]}]`); continue; }
@@ -505,7 +505,7 @@ const orphanItems = [...itemSources.keys()].filter((id) => !items.has(id));
 }
 {
   // R[spellId]={name, skillLineId, learnAt, yellow, grey, createdItem, createdCount, "reagent:n;...", teachItem, origin}
-  const lines = ["local R = DropperData.recipes", "local P = DropperData.professions"];
+  const lines = ["local R = WoogleData.recipes", "local P = WoogleData.professions"];
   for (const [id, name] of [...professionNames].sort((a, b) => a[0] - b[0])) lines.push(`P[${id}]=${luaString(name)}`);
   for (const id of [...recipes.keys()].sort((a, b) => a - b)) {
     const r = recipes.get(id);
@@ -516,7 +516,7 @@ const orphanItems = [...itemSources.keys()].filter((id) => !items.has(id));
 {
   const h = uiMapCsv.header;
   const iName = csvIndex(h, "Name_lang"), iId = csvIndex(h, "ID");
-  const lines = ["local M = DropperData.uiMapNames"];
+  const lines = ["local M = WoogleData.uiMapNames"];
   for (const r of uiMapCsv.rows) lines.push(`M[${r[iId]}]=${luaString(r[iName])}`);
   writeData("UiMaps", lines.join("\n") + "\n");
 }
@@ -528,7 +528,7 @@ const meta = {
   pruning: { minChance: MIN_CHANCE, keepTop: KEEP_TOP, maxSources: MAX_SOURCES, prunedPairs },
   counts: { items: items.size, itemsWithAnySource, dropPairs, npcs: npcs.size, npcWithSpawns, npcQuestieOnly, objects: objects.size, classicOnlyItems, orphanLootItems: orphanItems.length, itemsUsedInRecipes, itemsCrafted, ...recipeStats },
 };
-writeData("Meta", `DropperData.meta=${JSON.stringify(meta).replace(/"(\w+)":/g, "$1=").replace(/\[/g, "{").replace(/\]/g, "}")}\n`);
+writeData("Meta", `WoogleData.meta=${JSON.stringify(meta).replace(/"(\w+)":/g, "$1=").replace(/\[/g, "{").replace(/\]/g, "}")}\n`);
 
 // Load order manifest: the TOC includes this XML.
 const xml = ['<Ui xmlns="http://www.blizzard.com/wow/ui/">', ...files.map((f) => `  <Script file="${f}"/>`), "</Ui>", ""].join("\n");
