@@ -16,7 +16,7 @@ local SOURCE_H = 22
 local BOTTOM_RESERVE = 54 -- note + credit under the source list
 local COL = { chance = 56, zone = 150, level = 44 } -- fixed column widths; name takes the rest
 local QUALITY_HEX = { [0] = "9d9d9d", "ffffff", "1eff00", "0070dd", "a335ee", "ff8000", "e6cc80", "00ccff" }
--- Tabs; `mobLabel` is the label in the My Loot view (nil = not used there).
+-- Tabs per view: `label` in Items, `mobLabel` in My Loot, `questLabel` in Quests (nil = not shown there).
 local KINDS = {
   { key = "drops", label = "Dropped by", mobLabel = "Loot" },
   { key = "objs", label = "Contained in", mobLabel = "Gathered" },
@@ -24,6 +24,11 @@ local KINDS = {
   { key = "pick", label = "Pickpocket", mobLabel = "Pickpocket" },
   { key = "made", label = "Created By" },
   { key = "used", label = "Used In" },
+  { key = "quests", label = "Quests" },
+  { key = "qobj", questLabel = "Objectives" },
+  { key = "qgiv", questLabel = "Givers" },
+  { key = "qchain", questLabel = "Chain" },
+  { key = "qrew", questLabel = "Rewards" },
 }
 -- Column header labels per mode.
 local COLUMN_LABELS = {
@@ -31,31 +36,43 @@ local COLUMN_LABELS = {
   used = { name = "Recipe", level = "Skill", zone = "Profession", chance = "Needs" },
   made = { name = "Recipe", level = "Skill", zone = "Profession", chance = "Makes" },
   mob = { name = "Item", level = "Qty", zone = "Seen", chance = "Drop %" },
+  quests = { name = "Quest", level = "Lvl", zone = "Zone", chance = "Role" },
+  qobj = { name = "Objective", level = "Lvl", zone = "Where", chance = "Need" },
+  qgiv = { name = "Giver", level = "Role", zone = "Where", chance = "" },
+  qchain = { name = "Quest", level = "Lvl", zone = "Relation", chance = "Side" },
+  qrew = { name = "Reward", level = "Type", zone = "", chance = "Count" },
 }
+local QUEST_ICON = "Interface\\GossipFrame\\AvailableQuestIcon"
+local SIDE_TAG = { [0] = "", [1] = "|cff3399ffA|r", [2] = "|cffff3333H|r" }
 local ICON_MOB = "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01"
 local ICON_OBJ = "Interface\\Icons\\INV_Ore_Copper_01"
 
 local frame
 local state = {
-  view = "items",            -- "items" | "mobs"
+  view = "items",            -- "items" | "mobs" | "quests"
   results = {},              -- current view's search results
   item = nil,                -- selected item (Items view)
   mob = nil,                 -- selected source (My Loot view): { kind = "npc"|"obj", id =, name = }
+  quest = nil,               -- selected quest (Quests view), from DB.GetQuest
   kind = "drops",            -- current tab
-  kinds = { items = "drops", mobs = "drops" },
-  query = "", queries = { items = "", mobs = "" },
+  kinds = { items = "drops", mobs = "drops", quests = "qobj" },
+  query = "", queries = { items = "", mobs = "", quests = "" },
   all = {},                  -- every row of the current item/source and tab, enriched
   sources = {},              -- after filter + sort
   more = 0,
   sorts = { src = { key = "chance", desc = true }, used = { key = "level", desc = false },
-            made = { key = "level", desc = false }, mob = { key = "chance", desc = true } },
+            made = { key = "level", desc = false }, mob = { key = "chance", desc = true },
+            quests = { key = "chance", desc = false }, qobj = { key = "order", desc = false },
+            qgiv = { key = "level", desc = false }, qchain = { key = "order", desc = false },
+            qrew = { key = "level", desc = false } },
   filter = { zone = nil, text = "", hideFriendly = false, hideSoD = false },
   history = {},              -- { view, id, mobKind, kind, query }, newest last
 }
 
 local function mode()
   if state.view == "mobs" then return "mob" end
-  if state.kind == "used" or state.kind == "made" then return state.kind end
+  if state.view == "quests" then return state.kind end
+  if state.kind == "used" or state.kind == "made" or state.kind == "quests" then return state.kind end
   return "src"
 end
 local function isRecipeMode() local m = mode() return m == "used" or m == "made" end
@@ -137,6 +154,7 @@ local function enrich(s, isObject)
   end
   entry.zone = bestZone or ""
   entry.located = bestZone ~= nil
+  entry.showUnknown = true -- a mob/object without a location says so
   return entry
 end
 
@@ -197,8 +215,154 @@ local function enrichLoot(it)
   }
 end
 
+local function fmtMoney(copper)
+  local g, s, c = math.floor(copper / 10000), math.floor(copper / 100) % 100, copper % 100
+  local parts = {}
+  if g > 0 then parts[#parts + 1] = "|cffffd700" .. g .. "g|r" end
+  if s > 0 then parts[#parts + 1] = "|cffc7c7cf" .. s .. "s|r" end
+  if c > 0 or #parts == 0 then parts[#parts + 1] = "|cffeda55f" .. c .. "c|r" end
+  return table.concat(parts, " ")
+end
+
+local QUEST_ROLE = { starts = { 1, "|cff33ff99starts|r" }, needed = { 2, "|cffffff00needed|r" },
+                     reward = { 3, "|cffffd100reward|r" }, choice = { 4, "|cffffd100choice|r" } }
+
+-- A quest as a row (Items view Quests tab, Quests view Chain tab).
+local function enrichQuestRef(qid, relText, order, roleKey)
+  local q = DB.GetQuest(qid)
+  local entry = { id = qid, isQuest = true, zones = {}, located = true, rankName = "", order = order or 0 }
+  if not q then
+    entry.name, entry.lname, entry.level, entry.levelText, entry.zone, entry.chance = "quest " .. qid, "quest " .. qid, 0, "", "", 0
+    return entry
+  end
+  entry.quest = q
+  entry.name = q.name .. (q.isNewInForever and " |cff33ff99New|r" or "")
+  entry.lname = string.lower(q.name)
+  entry.level, entry.levelText = q.level, tostring(q.level)
+  if roleKey then
+    entry.zone = q.zoneName or ""
+    if entry.zone ~= "" then entry.zones[entry.zone] = true end
+    local role = QUEST_ROLE[roleKey] or { 9, roleKey }
+    entry.chance, entry.rightText = role[1], role[2]
+  else
+    entry.zone = relText or ""
+    entry.chance, entry.rightText = q.side, SIDE_TAG[q.side]
+  end
+  return entry
+end
+
+-- Objectives tab rows: kill targets, objects to use, items to collect, reputation.
+local function questObjectiveRows(q)
+  local rows = {}
+  for i, o in ipairs(q.objectives) do
+    local e = { id = o.id, isObjective = true, objKind = o.kind, order = i, zones = {}, located = true, rankName = "",
+                chance = o.count or 0, rightText = (o.count or 0) > 0 and ("x" .. o.count) or "" }
+    if o.kind == "npc" then
+      local n = DB.GetNpc(o.id)
+      e.name = n and n.name or ("npc " .. o.id)
+      e.level = n and n.minLevel or 0
+      e.levelText = n and n.minLevel and n.minLevel > 0 and (n.minLevel == n.maxLevel and tostring(n.minLevel) or (n.minLevel .. "-" .. n.maxLevel)) or ""
+      e.zone = n and DB.DescribeLocation(n) or ""
+      e.rankName = n and n.rankName or ""
+      if o.killCredit then e.name = e.name .. " |cff888888(kill credit)|r" end
+    elseif o.kind == "object" then
+      local ob = DB.GetObject(o.id)
+      e.name = "|cffc0c0ff" .. (ob and ob.name or ("object " .. o.id)) .. "|r"
+      e.level, e.levelText = 0, ""
+      e.zone = ob and DB.DescribeLocation(ob) or ""
+    elseif o.kind == "item" then
+      local it = DB.GetItem(o.id)
+      e.name = it and qcolor(it.name, it.quality) or ("item " .. o.id)
+      e.level, e.levelText = 0, ""
+      local src = it and DB.GetSources(o.id, "drops")
+      e.zone = (src and #src > 0) and ("dropped by " .. #src .. (#src == 1 and " mob" or " mobs")) or ""
+      e.item = it
+    else -- reputation
+      e.name = (ns.data.factions[o.id] or ("Faction " .. o.id)) .. " reputation"
+      e.level, e.levelText, e.zone = 0, "", ""
+      e.rightText = o.count and o.count ~= 0 and tostring(o.count) or ""
+    end
+    e.lname = string.lower((e.name or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
+    rows[#rows + 1] = e
+  end
+  return rows
+end
+
+-- Givers tab rows: who starts and who ends the quest.
+local function questGiverRows(q)
+  local rows = {}
+  local function add(kind, id, roleOrder, roleText)
+    local e = { id = id, isGiver = true, objKind = kind, zones = {}, located = true, rankName = "", level = roleOrder,
+                levelText = roleText, chance = 0, rightText = "", order = #rows + 1 }
+    if kind == "npc" then
+      local n = DB.GetNpc(id)
+      e.name = n and n.name or ("npc " .. id)
+      e.zone = n and DB.DescribeLocation(n) or ""
+    elseif kind == "object" then
+      local ob = DB.GetObject(id)
+      e.name = "|cffc0c0ff" .. (ob and ob.name or ("object " .. id)) .. "|r"
+      e.zone = ob and DB.DescribeLocation(ob) or ""
+    else
+      local it = DB.GetItem(id)
+      e.name = it and qcolor(it.name, it.quality) or ("item " .. id)
+      e.zone = "starts the quest when used"
+      e.item = it
+    end
+    e.lname = string.lower(e.name:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
+    rows[#rows + 1] = e
+  end
+  for _, id in ipairs(q.starts.npcs) do add("npc", id, 1, "|cff33ff99Start|r") end
+  for _, id in ipairs(q.starts.objects) do add("object", id, 1, "|cff33ff99Start|r") end
+  for _, id in ipairs(q.starts.items) do add("item", id, 1, "|cff33ff99Start|r") end
+  for _, id in ipairs(q.ends.npcs) do add("npc", id, 2, "|cffffd100End|r") end
+  for _, id in ipairs(q.ends.objects) do add("object", id, 2, "|cffffd100End|r") end
+  return rows
+end
+
+local function questChainRows(q)
+  local rows, chain = {}, DB.GetQuestChain(q.id)
+  for i, e in ipairs(chain.before) do rows[#rows + 1] = enrichQuestRef(e.id, "|cff888888before:|r " .. e.rel, i) end
+  for i, e in ipairs(chain.after) do rows[#rows + 1] = enrichQuestRef(e.id, "|cff888888after:|r " .. e.rel, 100 + i) end
+  return rows
+end
+
+local function questRewardRows(q)
+  local rows = {}
+  for i, r in ipairs(q.rewards) do
+    local it = DB.GetItem(r.id)
+    rows[#rows + 1] = { id = r.id, isReward = true, item = it, order = i, zones = {}, located = true, rankName = "",
+      name = it and qcolor(it.name, it.quality) or ("item " .. r.id), lname = string.lower(it and it.name or ""),
+      level = r.kind == "choice" and 2 or 1, levelText = r.kind == "choice" and "Choice" or "Reward",
+      zone = "", chance = r.count, rightText = "x" .. r.count }
+  end
+  if (q.money or 0) > 0 then
+    rows[#rows + 1] = { id = 0, isMoney = true, order = 90, zones = {}, located = true, rankName = "", name = fmtMoney(q.money),
+      lname = "money", level = 3, levelText = "Money", zone = "", chance = 0, rightText = "" }
+  end
+  for i, r in ipairs(q.rep) do
+    rows[#rows + 1] = { id = r.faction, isRep = true, order = 100 + i, zones = {}, located = true, rankName = "", name = r.name,
+      lname = string.lower(r.name), level = 4, levelText = "Reputation", zone = "", chance = r.value,
+      rightText = (r.value >= 0 and "+" or "") .. r.value }
+  end
+  return rows
+end
+
 local function buildSources()
   state.all, state.more = {}, 0
+  if state.view == "quests" then
+    local q = state.quest
+    if not q then return end
+    if state.kind == "qobj" then state.all = questObjectiveRows(q)
+    elseif state.kind == "qgiv" then state.all = questGiverRows(q)
+    elseif state.kind == "qchain" then state.all = questChainRows(q)
+    elseif state.kind == "qrew" then state.all = questRewardRows(q) end
+    return
+  end
+  if state.view == "items" and state.kind == "quests" then
+    if not state.item then return end
+    for i, r in ipairs(DB.QuestsForItem(state.item.id)) do state.all[i] = enrichQuestRef(r.id, nil, i, r.rel) end
+    return
+  end
   if state.view == "mobs" then
     local R = recorder()
     if not state.mob or not R then return end
@@ -229,6 +393,7 @@ local comparators = {
   level = function(a, b) return a.level < b.level end,
   zone = function(a, b) return (a.zoneSort or a.zone) < (b.zoneSort or b.zone) end,
   chance = function(a, b) return a.chance < b.chance end,
+  order = function(a, b) return (a.order or 0) < (b.order or 0) end, -- the data's own order
 }
 
 local function applyFilterSort()
@@ -257,6 +422,7 @@ local function applyFilterSort()
     end
     if less(a, b) then return not desc end
     if less(b, a) then return desc end
+    if (a.order or 0) ~= (b.order or 0) then return (a.order or 0) < (b.order or 0) end -- keep the data's order on ties
     if a.chance ~= b.chance then return a.chance > b.chance end
     return a.id < b.id
   end)
@@ -326,11 +492,19 @@ local function refreshResults()
   FauxScrollFrame_Update(list.scroll, total, list.visible, list.rowHeight)
   local offset = FauxScrollFrame_GetOffset(list.scroll)
   local mobsView = state.view == "mobs"
+  local questsView = state.view == "quests"
   for i = 1, list.visible do
     local row = list.rows[i]
     local r = state.results[i + offset]
-    row.item, row.src = nil, nil
-    if r and mobsView then
+    row.item, row.src, row.questId = nil, nil, nil
+    if r and questsView then
+      local q = DB.GetQuest(r.id)
+      row.questId = r.id
+      row.left:SetText((q and q.name or r.name) .. " |cff888888[" .. (q and q.level or "?") .. "]|r" .. (q and q.isNewInForever and " |cff33ff99New|r" or ""))
+      row.right:SetText((q and SIDE_TAG[q.side] or "") .. " |cff888888" .. (q and q.zoneName or "") .. "|r")
+      if state.quest and state.quest.id == r.id then row:LockHighlight() else row:UnlockHighlight() end
+      row:Show()
+    elseif r and mobsView then
       row.src = r
       local extra = {}
       if r.skinned > 0 then extra[#extra + 1] = r.skinned .. " skinned" end
@@ -351,7 +525,10 @@ local function refreshResults()
       row:Hide()
     end
   end
-  if mobsView then
+  if questsView then
+    frame.resultsEmpty:SetText(frame.search:GetText() == "" and "Type a quest name, or a quest id." or "No quest matches.")
+    frame.resultsEmpty:SetShown(total == 0)
+  elseif mobsView then
     local R = recorder()
     local none = not R or #R.ListSources() == 0
     frame.resultsEmpty:SetText(none and "Nothing recorded yet. Loot some mobs and they appear here." or "No looted mob or node matches.")
@@ -390,8 +567,10 @@ local function refreshSources()
       local friendly = e.farmable == false and " |cff888888(friendly)|r" or ""
       row.left:SetText(e.name .. rank .. friendly)
       row.lvl:SetText(e.levelText)
-      row.mid:SetText(e.zone ~= "" and e.zone or "|cff666666unknown|r")
-      if e.isRecipe then
+      row.mid:SetText(e.zone ~= "" and e.zone or (e.showUnknown and "|cff666666unknown|r" or ""))
+      if e.rightText then
+        row.right:SetText(e.rightText)
+      elseif e.isRecipe then
         row.right:SetText("x" .. e.chance)
       elseif e.isLoot then
         row.right:SetText("|cff33ccff" .. fmtChance(e.chance) .. "|r")
@@ -408,7 +587,22 @@ local function refreshSources()
   end
   local note
   local filtered = total ~= #state.all and string.format(" (%d of %d after filters)", total, #state.all) or ""
-  if state.view == "mobs" then
+  if state.view == "quests" then
+    local q = state.quest
+    if q then
+      if state.kind == "qobj" then
+        note = (q.text or "") .. (#state.all > 0 and "  |cff888888Click: map for mobs and objects, item view for items.|r" or "")
+      elseif state.kind == "qgiv" then note = "Click a giver to show it on the map."
+      elseif state.kind == "qchain" then note = #state.all > 0 and "Click a quest to open it." or "No known quests before or after this one."
+      elseif state.kind == "qrew" then
+        if #state.all == 0 then
+          note = q.isNewInForever and "Rewards for Forever-new quests are not in any open data yet." or "No rewards recorded for this quest."
+        else
+          note = (q.isNewInForever and "" or "|cff888888Item rewards are Classic data.|r ") .. "Click an item to look it up."
+        end
+      end
+    end
+  elseif state.view == "mobs" then
     if state.mob then
       if #state.all == 0 then note = "Nothing recorded of this kind."
       else
@@ -420,6 +614,8 @@ local function refreshSources()
     end
   elseif state.item then
     if #state.all == 0 then note = "No known sources of this kind."
+    elseif mode() == "quests" then
+      note = string.format("%d quests%s. Click a quest to open it in the Quests view.", #state.all, filtered)
     elseif mode() == "used" then
       note = string.format("%d recipes%s. Click a row to look up the crafted item; shift-click to link it.", #state.all, filtered)
     elseif mode() == "made" then
@@ -463,7 +659,7 @@ local function updateFilterControls()
   local itemsView = state.view == "items"
   frame.zoneDropdown:SetShown(itemsView)
   local cb = frame.hideFriendly
-  cb:SetShown(itemsView and state.kind ~= "objs")
+  cb:SetShown(itemsView and state.kind ~= "objs" and state.kind ~= "quests")
   if isRecipeMode() then
     cb.label:SetText("Hide SoD")
     cb:SetChecked(state.filter.hideSoD)
@@ -493,7 +689,17 @@ end
 
 local function kindHasData(item, kind)
   return (kind == "drops" and item.hasDrops) or (kind == "objs" and item.hasObjects) or (kind == "skin" and item.hasSkinning)
-    or (kind == "pick" and item.hasPickpocket) or (kind == "made" and item.hasCreatedBy) or (kind == "used" and item.hasUsedIn) or false
+    or (kind == "pick" and item.hasPickpocket) or (kind == "made" and item.hasCreatedBy) or (kind == "used" and item.hasUsedIn)
+    or (kind == "quests" and item.hasQuests) or false
+end
+
+local function questKindHasData(q, kind)
+  if not q then return false end
+  if kind == "qobj" then return #q.objectives > 0 or q.text ~= nil end
+  if kind == "qgiv" then return #q.starts.npcs + #q.starts.objects + #q.starts.items + #q.ends.npcs + #q.ends.objects > 0 end
+  if kind == "qchain" then local c = DB.GetQuestChain(q.id) return #c.before + #c.after > 0 end
+  if kind == "qrew" then return true end -- always shown, so the note can say rewards are unknown
+  return false
 end
 
 local function mobKindHasData(mob, kind)
@@ -506,11 +712,14 @@ end
 -- Show the tabs for which `has(kind)` is true, packed left to right; pick one to select.
 local function layoutTabs(has, preferred)
   local firstKind, prev
-  local mobsView = state.view == "mobs"
   for i, tab in ipairs(frame.tabs) do
     local k = KINDS[i]
-    tab:SetText(mobsView and (k.mobLabel or k.label) or k.label)
-    local show = has(tab.kind) and (not mobsView or k.mobLabel ~= nil)
+    local label = (state.view == "mobs" and k.mobLabel) or (state.view == "quests" and k.questLabel) or (state.view == "items" and k.label)
+    local show = label ~= nil and has(tab.kind)
+    if label then tab:SetText(label) end
+    -- size each tab to its label so seven fit on narrow windows
+    local textWidth = tab.GetTextWidth and tab:GetTextWidth()
+    tab:SetWidth(math.max(64, (type(textWidth) == "number" and textWidth or 56) + 20))
     tab:SetShown(show)
     if show then
       tab:ClearAllPoints()
@@ -531,6 +740,10 @@ local function currentEntry()
   if state.view == "mobs" then
     if not state.mob then return nil end
     return { view = "mobs", id = state.mob.id, mobKind = state.mob.kind, kind = state.kind, query = state.query }
+  end
+  if state.view == "quests" then
+    if not state.quest then return nil end
+    return { view = "quests", id = state.quest.id, kind = state.kind, query = state.query }
   end
   if not state.item then return nil end
   return { view = "items", id = state.item.id, kind = state.kind, query = state.query }
@@ -603,6 +816,32 @@ local function selectMob(kind, id, restoring)
   refreshResults()
 end
 
+-- Show a quest (Quests view).
+local function selectQuest(id, restoring)
+  if not restoring and (not state.quest or state.quest.id ~= id) then pushHistory() end
+  local q = id and DB.GetQuest(id)
+  state.quest = q
+  updateBackButton()
+  if not q then
+    clearSelectionDisplay()
+    refreshResults()
+    return
+  end
+  frame.header:Show()
+  frame.header.icon:SetTexture(QUEST_ICON)
+  frame.header.name:SetText(q.name .. (q.isNewInForever and "  |cff33ff99New in Forever|r" or ""))
+  local parts = { "Level " .. q.level .. (q.reqLevel > 0 and (" (req " .. q.reqLevel .. ")") or "") }
+  if q.side ~= 0 then parts[#parts + 1] = (q.side == 1 and "|cff3399ff" or "|cffff3333") .. q.sideName .. "|r" end
+  if q.zoneName then parts[#parts + 1] = q.zoneName end
+  if #q.classNames > 0 then parts[#parts + 1] = table.concat(q.classNames, "/") end
+  if q.skill then parts[#parts + 1] = q.skill.name .. " " .. q.skill.value end
+  if q.repeatable then parts[#parts + 1] = "repeatable" end
+  local hasGiver = #q.starts.npcs + #q.starts.objects > 0
+  frame.header.info:SetText(table.concat(parts, "  ·  ") .. (hasGiver and "  |cff888888click: map|r" or ""))
+  selectKind(layoutTabs(function(k) return questKindHasData(q, k) end, state.kind))
+  refreshResults()
+end
+
 local function setSearchText(text)
   frame.restoring = true
   frame.search:SetText(text or "")
@@ -620,7 +859,14 @@ local function mobSearch(text)
   return Search.Rank(entries, text, nil, function(a, b) return a.looted > b.looted end)
 end
 
--- Switch between the Items and My Loot views, keeping each view's search and selection.
+local function questSearch(text)
+  local faction = UnitFactionGroup and UnitFactionGroup("player") or nil
+  return Search.FindQuests(text, 60, faction)
+end
+
+local VIEW_HINT = { items = "Item name, link or id", mobs = "Mob or node you looted", quests = "Quest name or id" }
+
+-- Switch between the Items, My Loot and Quests views, keeping each view's search and selection.
 local function setView(view)
   if state.view == view then return end
   state.queries[state.view] = state.query
@@ -633,14 +879,15 @@ local function setView(view)
   for _, b in ipairs(frame.viewButtons) do
     if b.view == view then b:LockHighlight() else b:UnlockHighlight() end
   end
-  if frame.search.Instructions then
-    frame.search.Instructions:SetText(view == "mobs" and "Mob or node you looted" or "Item name, link or id")
-  end
+  if frame.search.Instructions then frame.search.Instructions:SetText(VIEW_HINT[view]) end
   setSearchText(state.query)
   FauxScrollFrame_SetOffset(frame.results.scroll, 0)
   if view == "mobs" then
     state.results = mobSearch(state.query)
     if state.mob then selectMob(state.mob.kind, state.mob.id, true) else clearSelectionDisplay() refreshResults() end
+  elseif view == "quests" then
+    state.results = questSearch(state.query)
+    if state.quest then selectQuest(state.quest.id, true) else clearSelectionDisplay() refreshResults() end
   else
     state.results = state.query ~= "" and Search.Find(state.query, 60) or {}
     if state.item then selectItem(state.item.id, true) else clearSelectionDisplay() refreshResults() end
@@ -661,6 +908,9 @@ local function goBack()
   if entry.view == "mobs" then
     state.results = mobSearch(state.query)
     selectMob(entry.mobKind, entry.id, true)
+  elseif entry.view == "quests" then
+    state.results = questSearch(state.query)
+    selectQuest(entry.id, true)
   else
     state.results = state.query ~= "" and Search.Find(state.query, 60) or {}
     selectItem(entry.id, true)
@@ -677,6 +927,13 @@ local function runSearch(text)
     if first and (first.score == 3 or (#state.results == 1 and state.query ~= "")) then selectMob(first.kind, first.id) end
     return
   end
+  if state.view == "quests" then
+    state.results = questSearch(state.query)
+    refreshResults()
+    local first = state.results[1]
+    if first and (first.score == 3 or #state.results == 1) then selectQuest(first.id) end
+    return
+  end
   state.results = Search.Find(state.query, 60)
   refreshResults()
   if #state.results == 1 or (state.results[1] and state.results[1].score == 3) then
@@ -686,8 +943,8 @@ local function runSearch(text)
   end
 end
 
--- From My Loot: open an item in the Items view (one back step returns to the mob).
-local function openItemFromLoot(itemId)
+-- From another view: open an item in the Items view (one back step returns).
+local function openItemFromOther(itemId)
   pushHistory()
   setView("items")
   state.query = tostring(itemId)
@@ -695,6 +952,20 @@ local function openItemFromLoot(itemId)
   state.results = Search.Find(state.query, 60)
   FauxScrollFrame_SetOffset(frame.results.scroll, 0)
   selectItem(itemId, true)
+  updateBackButton()
+end
+local openItemFromLoot = openItemFromOther
+
+-- Open a quest in the Quests view (from the Items view, or from the Chain tab).
+local function openQuest(questId)
+  if state.view == "quests" then selectQuest(questId) return end
+  pushHistory()
+  setView("quests")
+  state.query = tostring(questId)
+  setSearchText(state.query)
+  state.results = questSearch(state.query)
+  FauxScrollFrame_SetOffset(frame.results.scroll, 0)
+  selectQuest(questId, true)
   updateBackButton()
 end
 
@@ -715,7 +986,8 @@ local function saveLayout()
   w.point, w.relPoint, w.x, w.y = point, relPoint, x, y
 end
 
-local SORT_PREFS = { src = "sort", used = "usedSort", made = "madeSort", mob = "mobSort" }
+local SORT_PREFS = { src = "sort", used = "usedSort", made = "madeSort", mob = "mobSort", quests = "itemQuestSort",
+                     qobj = "questObjSort", qgiv = "questGiverSort", qchain = "questChainSort", qrew = "questRewardSort" }
 
 local function restoreLayout()
   local w = db().window
@@ -824,7 +1096,21 @@ local function sourceTooltip(e)
     GameTooltip:AddLine("Not in the bundled data: seen only in your own loot", 0.6, 0.6, 0.6)
   end
   if ent.recordedSpawns then GameTooltip:AddLine("Location from where you looted it", 0.6, 0.6, 0.6) end
+  local qs = e.isObject and DB.QuestsForObject(e.id) or DB.QuestsForNpc(e.id)
+  if #qs.starts > 0 then GameTooltip:AddLine("Starts " .. #qs.starts .. (#qs.starts == 1 and " quest" or " quests"), 1, 0.82, 0) end
+  if #qs.ends > 0 then GameTooltip:AddLine("Ends " .. #qs.ends .. (#qs.ends == 1 and " quest" or " quests"), 1, 0.82, 0) end
   GameTooltip:AddLine("Click to show on the map", 0.5, 0.8, 1)
+end
+
+local function questTooltip(questId)
+  local q = DB.GetQuest(questId)
+  if not q then return end
+  GameTooltip:SetText(q.name, 1, 0.82, 0)
+  GameTooltip:AddLine(string.format("Level %d%s  ·  %s%s", q.level, q.reqLevel > 0 and (" (req " .. q.reqLevel .. ")") or "",
+    q.sideName, q.zoneName and ("  ·  " .. q.zoneName) or ""), 0.8, 0.8, 0.8)
+  if q.isNewInForever then GameTooltip:AddLine("New in WoW: Forever", 0.2, 1, 0.6) end
+  if q.text then GameTooltip:AddLine(q.text, 1, 1, 1, true) end
+  GameTooltip:AddLine("Click to open the quest", 0.5, 0.8, 1)
 end
 
 ---------------------------------------------------------------- frame construction
@@ -892,9 +1178,9 @@ local function build()
   -- view switch: Items | My Loot
   frame.viewButtons = {}
   local prevView
-  for _, v in ipairs({ { "items", "Items" }, { "mobs", "My Loot" } }) do
+  for _, v in ipairs({ { "items", "Items" }, { "mobs", "My Loot" }, { "quests", "Quests" } }) do
     local b = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-    b:SetSize(72, 20)
+    b:SetSize(64, 20)
     b:SetText(v[2])
     b.view = v[1]
     if prevView then b:SetPoint("LEFT", prevView, "RIGHT", 4, 0) else b:SetPoint("TOPLEFT", 18, -14) end
@@ -931,6 +1217,9 @@ local function build()
     if prev.view == "mobs" then
       local ent = sourceEntity(prev.mobKind, prev.id)
       if ent then GameTooltip:AddLine(ent.name .. " |cff888888(My Loot)|r", 1, 1, 1) end
+    elseif prev.view == "quests" then
+      local q = DB.GetQuest(prev.id)
+      if q then GameTooltip:AddLine(q.name .. " |cff888888(Quests)|r", 1, 1, 1) end
     else
       local it = DB.GetItem(prev.id)
       if it then GameTooltip:AddLine(qcolor(it.name, it.quality), 1, 1, 1) end
@@ -975,11 +1264,16 @@ local function build()
   resultsPanel:SetHeight(RESULT_ROWS * RESULT_H)
   frame.results = makeList(resultsPanel, RESULT_H, "WoogleResultsScroll",
     function(row)
-      if row.src then selectMob(row.src.kind, row.src.id)
+      if row.questId then selectQuest(row.questId)
+      elseif row.src then selectMob(row.src.kind, row.src.id)
       elseif row.item then selectItem(row.item.id) end
     end,
     function(row)
-      if row.item then
+      if row.questId then
+        GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+        questTooltip(row.questId)
+        GameTooltip:Show()
+      elseif row.item then
         GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
         GameTooltip:SetItemByID(row.item.id)
         GameTooltip:Show()
@@ -1021,7 +1315,14 @@ local function build()
   end)
   header:SetScript("OnLeave", function() GameTooltip:Hide() end)
   header:SetScript("OnClick", function()
-    if state.view == "mobs" and state.mob and ns.Map then
+    if state.view == "quests" and state.quest and ns.Map then
+      -- pin where the quest starts (first NPC, else first object)
+      local q = state.quest
+      local ok, err
+      if q.starts.npcs[1] then ok, err = ns.Map.ShowNpc(q.starts.npcs[1])
+      elseif q.starts.objects[1] then ok, err = ns.Map.ShowObject(q.starts.objects[1]) end
+      if ok == false and err then UIErrorsFrame:AddMessage("Woogle: " .. err, 1, 0.5, 0) end
+    elseif state.view == "mobs" and state.mob and ns.Map then
       local ok, err
       if state.mob.kind == "obj" then ok, err = ns.Map.ShowObject(state.mob.id) else ok, err = ns.Map.ShowNpc(state.mob.id) end
       if not ok and err then UIErrorsFrame:AddMessage("Woogle: " .. err, 1, 0.5, 0) end
@@ -1138,9 +1439,23 @@ local function build()
     function(row)
       local e = row.entry
       if not e then return end
-      if e.isLoot then
+      if e.isLoot or e.isReward then
         if IsModifiedClick("CHATLINK") and e.item then ChatEdit_InsertLink(itemLink(e.item)) return end
-        openItemFromLoot(e.id)
+        openItemFromOther(e.id)
+        return
+      end
+      if e.isQuest then openQuest(e.id) return end
+      if e.isMoney or e.isRep then return end
+      if e.isObjective or e.isGiver then
+        if e.objKind == "item" then
+          if IsModifiedClick("CHATLINK") and e.item then ChatEdit_InsertLink(itemLink(e.item)) return end
+          openItemFromOther(e.id)
+          return
+        end
+        if e.objKind == "rep" or not ns.Map then return end
+        local ok, err
+        if e.objKind == "object" then ok, err = ns.Map.ShowObject(e.id) else ok, err = ns.Map.ShowNpc(e.id) end
+        if not ok and err then UIErrorsFrame:AddMessage("Woogle: " .. err, 1, 0.5, 0) end
         return
       end
       if e.isRecipe then
@@ -1166,6 +1481,13 @@ local function build()
       GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
       if e.isLoot then lootTooltip(e)
       elseif e.isRecipe then recipeTooltip(e)
+      elseif e.isQuest then questTooltip(e.id)
+      elseif e.isReward or ((e.isObjective or e.isGiver) and e.objKind == "item") then
+        if e.item and not e.item.recordedOnly then GameTooltip:SetItemByID(e.id) else GameTooltip:SetText(e.name, 1, 1, 1) end
+      elseif (e.isObjective or e.isGiver) and (e.objKind == "npc" or e.objKind == "object") then
+        sourceTooltip({ id = e.id, isObject = e.objKind == "object" })
+      elseif e.isMoney or e.isRep or e.objKind == "rep" then
+        GameTooltip:SetText(e.name, 1, 1, 1)
       else sourceTooltip(e) end
       GameTooltip:Show()
     end,
@@ -1209,6 +1531,16 @@ function UI.Open(query)
 end
 
 -- Open the My Loot view, optionally searching for a mob/node name.
+-- Open the Quests view, optionally searching for a quest name or id.
+function UI.OpenQuests(query)
+  if not frame then build() end
+  frame:Show()
+  setView("quests")
+  setSearchText(query or "")
+  runSearch(query or "")
+  if not query or query == "" then frame.search:SetFocus() end
+end
+
 function UI.OpenLoot(query)
   if not frame then build() end
   frame:Show()

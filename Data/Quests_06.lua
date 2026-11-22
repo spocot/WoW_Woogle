@@ -1,0 +1,10 @@
+local Q = WoogleData.quests
+Q[60860]={"Your Reward has Arrived!",0,0,0,0,nil,nil,"n:5111,6735,6740,6741,6746,6929","n:5111,6735,6740,6741,6746,6929",nil,nil,nil,nil,nil,nil,nil,nil,2}
+Q[60870]={"A Special Gift",0,0,0,0,nil,nil,"n:17249","n:17249",nil,nil,nil,nil,nil,nil,nil,nil,2}
+Q[65593]={"Hearts of the Lovers",20,0,0,0,nil,nil,"n:5693","n:5675","i:190179:0;i:190180:0","Bring the hearts of Avelina Lilly and Isaac Pearson to Carendin Halgar in the Temple of the Damned.",nil,nil,nil,nil,nil,nil,2}
+Q[65597]={"The Binding",20,0,0,0,nil,nil,"n:5675","n:5675","n:185335:0","Using the Lovers' Hearts, summon and subdue an incubus, then return the Lovers' Hearts to Carendin Halgar in the Magic Quarter of the Undercity.",nil,nil,nil,nil,nil,nil,2}
+Q[65601]={"Love Hurts",20,0,0,0,nil,nil,"n:5909","n:3363",nil,"Speak with Magar in Orgrimmar.",nil,nil,nil,nil,nil,nil,2}
+Q[65602]={"What Is Love?",20,0,1,0,nil,nil,"n:6244","n:6122","i:190309:0","Retrieve the Wooden Figurine and bring it to Gakin the Darkbinder in the Mage Quarter of Stormwind.",nil,nil,nil,nil,nil,nil,2}
+Q[65603]={"The Binding",20,0,0,0,nil,nil,"n:6122","n:6122","n:185335:0","Using the Wooden Figurine, summon and subdue an incubus, then return the Wooden Figurine to Gakin the Darkbinder in the Slaughtered Lamb.",nil,nil,nil,nil,nil,nil,2}
+Q[65604]={"The Binding",20,0,0,0,nil,nil,"n:5875","n:5875","n:185335:0","Using the Withered Scarf, summon and subdue an incubus, then return the Withered Scarf to Gan'rul Bloodeye in Orgrimmar.",nil,nil,nil,nil,nil,nil,2}
+Q[65610]={"Wish You Were Here",27,0,0,0,nil,nil,"n:3363","n:5875","i:190232:0","Investigate Fallen Sky Lake in Ashenvale and report your findings to Gan'rul Bloodeye in Orgrimmar.",nil,nil,nil,nil,nil,nil,2}

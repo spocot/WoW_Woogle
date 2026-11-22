@@ -1,17 +1,24 @@
 # Woogle data pipeline
 
-Converts open loot/spawn databases into the Lua tables under `../Data/`. Needs Node 20+.
-No npm dependencies.
+Converts open loot/spawn/quest databases into the Lua tables under `../Data/`. Needs Node 20+
+and the `fengari` dev dependency (`npm install` once).
 
 ```
-node fetch.mjs      # downloads inputs into .cache/ (untrusted data, never executed)
-node extract.mjs    # streams the CMaNGOS SQL dump -> .cache/extract/*.json  (~1 s)
-node build.mjs      # resolves loot + spawns -> ../Data/*.lua + Data.xml        (~1 s)
-node validate.mjs   # parses the output back and checks known facts
-node analyze.mjs    # optional statistics / spot checks (pass item ids as args)
+node fetch.mjs        # downloads inputs into .cache/
+node extract.mjs      # streams the CMaNGOS SQL dump -> .cache/extract/*.json         (~1 s)
+node corrections.mjs  # QuestieDB Forever quests/NPCs/objects + corrections -> .cache/corrected.json (~13 s)
+node build.mjs        # resolves loot, spawns, recipes, quests -> ../Data/*.lua + Data.xml (~1 s)
+node validate.mjs     # parses the output back and checks known facts
+node analyze.mjs      # optional statistics / spot checks (pass item ids as args)
 ```
 
-`npm run all` runs the four steps in order.
+`npm run all` runs the five steps in order.
+
+`corrections.mjs` runs QuestieDB's own Forever correction files (generated delta-base, player
+traces, quest relation traces, authored fixes) and its own `TablePatch` merge module inside
+the fengari Lua VM, with stub `QuestieLoader` modules that hand them QuestieDB's enum tables.
+Downloaded Lua is executed there, sandboxed from the file system: it can only read inputs by
+key through `__read`.
 
 Addon tests (fengari Lua VM, `npm install` once for the dev dependency):
 
@@ -34,6 +41,10 @@ node test-ui.mjs    # runs UI/Window.lua against mock frames: views, search, cli
 | `SpellReagents`, `SpellEffect`, `SkillLineAbility`, `SkillLine`, `SpellName` CSV | wago.tools, `wowf` build | recipes: reagents, created item/count, profession, yellow/grey difficulty |
 | `SkillLineAbility` CSV (Era) | wago.tools, `wow_classic_era` build `ERA_BUILD` | recipe origin: Classic vs Season of Discovery vs new in Forever |
 | `npc_trainer*`, `spell_template`, recipe items | CMaNGOS dump | recipe learn-at skill and the pattern/plans item that teaches it |
+| `foreverQuestDB.lua` + `src/corrections/Forever/{generated,traces}/*` and `forever*Fixes.lua` | QuestieDB | quests (incl. ~1,830 Forever-new), ~5,440 Forever-new NPCs, ~800 objects, with spawns |
+| `src/meta/*Meta.lua`, `normalize.lua`, `corrections/tablePatch.lua`, `corrections/enum/*` | QuestieDB | schemas, merge rules and constants the correction files need |
+| `quest_template` | CMaNGOS dump | Classic quest rewards (items, choices, money, spell) and objective counts |
+| `AreaTable`, `QuestSort`, `Faction`, `QuestV2` CSV | wago.tools, `wowf` build | quest zone/category names, reputation faction names, quest id list |
 
 Set `FOREVER_BUILD=1.60.1.xxxxx` to target another client build; `--force` re-downloads.
 
@@ -51,8 +62,15 @@ Each `Data/*.lua` file is a list of assignments into `WoogleData.*` (created by
 - `Recipes.lua`: `P[skillLineId]=name` and `R[spellId]={name, skillLine, learnAt, yellow, grey,
   createdItem, createdCount, "reagent:n;...", teachItem, origin}` (origin 0 Classic, 1 SoD, 2 Forever;
   learnAt 0 = unknown, typically starter or Forever-new recipes).
-- `Objects.lua`: `O[id]={name, spawns}`; `Instances.lua`: `D[areaId]={name, parentUiMap, "uiMap:x,y;..."}`;
-  `UiMaps.lua`: `M[uiMapId]=name`; `Meta.lua`: build info and counts.
+- `Objects.lua`: `O[id]={name, spawns, startsQuests, endsQuests}`; `Instances.lua`: `D[areaId]={name, parentUiMap, "uiMap:x,y;..."}`;
+  `UiMaps.lua`: `M[uiMapId]=name`; `Factions.lua`: `F[factionId]=name`; `Meta.lua`: build info and counts.
+- `Quests_NN.lua`: `Q[id]={name, level, reqLevel, side(0 any/1 A/2 H), classes, zoneName, zoneUiMap,
+  starts "n:ids;o:ids;i:ids", ends "n:ids;o:ids", objectives "n|o|i|k:id:count;r:faction:value",
+  objectiveText, pre "ids", preAll "ids", next, rewards "i|c:id:count", money, rep "faction:value",
+  origin(0 Classic/1 changed/2 Forever), flags(1 repeatable), sourceItem, skill "id:value",
+  breadcrumbFor, spell}`.
+- Quest back-references: item fields 13 rewardedBy, 14 neededFor, 15 startsQuest; NPC fields 9
+  startsQuests, 10 endsQuests (all `"id;id"`).
 
 ## Loot resolution
 

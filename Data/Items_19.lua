@@ -1,13 +1,13 @@
 local I = WoogleData.items
-I[190179]={"Avelina's Heart",1,12,0,1,0}
-I[190180]={"Isaac's Heart",1,12,0,1,0}
+I[190179]={"Avelina's Heart",1,12,0,1,0,nil,nil,nil,nil,nil,nil,nil,"65593"}
+I[190180]={"Isaac's Heart",1,12,0,1,0,nil,nil,nil,nil,nil,nil,nil,"65593"}
 I[190181]={"Lovers' Hearts",1,12,0,1,0}
 I[190186]={"Wooden Figurine",1,12,0,1,0}
 I[190187]={"Withered Scarf",1,12,0,1,0}
-I[190232]={"Withered Scarf",1,12,0,1,0}
+I[190232]={"Withered Scarf",1,12,0,1,0,nil,nil,nil,nil,nil,nil,nil,"65610"}
 I[190307]={"Unlit Torch",1,12,0,1,0}
 I[190308]={"Burning Torch",1,12,0,1,0}
-I[190309]={"Wooden Figurine",1,12,0,1,0}
+I[190309]={"Wooden Figurine",1,12,0,1,0,nil,nil,nil,nil,nil,nil,nil,"65602"}
 I[190325]={"Monster - Incubus Whip Mace1H",0,2,4,1,1}
 I[191204]={"Lesser Deathstone",2,0,8,1,1}
 I[191249]={"Greater Deathstone",2,0,8,1,1}

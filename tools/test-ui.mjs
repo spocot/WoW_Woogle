@@ -207,6 +207,62 @@ nameCol._scripts.OnClick(nameCol)
 rows = visibleRows(F.sources)
 if not strip(rows[1].left._text):find("Test Fin") then fail("name sort descending") end
 
+-- 9. Quests view: open by id, header, objectives, givers, rewards
+local function tab(kind) for _, t in ipairs(F.tabs) do if t.kind == kind and t._shown then return t end end end
+local function clickTab(kind) local t = tab(kind) if not t then fail("tab " .. kind .. " not shown") end t._scripts.OnClick(t) end
+local function rowTexts() local out = {} for _, r in ipairs(visibleRows(F.sources)) do out[#out + 1] = strip(r.left._text) .. " | " .. strip(r.lvl._text) .. " | " .. strip(r.mid._text) .. " | " .. strip(r.right._text) end return out end
+UI.OpenQuests("176")
+if strip(F.header.name._text) ~= 'WANTED: "Hogger"' then fail("quest header " .. strip(F.header.name._text)) end
+local info = strip(F.header.info._text)
+if not info:find("Level 11") or not info:find("Alliance") or not info:find("Elwynn Forest") then fail("quest info " .. info) end
+if not tab("qobj") or not tab("qgiv") or not tab("qrew") then fail("quest tabs missing") end
+if tab("drops") or tab("used") then fail("item tabs must not show in the Quests view") end
+local t = rowTexts()
+if #t ~= 1 or not t[1]:find("Huge Gnoll Claw") or not t[1]:find("x1$") or not t[1]:find("dropped by 1 mob") then fail("objectives: " .. table.concat(t, " / ")) end
+if strip(F.columns[1].text._text) ~= "Need" then fail("objective column label " .. strip(F.columns[1].text._text)) end
+clickTab("qgiv")
+t = rowTexts()
+if #t ~= 3 or not t[1]:find("Wanted Poster | Start") or not t[3]:find("Marshal Dughan | End") then fail("givers: " .. table.concat(t, " / ")) end
+clickTab("qrew")
+t = rowTexts()
+if #t ~= 4 or not t[1]:find("Footman Tunic | Choice") or not t[4]:find("Stormwind | Reputation |  | %+250") then fail("rewards: " .. table.concat(t, " / ")) end
+
+-- 10. reward -> Items view and back; objective item -> its Quests tab -> back to the quest
+click(visibleRows(F.sources)[1])
+if strip(F.header.name._text) ~= "Footman Tunic" then fail("reward click should open the item, got " .. strip(F.header.name._text)) end
+F.back._scripts.OnClick(F.back)
+if strip(F.header.name._text) ~= 'WANTED: "Hogger"' then fail("back should return to Hogger") end
+clickTab("qobj")
+click(visibleRows(F.sources)[1])
+if strip(F.header.name._text) ~= "Huge Gnoll Claw" then fail("objective item click") end
+clickTab("quests")
+t = rowTexts()
+if #t ~= 1 or not t[1]:find('WANTED: "Hogger" | 11 | Elwynn Forest | needed') then fail("item quests tab: " .. table.concat(t, " / ")) end
+click(visibleRows(F.sources)[1])
+if strip(F.header.name._text) ~= 'WANTED: "Hogger"' then fail("item quests row should open the quest") end
+F.back._scripts.OnClick(F.back)
+if strip(F.header.name._text) ~= "Huge Gnoll Claw" then fail("back to the claw") end
+
+-- 11. chain tab navigation
+UI.OpenQuests("2")
+clickTab("qchain")
+t = rowTexts()
+if #t ~= 2 or not t[1]:find("The Ashenvale Hunt") or not t[1]:find("before: requires") or not t[2]:find("after: unlocks") then fail("chain: " .. table.concat(t, " / ")) end
+click(visibleRows(F.sources)[2])
+if strip(F.header.name._text) ~= "The Hunt Completed" then fail("chain click, got " .. strip(F.header.name._text)) end
+F.back._scripts.OnClick(F.back)
+if strip(F.header.name._text) ~= "Sharptalon's Claw" then fail("back from chain") end
+
+-- 12. Forever-new quest: tag and reward note; search ranks your faction first
+UI.OpenQuests("an ancient grudge")
+if not strip(F.header.name._text):find("An Ancient Grudge") or not strip(F.header.name._text):find("New in Forever") then fail("forever quest header") end
+clickTab("qrew")
+if not strip(F.sourceNote._text):find("not in any open data") then fail("forever reward note: " .. strip(F.sourceNote._text)) end
+UI.OpenQuests("defias")
+res = visibleRows(F.results)
+if #res < 2 then fail("defias quest search") end
+for i = 1, 2 do if strip(res[i].right._text):find("^H") then fail("Horde quest ranked above Alliance ones for an Alliance player") end end
+
 -- 8. empty recorder message
 R.Reset()
 UI.OpenLoot("")

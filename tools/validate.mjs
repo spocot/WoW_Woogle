@@ -50,6 +50,48 @@ const recipes = new Map(), professions = new Map();
   }
 }
 
+const quests = new Map();
+for (const f of listed.filter((f) => f.startsWith("Quests_"))) for (const [k, v] of loadTable(f, "Q")) quests.set(k, v);
+const factions = loadTable("Factions.lua", "F");
+
+// Quests: structure and cross-references
+{
+  let danglingQ = 0, badTok = 0;
+  const has = { n: (id) => npcs.has(id), o: (id) => objects.has(id), i: (id) => items.has(id) };
+  const tokens = (str, re) => (str ? str.split(";").map((t) => { const m = re.exec(t); if (!m) badTok++; return m; }).filter(Boolean) : []);
+  for (const [id, q] of quests) {
+    check(typeof q[0] === "string" && q[0], `quest ${id}: no name`);
+    check([0, 1, 2].includes(q[3]), `quest ${id}: bad side ${q[3]}`);
+    for (const m of tokens(q[7], /^([noi]):([\d,]+)$/)) for (const x of m[2].split(",").map(Number)) if (!has[m[1]](x)) danglingQ++;
+    for (const m of tokens(q[8], /^([no]):([\d,]+)$/)) for (const x of m[2].split(",").map(Number)) if (!has[m[1]](x)) danglingQ++;
+    tokens(q[9], /^([noikr]):(\d+):(-?\d+(?:\.\d+)?)$/);
+    tokens(q[14], /^([ic]):(\d+):(\d+)$/);
+  }
+  check(badTok === 0, `${badTok} malformed quest tokens`);
+  // a few dangling starters/finishers are expected (QuestieDB ids with no NPC/object row); flag a jump
+  check(danglingQ < 200, `${danglingQ} quest starters/finishers reference unknown NPCs/objects/items`);
+  console.log("quests:", quests.size, "dangling starters/finishers:", danglingQ);
+  const backref = (table, field, questId, entityId, label) => {
+    const row = table.get(entityId);
+    check(row && (row[field] || "").split(";").includes(String(questId)), label);
+  };
+  const hogger = quests.get(176);
+  check(hogger && hogger[0] === 'WANTED: "Hogger"' && hogger[3] === 1 && hogger[7] === "o:68,156561" && hogger[8] === "n:240", "Hogger (176): Alliance, poster start, ends at Marshal Dughan");
+  check(hogger && /(^|;)i:1931:1(;|$)/.test(hogger[9] || ""), "Hogger needs 1 Huge Gnoll Claw (1931)");
+  check(hogger && hogger[5] === "Elwynn Forest", "Hogger zone Elwynn Forest, got " + (hogger && hogger[5]));
+  backref(items, 13, 176, 1931, "Huge Gnoll Claw should list Hogger as needed-for");
+  backref(npcs, 9, 176, 240, "Marshal Dughan should list Hogger as ended there");
+  const grudge = quests.get(96395);
+  check(grudge && grudge[0] === "An Ancient Grudge" && grudge[7] === "n:265002" && grudge[5] === "The Hall of Thanes" && grudge[17] === 2, "An Ancient Grudge (96395): Forever-new, Ghostly Attendant, Hall of Thanes");
+  check(npcs.get(265002) && npcs.get(265002)[0] === "Ghostly Attendant", "Forever-new NPC Ghostly Attendant (265002) present");
+  backref(npcs, 8, 96395, 265002, "Ghostly Attendant should start An Ancient Grudge");
+  const claw = quests.get(2);
+  check(claw && claw[7] === "i:16305" && claw[11] === "6383", "Sharptalon's Claw starts from an item and follows 6383");
+  check(claw && claw[9] === "i:16305:1", "Sharptalon's Claw objective falls back to CMaNGOS (turn in the claw)");
+  backref(items, 14, 2, 16305, "Sharptalon's Claw item should start quest 2");
+  check(factions.size > 10, "faction names present");
+}
+
 // Structural checks
 const sourceRe = /^(\d+):(\d+(?:\.\d+)?)([wq]*)$/;
 let pairs = 0, danglingNpc = 0, danglingObj = 0;

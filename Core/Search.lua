@@ -109,6 +109,34 @@ function Search.Rank(entries, query, limit, better)
   return out
 end
 
+-- Quest names, ranked like items. Same-name quests (one per faction) stay separate rows.
+-- `faction` ("Alliance"/"Horde") sorts quests the player can take first.
+local questEntries
+function Search.FindQuests(query, limit, faction)
+  local id = tonumber((query or ""):match("^%s*(%d+)%s*$"))
+  if id and data.quests[id] then return { { id = id, name = data.quests[id][1], score = 3 } } end
+  if not questEntries then
+    questEntries = {}
+    for qid, row in pairs(data.quests) do
+      questEntries[#questEntries + 1] = { id = qid, name = row[1], lname = lower(row[1]), level = row[2] or 0, side = row[4] or 0 }
+    end
+  end
+  local mySide = faction == "Alliance" and 1 or faction == "Horde" and 2 or nil
+  local entries = {}
+  for i, e in ipairs(questEntries) do
+    entries[i] = { id = e.id, name = e.name, lname = e.lname, level = e.level, side = e.side }
+  end
+  if (query or ""):gsub("%s", "") == "" then return {} end
+  return Search.Rank(entries, query, limit, function(a, b)
+    if mySide then
+      local ma, mb = a.side == 0 or a.side == mySide, b.side == 0 or b.side == mySide
+      if ma ~= mb then return ma end
+    end
+    if a.level ~= b.level then return a.level < b.level end
+    return false
+  end)
+end
+
 function Search.Count()
   if not index then build() end
   return #index

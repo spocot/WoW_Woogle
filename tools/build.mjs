@@ -45,8 +45,23 @@ function readLuaBlock(file, varName) {
   if (!blocks[varName]) throw new Error(`${file}: block ${varName} not found (have ${Object.keys(blocks).join(", ")})`);
   return parseLua(blocks[varName]);
 }
-const qNpc = readLuaBlock("qNpc", "QuestieDB.npcData");
-const qObject = readLuaBlock("qObject", "QuestieDB.objectData");
+// QuestieDB quests/NPCs/objects with Forever corrections applied (corrections.mjs)
+const corrected = JSON.parse(fs.readFileSync(path.join(CACHE, "corrected.json"), "utf8"));
+// Lua tables arrive as objects keyed "1", "2", ...; turn one into an array (holes kept).
+function seq(v) {
+  if (v == null) return [];
+  if (Array.isArray(v)) return v;
+  const out = [];
+  for (const [k, x] of Object.entries(v)) { const i = Number(k); if (Number.isInteger(i) && i >= 1) out[i - 1] = x; }
+  return out;
+}
+// spawns: { [zoneId] = { {x, y[, phase]}, ... } } -> { zoneId: [[x, y], ...] }
+function spawnsOf(v) {
+  if (!v || typeof v !== "object") return null;
+  const out = {};
+  for (const [zone, pts] of Object.entries(v)) out[zone] = seq(pts).filter(Boolean).map((p) => seq(p));
+  return out;
+}
 const areaMain = readLuaBlock("qAreaToUiMap", "ZoneDB.private.areaIdToUiMapId");
 const areaOverride = readLuaBlock("qAreaToUiMap", "ZoneDB.private.areaIdToUiMapIdOverride");
 const areaToUiMap = { ...areaMain, ...areaOverride };
@@ -200,27 +215,47 @@ function applySpawns(target, spawnsField) {
     }
   }
 }
-let npcWithSpawns = 0, npcQuestieOnly = 0;
-for (const [idStr, row] of Object.entries(qNpc)) {
-  if (idStr === "__array") continue;
+let npcWithSpawns = 0, npcQuestieOnly = 0, npcForeverNew = 0;
+for (const [idStr, r] of Object.entries(corrected.npc.rows)) {
   const id = Number(idStr);
+  if (!r.name) continue;
   let n = npcs.get(id);
-  if (!n) { // NPC known to QuestieDB but not CMaNGOS (Forever-new or corrected)
-    n = { name: row[0], sub: row[13] || "", min: row[3] || 0, max: row[4] || 0, rank: row[5] || 0, spawns: {}, inst: new Set(), zone: 0, type: 0, flags: row[14] ? 4 : 0 };
+  if (!n) { // NPC known to QuestieDB but not CMaNGOS (mostly Forever-new)
+    n = { name: r.name, sub: r.subName || "", min: r.minLevel || 0, max: r.maxLevel || 0, rank: r.rank || 0, spawns: {}, inst: new Set(), zone: 0, type: 0, flags: r.npcFlags ? 4 : 0 };
     npcs.set(id, n); npcQuestieOnly++;
-  } else if (row[0]) n.name = row[0]; // QuestieDB carries Forever name corrections
-  applySpawns(n, row[6]);
-  if (row[8]) n.zone = row[8];
-  const friendly = typeof row[12] === "string" ? row[12] : "";
+    if (corrected.npc.origin[idStr] === 2) npcForeverNew++;
+  } else {
+    n.name = r.name; // QuestieDB carries Forever name corrections
+    if (r.minLevel) n.min = r.minLevel;
+    if (r.maxLevel) n.max = r.maxLevel;
+    if (r.subName) n.sub = r.subName;
+  }
+  applySpawns(n, spawnsOf(r.spawns));
+  if (r.zoneID) n.zone = r.zoneID;
+  const friendly = typeof r.friendlyToFaction === "string" ? r.friendlyToFaction : "";
   if (friendly.includes("A")) n.flags |= 1;
   if (friendly.includes("H")) n.flags |= 2;
   if (Object.keys(n.spawns).length) npcWithSpawns++;
 }
-for (const [idStr, row] of Object.entries(qObject)) {
-  if (idStr === "__array") continue;
-  const o = objects.get(Number(idStr));
-  if (!o) continue;
-  applySpawns(o, row[3]);
+// Object names for everything QuestieDB knows (quest starters, objective objects, recorded
+// nodes); spawns only for loot objects and quest-related ones (added in the quest section).
+const objectNames = new Map();
+for (const [idStr, r] of Object.entries(corrected.object.rows)) {
+  if (!r.name) continue;
+  const id = Number(idStr);
+  objectNames.set(id, r.name);
+  const o = objects.get(id);
+  if (o) { o.name = r.name; applySpawns(o, spawnsOf(r.spawns)); }
+}
+function ensureObject(id) {
+  let o = objects.get(id);
+  if (o) return o;
+  const r = corrected.object.rows[id];
+  if (!r || !r.name) return null;
+  o = { name: r.name, spawns: {}, inst: new Set() };
+  applySpawns(o, spawnsOf(r.spawns));
+  objects.set(id, o);
+  return o;
 }
 // Fallback zone hint from CMaNGOS spawn map for NPCs with nothing: record instance map presence only.
 const spawnEntry = new Map();
@@ -393,6 +428,132 @@ function encodeUsedIn(itemId) {
   return list.map((u) => `${u.spell}:${u.n}`).join(";");
 }
 
+// ---------------------------------------------------------------- quests
+// QuestieDB (Forever-corrected) for structure; CMaNGOS quest_template for Classic rewards and
+// objective counts; Forever client tables for zone, category and faction names.
+const quests = new Map();
+const itemQuests = new Map(); // itemId -> { reward: Set, needed: Set, starts: Set }
+const npcQuests = new Map();  // npcId -> { starts: Set, ends: Set }
+const objQuests = new Map();  // objectId -> { starts: Set, ends: Set }
+const factionNames = new Map();
+let questStats = {};
+{
+  const csv = (k) => { const c = parseCsv(fs.readFileSync(inputPath(k), "utf8")); return { rows: c.rows, ix: (n) => csvIndex(c.header, n) }; };
+  const area = csv("areaTable"), sort = csv("questSort"), fac = csv("faction");
+  const areaNames = new Map(area.rows.map((r) => [Number(r[area.ix("ID")]), r[area.ix("AreaName_lang")]]));
+  const sortNames = new Map(sort.rows.map((r) => [Number(r[sort.ix("ID")]), r[sort.ix("SortName_lang")]]));
+  const allFactions = new Map(fac.rows.map((r) => [Number(r[fac.ix("ID")]), r[fac.ix("Name_lang")]]));
+  const qt = table("quest_template");
+  const tpl = new Map(qt.rows.map((r) => [qt.col(r, "entry"), r]));
+  const ALLIANCE = BigInt(corrected.raceMasks.alliance), HORDE = BigInt(corrected.raceMasks.horde);
+  const add = (map, id, key, questId) => {
+    let e = map.get(id);
+    if (!e) { e = { reward: new Set(), needed: new Set(), starts: new Set(), ends: new Set() }; map.set(id, e); }
+    e[key].add(questId);
+  };
+  const ids = (v) => seq(v).filter((x) => typeof x === "number" && x > 0);
+  let withRewards = 0, withObjectives = 0, foreverNew = 0;
+
+  for (const [idStr, q] of Object.entries(corrected.quest.rows)) {
+    if (!q.name) continue;
+    const id = Number(idStr);
+    const origin = corrected.quest.origin[idStr] || 0;
+    if (origin === 2) foreverNew++;
+    // side from the race mask (0 = anyone)
+    let side = 0;
+    const mask = BigInt(Math.round(q.requiredRaces || 0));
+    if (mask !== 0n) {
+      const a = (mask & ALLIANCE) !== 0n, h = (mask & HORDE) !== 0n;
+      side = a && !h ? 1 : h && !a ? 2 : 0;
+    }
+    // zone: >0 AreaTable id, <0 QuestSort category
+    let zoneName = null, zoneUi = null;
+    const z = q.zoneOrSort || 0;
+    if (z > 0) {
+      zoneName = areaNames.get(z) || null;
+      zoneUi = areaToUiMap[z] || (dungeons[z] && areaToUiMap[dungeons[z].parentArea]) || null;
+      if (dungeons[z]) zoneName = dungeons[z].name;
+    } else if (z < 0) zoneName = sortNames.get(-z) || null;
+    // starters / finishers: { [1] = npcs, [2] = objects, [3] = items }
+    const sb = seq(q.startedBy), fb = seq(q.finishedBy);
+    const enc = (groups, letters) => groups.map((g, i) => (g && ids(g).length ? `${letters[i]}:${ids(g).join(",")}` : null)).filter(Boolean).join(";") || null;
+    for (const n of ids(sb[0])) add(npcQuests, n, "starts", id);
+    for (const o of ids(sb[1])) { add(objQuests, o, "starts", id); ensureObject(o); }
+    for (const it of ids(sb[2])) add(itemQuests, it, "starts", id);
+    for (const n of ids(fb[0])) add(npcQuests, n, "ends", id);
+    for (const o of ids(fb[1])) { add(objQuests, o, "ends", id); ensureObject(o); }
+    // objectives, with Classic counts where CMaNGOS has them
+    const t = tpl.get(id);
+    const counts = new Map();
+    if (t) {
+      for (const i of [1, 2, 3, 4]) {
+        const item = qt.col(t, "ReqItemId" + i), ic = qt.col(t, "ReqItemCount" + i);
+        if (item) counts.set("i" + item, ic);
+        const cg = qt.col(t, "ReqCreatureOrGOId" + i), cc = qt.col(t, "ReqCreatureOrGOCount" + i);
+        if (cg > 0) counts.set("n" + cg, cc); else if (cg < 0) counts.set("o" + -cg, cc);
+      }
+    }
+    const obj = seq(q.objectives);
+    const parts = [];
+    const pushRows = (rows, letter) => {
+      for (const row of seq(rows)) {
+        const r = seq(row);
+        const oid = r[0];
+        if (typeof oid !== "number") continue;
+        parts.push(`${letter}:${oid}:${counts.get(letter + oid) || 0}`);
+        if (letter === "i") add(itemQuests, oid, "needed", id);
+        if (letter === "o") ensureObject(oid);
+      }
+    };
+    pushRows(obj[0], "n");
+    pushRows(obj[1], "o");
+    pushRows(obj[2], "i");
+    const rep = seq(obj[3]);
+    if (typeof rep[0] === "number") parts.push(`r:${rep[0]}:${rep[1] || 0}`);
+    for (const row of seq(obj[4])) { // kill credit: { {creature, ...}, baseCreature, text }
+      const r = seq(row);
+      const base = r[1] || ids(r[0])[0];
+      if (base) parts.push(`k:${base}:${counts.get("n" + base) || 0}`);
+    }
+    for (const it of ids(q.requiredSourceItems)) add(itemQuests, it, "needed", id);
+    // no structured objectives in QuestieDB: fall back to CMaNGOS's required items and kills
+    if (!parts.length && counts.size) {
+      for (const [key, count] of counts) {
+        const letter = key[0], oid = Number(key.slice(1));
+        parts.push(`${letter}:${oid}:${count || 0}`);
+        if (letter === "i") add(itemQuests, oid, "needed", id);
+        if (letter === "o") ensureObject(oid);
+      }
+    }
+    if (parts.length) withObjectives++;
+    // rewards: CMaNGOS (Classic quests only)
+    let rewards = null, money = 0, spell = 0;
+    if (t) {
+      const rw = [];
+      for (const i of [1, 2, 3, 4]) { const it = qt.col(t, "RewItemId" + i); if (it) { rw.push(`i:${it}:${qt.col(t, "RewItemCount" + i) || 1}`); add(itemQuests, it, "reward", id); } }
+      for (const i of [1, 2, 3, 4, 5, 6]) { const it = qt.col(t, "RewChoiceItemId" + i); if (it) { rw.push(`c:${it}:${qt.col(t, "RewChoiceItemCount" + i) || 1}`); add(itemQuests, it, "reward", id); } }
+      rewards = rw.length ? rw.join(";") : null;
+      money = Math.max(0, qt.col(t, "RewOrReqMoney") || 0);
+      spell = qt.col(t, "RewSpellCast") || qt.col(t, "RewSpell") || 0;
+      if (rewards || money) withRewards++;
+    }
+    const repRewards = seq(q.reputationReward).map((p) => seq(p)).filter((p) => typeof p[0] === "number")
+      .map(([f, v]) => { if (allFactions.has(f)) factionNames.set(f, allFactions.get(f)); return `${f}:${v}`; }).join(";") || null;
+    const skill = seq(q.requiredSkill);
+    quests.set(id, {
+      name: q.name, level: q.questLevel || 0, req: q.requiredLevel || 0, side, classes: q.requiredClasses || 0,
+      zoneName, zoneUi, starts: enc(sb, ["n", "o", "i"]), ends: enc(fb, ["n", "o"]),
+      objectives: parts.join(";") || null, text: seq(q.objectivesText).filter((s) => typeof s === "string").join(" ") || null,
+      pre: ids(q.preQuestSingle).join(",") || null, preAll: ids(q.preQuestGroup).join(",") || null,
+      next: q.nextQuestInChain || 0, rewards, money, rep: repRewards, origin,
+      flags: (q.specialFlags || 0) & 1, sourceItem: q.sourceItemId || 0,
+      skill: typeof skill[0] === "number" ? `${skill[0]}:${skill[1] || 0}` : null,
+      breadcrumbFor: q.breadcrumbForQuestId || 0, spell,
+    });
+  }
+  questStats = { quests: quests.size, questsForeverNew: foreverNew, questsWithObjectives: withObjectives, questsWithRewards: withRewards };
+}
+
 // ---------------------------------------------------------------- emit
 fs.rmSync(DATA_DIR, { recursive: true, force: true });
 fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -467,7 +628,10 @@ for (const [b, ids] of bucketed) {
     if (used) itemsUsedInRecipes++;
     if (made) itemsCrafted++;
     if (s) dropPairs += s.drops.length;
-    lines.push(`I[${id}]=${luaRow([it.name, it.q, it.cls, it.sub, it.ilvl, it.rlvl, drops, objs, skin, pick, used, made])}`);
+    const iq = itemQuests.get(id);
+    const qlist = (set) => (set && set.size ? [...set].sort((a, b) => a - b).join(";") : null);
+    lines.push(`I[${id}]=${luaRow([it.name, it.q, it.cls, it.sub, it.ilvl, it.rlvl, drops, objs, skin, pick, used, made,
+      iq && qlist(iq.reward), iq && qlist(iq.needed), iq && qlist(iq.starts)])}`);
   }
   writeData(`Items_${String(b).padStart(2, "0")}`, lines.join("\n") + "\n");
 }
@@ -479,17 +643,46 @@ const orphanItems = [...itemSources.keys()].filter((id) => !items.has(id));
   for (const id of [...npcs.keys()].sort((a, b) => a - b)) {
     const n = npcs.get(id);
     const zoneUi = n.zone ? areaToUiMap[n.zone] || null : null;
-    lines.push(`N[${id}]=${luaRow([n.name, n.min, n.max, n.rank, encodeSpawns(n), zoneUi, n.sub || null, n.flags || null])}`);
+    const nq = npcQuests.get(id);
+    const qlist = (set) => (set && set.size ? [...set].sort((a, b) => a - b).join(";") : null);
+    lines.push(`N[${id}]=${luaRow([n.name, n.min, n.max, n.rank, encodeSpawns(n), zoneUi, n.sub || null, n.flags || null,
+      nq && qlist(nq.starts), nq && qlist(nq.ends)])}`);
   }
   writeData("Npcs", lines.join("\n") + "\n");
 }
 {
+  // O[id]={name, spawns, startsQuests, endsQuests}; objects with neither loot nor quests carry a name only
   const lines = ["local O = WoogleData.objects"];
-  for (const id of [...objects.keys()].sort((a, b) => a - b)) {
+  const qlist = (set) => (set && set.size ? [...set].sort((a, b) => a - b).join(";") : null);
+  const allIds = new Set([...objects.keys(), ...objectNames.keys()]);
+  for (const id of [...allIds].sort((a, b) => a - b)) {
     const o = objects.get(id);
-    lines.push(`O[${id}]=${luaRow([o.name, encodeSpawns(o)])}`);
+    const oq = objQuests.get(id);
+    lines.push(`O[${id}]=${luaRow([o ? o.name : objectNames.get(id), o ? encodeSpawns(o) : null, oq && qlist(oq.starts), oq && qlist(oq.ends)])}`);
   }
   writeData("Objects", lines.join("\n") + "\n");
+}
+{
+  // Q[id]={name, level, reqLevel, side, classes, zoneName, zoneUiMap, starts, ends, objectives, objectiveText,
+  //        pre, preAll, next, rewards, money, rep, origin, flags, sourceItem, skill, breadcrumbFor, spell}
+  const byBucket = new Map();
+  for (const id of [...quests.keys()].sort((a, b) => a - b)) {
+    const b = Math.floor(id / 10000);
+    (byBucket.get(b) || byBucket.set(b, []).get(b)).push(id);
+  }
+  for (const [b, ids] of byBucket) {
+    const lines = ["local Q = WoogleData.quests"];
+    for (const id of ids) {
+      const q = quests.get(id);
+      lines.push(`Q[${id}]=${luaRow([q.name, q.level, q.req, q.side, q.classes, q.zoneName, q.zoneUi, q.starts, q.ends, q.objectives, q.text,
+        q.pre, q.preAll, q.next || null, q.rewards, q.money || null, q.rep, q.origin || null, q.flags || null, q.sourceItem || null,
+        q.skill, q.breadcrumbFor || null, q.spell || null])}`);
+    }
+    writeData(`Quests_${String(b).padStart(2, "0")}`, lines.join("\n") + "\n");
+  }
+  const lines = ["local F = WoogleData.factions"];
+  for (const [id, name] of [...factionNames].sort((a, b) => a[0] - b[0])) lines.push(`F[${id}]=${luaString(name)}`);
+  writeData("Factions", lines.join("\n") + "\n");
 }
 {
   // Instance areas: name + parent zone UiMap + entrance coords, so "inside <dungeon>" can be shown and pinned.
@@ -526,7 +719,7 @@ const meta = {
   foreverBuild: FOREVER_BUILD,
   sources: ["cmangos/classic-db (GPLv3)", "Questie/QuestieDB data/Forever (GPLv3)", "wago.tools ItemSparse/Item/UiMap/Spell*/SkillLine* " + FOREVER_BUILD],
   pruning: { minChance: MIN_CHANCE, keepTop: KEEP_TOP, maxSources: MAX_SOURCES, prunedPairs },
-  counts: { items: items.size, itemsWithAnySource, dropPairs, npcs: npcs.size, npcWithSpawns, npcQuestieOnly, objects: objects.size, classicOnlyItems, orphanLootItems: orphanItems.length, itemsUsedInRecipes, itemsCrafted, ...recipeStats },
+  counts: { items: items.size, itemsWithAnySource, dropPairs, npcs: npcs.size, npcWithSpawns, npcQuestieOnly, objects: objects.size, classicOnlyItems, orphanLootItems: orphanItems.length, itemsUsedInRecipes, itemsCrafted, npcForeverNew, objectNames: objectNames.size, ...recipeStats, ...questStats },
 };
 writeData("Meta", `WoogleData.meta=${JSON.stringify(meta).replace(/"(\w+)":/g, "$1=").replace(/\[/g, "{").replace(/\]/g, "}")}\n`);
 

@@ -71,7 +71,150 @@ function DB.GetItem(id)
   return { id = id, name = row[1], quality = row[2], class = row[3], subclass = row[4], itemLevel = row[5], requiredLevel = row[6],
            hasDrops = row[7] ~= nil or recHas(id, "drops"), hasObjects = row[8] ~= nil or recHas(id, "objs"),
            hasSkinning = row[9] ~= nil or recHas(id, "skin"), hasPickpocket = row[10] ~= nil or recHas(id, "pick"),
-           hasUsedIn = row[11] ~= nil, hasCreatedBy = row[12] ~= nil }
+           hasUsedIn = row[11] ~= nil, hasCreatedBy = row[12] ~= nil,
+           hasQuests = row[13] ~= nil or row[14] ~= nil or row[15] ~= nil }
+end
+
+---------------------------------------------------------------- quests
+local function idList(str)
+  local out = {}
+  if str then for id in gmatch(str, "%d+") do out[#out + 1] = tonumber(id) end end
+  return out
+end
+
+DB.CLASS_NAMES = { [1] = "Warrior", [2] = "Paladin", [3] = "Hunter", [4] = "Rogue", [5] = "Priest", [7] = "Shaman",
+                   [8] = "Mage", [9] = "Warlock", [11] = "Druid" }
+DB.SIDE_NAMES = { [0] = "Both", [1] = "Alliance", [2] = "Horde" }
+
+-- "n:1,2;o:3;i:4" -> { npcs = {1,2}, objects = {3}, items = {4} }
+local function decodeGivers(str)
+  local out = { npcs = {}, objects = {}, items = {} }
+  if not str then return out end
+  for kind, list in gmatch(str, "(%a):([%d,]+)") do
+    local key = kind == "n" and "npcs" or kind == "o" and "objects" or "items"
+    for id in gmatch(list, "%d+") do table.insert(out[key], tonumber(id)) end
+  end
+  return out
+end
+
+local OBJECTIVE_KIND = { n = "npc", o = "object", i = "item", r = "rep", k = "npc" }
+
+function DB.GetQuest(id)
+  local row = data.quests[id]
+  if not row then return nil end
+  local q = { id = id, name = row[1], level = row[2] or 0, reqLevel = row[3] or 0, side = row[4] or 0,
+              classes = row[5] or 0, zoneName = row[6], zoneUiMap = row[7], text = row[11],
+              starts = decodeGivers(row[8]), ends = decodeGivers(row[9]),
+              pre = idList(row[12]), preAll = idList(row[13]), next = row[14],
+              money = row[16] or 0, origin = row[18] or 0, repeatable = row[19] == 1,
+              sourceItem = row[20], breadcrumbFor = row[22], spell = row[23] }
+  q.sideName = DB.SIDE_NAMES[q.side]
+  q.isNewInForever = q.origin == 2
+  -- objectives: { kind = "npc"|"object"|"item"|"rep", id =, count =, killCredit = bool }
+  q.objectives = {}
+  if row[10] then
+    for kind, oid, count in gmatch(row[10], "(%a):(%d+):(%-?[%d%.]+)") do
+      q.objectives[#q.objectives + 1] = { kind = OBJECTIVE_KIND[kind], id = tonumber(oid), count = tonumber(count), killCredit = kind == "k" }
+    end
+  end
+  -- rewards: { kind = "item"|"choice", id =, count = }
+  q.rewards = {}
+  if row[15] then
+    for kind, iid, count in gmatch(row[15], "(%a):(%d+):(%d+)") do
+      q.rewards[#q.rewards + 1] = { kind = kind == "c" and "choice" or "item", id = tonumber(iid), count = tonumber(count) }
+    end
+  end
+  q.rep = {}
+  if row[17] then
+    for fid, value in gmatch(row[17], "(%d+):(%-?[%d%.]+)") do
+      fid = tonumber(fid)
+      q.rep[#q.rep + 1] = { faction = fid, name = data.factions[fid] or ("Faction " .. fid), value = tonumber(value) }
+    end
+  end
+  if row[21] then
+    local sk, val = row[21]:match("(%d+):(%d+)")
+    if sk then q.skill = { id = tonumber(sk), value = tonumber(val), name = DB.GetProfessionName(tonumber(sk)) } end
+  end
+  q.classNames = {}
+  if q.classes > 0 then
+    for cid, cname in pairs(DB.CLASS_NAMES) do
+      if math.floor(q.classes / 2 ^ (cid - 1)) % 2 == 1 then q.classNames[#q.classNames + 1] = cname end
+    end
+    table.sort(q.classNames)
+  end
+  return q
+end
+
+-- Reverse links, built once: which quests come after a quest.
+local chainIndex
+local function buildChainIndex()
+  chainIndex = { after = {}, before = {} }
+  local function link(fromId, toId, rel)
+    if not data.quests[fromId] or not data.quests[toId] then return end
+    chainIndex.after[fromId] = chainIndex.after[fromId] or {}
+    table.insert(chainIndex.after[fromId], { id = toId, rel = rel })
+  end
+  for id, row in pairs(data.quests) do
+    for _, p in ipairs(idList(row[12])) do link(p, id, "unlocks") end
+    for _, p in ipairs(idList(row[13])) do link(p, id, "unlocks") end
+    if row[14] and row[14] > 0 then
+      chainIndex.before[row[14]] = chainIndex.before[row[14]] or {}
+      table.insert(chainIndex.before[row[14]], { id = id, rel = "previous" })
+    end
+    if row[22] and row[22] > 0 then
+      chainIndex.before[row[22]] = chainIndex.before[row[22]] or {}
+      table.insert(chainIndex.before[row[22]], { id = id, rel = "breadcrumb" })
+    end
+  end
+end
+
+-- { before = { {id, rel}, ... }, after = { {id, rel}, ... } }
+-- rel: "requires" (one of), "requires all", "previous", "breadcrumb", "next", "unlocks", "leads to"
+function DB.GetQuestChain(id)
+  local row = data.quests[id]
+  if not row then return { before = {}, after = {} } end
+  if not chainIndex then buildChainIndex() end
+  local before, after, seenB, seenA = {}, {}, {}, {}
+  local function addB(qid, rel) if data.quests[qid] and not seenB[qid] then seenB[qid] = true before[#before + 1] = { id = qid, rel = rel } end end
+  local function addA(qid, rel) if data.quests[qid] and not seenA[qid] then seenA[qid] = true after[#after + 1] = { id = qid, rel = rel } end end
+  local pre = idList(row[12])
+  for _, p in ipairs(pre) do addB(p, #pre > 1 and "requires one" or "requires") end
+  for _, p in ipairs(idList(row[13])) do addB(p, "requires all") end
+  for _, e in ipairs(chainIndex.before[id] or {}) do addB(e.id, e.rel) end
+  if row[14] and row[14] > 0 then addA(row[14], "next") end
+  if row[22] and row[22] > 0 then addA(row[22], "leads to") end
+  for _, e in ipairs(chainIndex.after[id] or {}) do addA(e.id, e.rel) end
+  return { before = before, after = after }
+end
+
+-- Quests that reward, need or are started by an item:
+-- { { id = questId, rel = "reward"|"choice"|"needed"|"starts" }, ... }
+function DB.QuestsForItem(itemId)
+  local row = data.items[itemId]
+  if not row then return {} end
+  local out, seen = {}, {}
+  for _, qid in ipairs(idList(row[15])) do if not seen[qid] then seen[qid] = true out[#out + 1] = { id = qid, rel = "starts" } end end
+  for _, qid in ipairs(idList(row[14])) do if not seen[qid] then seen[qid] = true out[#out + 1] = { id = qid, rel = "needed" } end end
+  for _, qid in ipairs(idList(row[13])) do
+    if not seen[qid] then
+      seen[qid] = true
+      local rel = "reward"
+      local q = data.quests[qid]
+      if q and q[15] and q[15]:find("c:" .. itemId .. ":", 1, true) then rel = "choice" end
+      out[#out + 1] = { id = qid, rel = rel }
+    end
+  end
+  return out
+end
+
+-- { starts = {questId...}, ends = {questId...} } for an NPC or object
+function DB.QuestsForNpc(npcId)
+  local row = data.npcs[npcId]
+  return { starts = idList(row and row[9]), ends = idList(row and row[10]) }
+end
+function DB.QuestsForObject(objectId)
+  local row = data.objects[objectId]
+  return { starts = idList(row and row[3]), ends = idList(row and row[4]) }
 end
 
 -- Recipes that create this item: { {id = recipeSpellId}, ... }

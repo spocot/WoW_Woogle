@@ -9,6 +9,13 @@ WoogleData.npcs = WoogleData.npcs or {}           -- [npcId]  = {name, minLvl, m
 WoogleData.objects = WoogleData.objects or {}     -- [objId]  = {name, spawns}
 WoogleData.instances = WoogleData.instances or {} -- [areaId] = {name, parentUiMap, entrances}
 WoogleData.uiMapNames = WoogleData.uiMapNames or {} -- [uiMapId] = name
+-- [questId] = {name, level, reqLevel, side(0 any,1 A,2 H), classes, zoneName, zoneUiMap, starts, ends, objectives,
+--              objectiveText, pre, preAll, next, rewards, money, rep, origin(0 Classic,1 changed,2 Forever), flags,
+--              sourceItem, skill, breadcrumbFor, spell}
+WoogleData.quests = WoogleData.quests or {}
+WoogleData.factions = WoogleData.factions or {}     -- [factionId] = name
+-- items gain fields 13 rewardedBy, 14 neededFor, 15 startsQuest; npcs 9 startsQuests, 10 endsQuests;
+-- objects 3 startsQuests, 4 endsQuests (all "id;id;...")
 
 ns.name = ADDON
 ns.data = WoogleData

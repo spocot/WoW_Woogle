@@ -110,18 +110,84 @@ local function showItem(id, maxRows)
     end
     if #used > maxRows then msg(string.format("    ... %d more (/woogle %d opens the full list)", #used - maxRows, id)) end
   end
+  local quests = DB.QuestsForItem(id)
+  if #quests > 0 then
+    shown = true
+    msg(string.format("  |cffffd100Quests|r (%d):", #quests))
+    for i = 1, math.min(maxRows, #quests) do
+      local q = DB.GetQuest(quests[i].id)
+      if q then msg(string.format("    %s |cff888888[%d] (%s)|r %s", q.name, q.level, q.zoneName or "?", quests[i].rel)) end
+    end
+  end
   if not shown then msg("  no known drop, container, skinning or pickpocket source (vendor/quest/crafted?)") end
+end
+
+local function giverNames(g)
+  local parts = {}
+  for _, id in ipairs(g.npcs) do local n = DB.GetNpc(id) parts[#parts + 1] = (n and n.name or ("npc " .. id)) .. " (" .. (n and DB.DescribeLocation(n) or "?") .. ")" end
+  for _, id in ipairs(g.objects) do local o = DB.GetObject(id) parts[#parts + 1] = (o and o.name or ("object " .. id)) end
+  for _, id in ipairs(g.items) do local it = DB.GetItem(id) parts[#parts + 1] = (it and colorName(it.name, it.quality) or ("item " .. id)) end
+  return #parts > 0 and table.concat(parts, ", ") or "unknown"
+end
+
+local function showQuest(id)
+  local q = DB.GetQuest(id)
+  if not q then msg("unknown quest " .. tostring(id)) return end
+  msg(string.format("|cffffd100%s|r |cff888888(quest %d, level %d, requires %d, %s, %s)|r%s", q.name, id, q.level, q.reqLevel,
+    q.sideName, q.zoneName or "?", q.isNewInForever and " |cff33ff99New|r" or ""))
+  msg("  Starts: " .. giverNames(q.starts))
+  msg("  Ends: " .. giverNames(q.ends))
+  if q.text then msg("  " .. q.text) end
+  for _, o in ipairs(q.objectives) do
+    local name
+    if o.kind == "npc" then local n = DB.GetNpc(o.id) name = n and n.name
+    elseif o.kind == "object" then local ob = DB.GetObject(o.id) name = ob and ob.name
+    elseif o.kind == "item" then local it = DB.GetItem(o.id) name = it and colorName(it.name, it.quality)
+    else name = (ns.data.factions[o.id] or ("faction " .. o.id)) .. " reputation" end
+    msg(string.format("  - %s%s", name or (o.kind .. " " .. o.id), (o.count or 0) > 0 and (" x" .. o.count) or ""))
+  end
+  if #q.rewards > 0 then
+    local parts = {}
+    for _, r in ipairs(q.rewards) do
+      local it = DB.GetItem(r.id)
+      parts[#parts + 1] = (r.kind == "choice" and "choice: " or "") .. (it and colorName(it.name, it.quality) or ("item " .. r.id)) .. (r.count > 1 and (" x" .. r.count) or "")
+    end
+    msg("  Rewards: " .. table.concat(parts, ", "))
+  end
+  local chain = DB.GetQuestChain(id)
+  for _, e in ipairs(chain.before) do local p = DB.GetQuest(e.id) msg(string.format("  before (%s): %s", e.rel, p and p.name or e.id)) end
+  for _, e in ipairs(chain.after) do local p = DB.GetQuest(e.id) msg(string.format("  after (%s): %s", e.rel, p and p.name or e.id)) end
+end
+
+local function questCommand(query)
+  local faction = UnitFactionGroup and UnitFactionGroup("player") or nil
+  local results = Search.FindQuests(query, 8, faction)
+  if #results == 0 then msg("no quest matches '" .. query .. "'") return end
+  if results[1].score == 3 or #results == 1 then showQuest(results[1].id) return end
+  msg("quests matching '" .. query .. "':")
+  for _, r in ipairs(results) do
+    local q = DB.GetQuest(r.id)
+    msg(string.format("  %s |cff888888[%d] %s, %s (%d)|r", q.name, q.level, q.sideName, q.zoneName or "?", r.id))
+  end
 end
 
 local function handler(input)
   input = (input or ""):gsub("^%s+", ""):gsub("%s+$", "")
   if input == "help" then
-    msg("usage: /woogle [item name|link|id] opens the window  |  /woogle loot [mob] opens My Loot  |  /woogle chat <query> prints to chat  |  /woogle stats  |  /woogle recorder")
+    msg("usage: /woogle [item name|link|id] opens the window  |  /woogle loot [mob] opens My Loot  |  /woogle quest <name> opens Quests  |  /woogle chat <query> or chat quest <name> prints to chat  |  /woogle stats  |  /woogle recorder")
     return
   end
   local lootQuery = input:match("^loot%s*(.*)$")
   if lootQuery then
     if ns.UI then ns.UI.OpenLoot(lootQuery) else msg("the window is not available") end
+    return
+  end
+  local chatQuest = input:match("^chat%s+quest%s+(.+)$")
+  if chatQuest then questCommand(chatQuest) return end
+  local questQuery = input:match("^quest%s*(.*)$")
+  if questQuery then
+    if ns.UI and ns.UI.OpenQuests then ns.UI.OpenQuests(questQuery)
+    elseif questQuery ~= "" then questCommand(questQuery) end
     return
   end
   local recArgs = input:match("^recorder%s*(.*)$")
@@ -164,3 +230,4 @@ SLASH_WOOGLE3 = "/dropper" -- the addon's former name, kept so old macros keep w
 SlashCmdList.WOOGLE = handler
 
 ns.ShowItem = showItem
+ns.ShowQuest = showQuest

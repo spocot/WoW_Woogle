@@ -291,7 +291,18 @@ source badge.
   `node tools/migrate-from-dropper.mjs` (copies `SavedVariables/Dropper.lua` to
   `Woogle.lua`), then rename the `AddOns/Dropper` folder to `AddOns/Woogle`.
 
-## 4c. Plan: Quests view (not started)
+- v0.9: Quests view built (see 4c). `tools/corrections.mjs` applies QuestieDB's Forever
+  corrections for quests, NPCs and objects (0 failures): 6,073 quests (1,829 Forever-new),
+  15,824 NPCs (5,440 Forever-new; 10,042 with locations, up from 7,520), 7,358 named objects.
+  Window: Items | My Loot | Quests; quest header (level, side, zone, classes, skill, New tag,
+  click = pin starter); tabs Objectives (mobs/objects → map, items → item view), Givers,
+  Chain (before/after, click to open), Rewards (Classic items/choices, money, reputation).
+  Items view gains a Quests tab (starts / needed / reward / choice). Search ranks your
+  faction's quests first, then by level. `/woogle quest <name|id>`, `/woogle chat quest ...`.
+  Data grew 4.8 → 8.0 MB. Not done yet: recorder capture of quest rewards/givers for
+  Forever-new quests. Awaiting in-game check.
+
+## 4c. Plan: Quests view (built in v0.9 except the quest recorder)
 
 Goal: a third view, **Quests**, next to Items and My Loot. Search quests by name with the
 same ranking; the selected quest shows where it starts and ends (map pins), its level,

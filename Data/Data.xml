@@ -26,6 +26,12 @@
   <Script file="Items_29.lua"/>
   <Script file="Npcs.lua"/>
   <Script file="Objects.lua"/>
+  <Script file="Quests_00.lua"/>
+  <Script file="Quests_06.lua"/>
+  <Script file="Quests_07.lua"/>
+  <Script file="Quests_08.lua"/>
+  <Script file="Quests_09.lua"/>
+  <Script file="Factions.lua"/>
   <Script file="Instances.lua"/>
   <Script file="Recipes.lua"/>
   <Script file="UiMaps.lua"/>
