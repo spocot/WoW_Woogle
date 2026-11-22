@@ -286,6 +286,70 @@ source badge.
   checkbox on Created By toggled "Hide friendly" instead of "Hide SoD".
   `tools/test-ui.mjs` now runs the real window code against mock frames. Awaiting
   in-game check.
+- v0.8: renamed Dropper → Woogle (`Woogle.toc`, `WoogleDB`, `/woogle`, `/woo`; `/dropper`
+  kept as an alias). Remaining with the game closed: run
+  `node tools/migrate-from-dropper.mjs` (copies `SavedVariables/Dropper.lua` to
+  `Woogle.lua`), then rename the `AddOns/Dropper` folder to `AddOns/Woogle`.
+
+## 4c. Plan: Quests view (not started)
+
+Goal: a third view, **Quests**, next to Items and My Loot. Search quests by name with the
+same ranking; the selected quest shows where it starts and ends (map pins), its level,
+side and zone, its objectives, the chain before and after it, and its rewards. Every
+mob, item and quest in it is clickable, and the back button covers all three views.
+
+### Data sources (checked 2026-11-22)
+
+| Source | What it gives | Coverage |
+| --- | --- | --- |
+| QuestieDB `data/Forever/foreverQuestDB.lua` (GPLv3) | name, starters/finishers (NPC, object, item), levels, race/class masks, objective text, objectives (kill, collect, object, reputation, kill credit), prerequisites, chain, zone | 4,244 quests, all Classic |
+| QuestieDB `src/corrections/Forever/generated/foreverBaseQuest.lua` | Forever changes to Classic quests (levels, races, starters) | 1,738 entries |
+| QuestieDB `.../traces/foreverQuestTraces.lua` | names, levels, objective text from ~2M player sessions | 1,467 Forever-new quests (90000+ ids) |
+| QuestieDB `.../foreverQuestFixes.lua` | starters, finishers, objectives, zones, chains for Forever-new quests | 1,179 Forever-new quests |
+| QuestieDB `.../traces/foreverQuestRelationTraces.lua` | chain/breadcrumb relations seen by players | all quests |
+| CMaNGOS `quest_template` | item rewards (fixed + choice), money, reputation, spell, objective counts | 4,240 Classic quests |
+| Forever client DB2 `QuestV2`, `QuestPOIBlob/Point`, `QuestLine*`, `QuestSort`, `QuestInfo` | the full quest id list (6,626), a few map markers, sort/category names | ids only, no names |
+| Loot recorder, extended | rewards, giver/turn-in NPC and position, XP and money, as you play | Forever-new quests over time |
+
+No open source has item rewards for Forever-new quests; the recorder fills that gap
+(`QUEST_DETAIL` / `QUEST_COMPLETE`: `GetQuestID`, `GetQuestItemInfo`/`GetQuestItemLink` for
+rewards and choices, `GetRewardMoney`, `GetRewardXP`, `UnitGUID("npc")` + player position).
+
+### Pipeline (tools/)
+
+1. `fetch.mjs`: add the quest DB, the three Forever correction files, the relation traces
+   and QuestieDB's enum files (`src/corrections/enum/zones.lua`, race/class keys).
+2. `quests.mjs`: run the correction providers in the fengari Lua VM (already a dev dep)
+   with stub `QuestieLoader` modules supplying `questKeys` (incl. `_add`/`_remove`
+   operations), `raceKeys`, `classKeys`, `sortKeys` and `zoneIDs`. Apply in QuestieDB's
+   order: raw data → generated base → traces → authored fixes. Join CMaNGOS rewards.
+3. `build.mjs`: emit `Data/Quests_NN.lua` (`Q[id]={name, level, reqLevel, side, zone,
+   starts, ends, objectives, objectiveText, pre, next, rewards, choices, money, rep, origin}`),
+   plus per-item `startsQuest` / `rewardedBy` / `neededFor` and per-NPC `startsQuests` /
+   `endsQuests` back-references. Zone ids map to UiMap via the existing table.
+4. `validate.mjs`: known quests (Hogger 176 starts at Marshal Dughan, An Ancient Grudge
+   96395 in the Hall of Thanes), no dangling NPC/item/quest ids.
+
+### Addon
+
+- `Core/DB.lua`: `GetQuest`, `QuestsForItem`, `QuestsForNpc`; `Search.Rank` over quest names.
+- Window: **Quests** button beside Items and My Loot; header (name, level, side, zone,
+  "New in Forever" tag, click = pin start and end); tabs **Objectives** (kill targets → pin
+  spawns, items → open in Items view), **Chain** (previous/next/breadcrumbs, click to open),
+  **Rewards** (items, choices, money, reputation; recorded rewards in blue).
+- Items view: new tabs **Quest Reward** and **Quest Item** (quests that reward or need the
+  item); Starts-a-quest items link straight to the quest.
+- Filters: side (Alliance/Horde/both), level range, zone; sorting by name, level, zone.
+- Recorder: quest rewards and giver positions; `/woogle quest <name>` opens the view.
+
+### Risks / open questions
+
+- Running QuestieDB's correction files outside Questie depends on their helper modules;
+  if a provider needs more than key tables, stub those too or skip that file and log it.
+- Trace data is player-reported; QuestieDB marks some entries "unverified". Show them as is
+  and tag Forever-new quests.
+- Faction filtering needs race masks including Forever's Skyborne races (95/96).
+- Size estimate: about 1.5–2 MB more Lua data.
 
 **Known gaps / next:**
 - 2,398 NPCs have no spawn coordinates (QuestieDB lacks them; e.g. summoned or
