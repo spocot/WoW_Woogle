@@ -1,0 +1,18 @@
+# BigWigs packager settings, used by .github/workflows/release.yml.
+# The repository is WoW_Woogle, but the addon folder must be named after the TOC.
+package-as: Woogle
+
+# Changelog uploaded to CurseForge with each release: write the notes for the version you are
+# about to tag here (CurseForge requires a changelog for every file).
+manual-changelog:
+  filename: RELEASE_NOTES.md
+  markup-type: markdown
+
+# Kept out of the addon zip (dotfiles such as .github and .gitignore are left out already).
+ignore:
+  - tools
+  - art
+  - dist
+  - PLAN.md
+  - PUBLISHING.md
+  - CURSEFORGE.md

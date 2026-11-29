@@ -9,6 +9,7 @@
 ## AddonCompartmentFunc: Woogle_OnAddonCompartmentClick
 ## X-License: GPL-3.0 (data from CMaNGOS classic-db and Questie/QuestieDB; see CREDITS.md)
 ## X-Website: https://github.com/spocot/WoW_Woogle
+## X-Curse-Project-ID: 1839442
 
 Core\Namespace.lua
 Data\Data.xml

@@ -70,11 +70,39 @@ before publishing removes the doubt.
 
 ## D. After approval and for updates
 
-1. Add `## X-Curse-Project-ID: <id>` to `Woogle.toc` (the id is on the project page).
-2. Each update: bump `## Version:`, run the checks, build the zip, upload it with a
-   changelog. Re-uploads without real changes are against CurseForge's rules.
-3. Answer comments and bug reports on the project page; ask reporters for
-   `/woogle stats` output and any Lua error (`/console scriptErrors 1`).
+The project is **1839442** (`## X-Curse-Project-ID` in `Woogle.toc`). Version 0.11.4 was
+uploaded by hand on 2026-11-29 and is waiting for moderation.
+
+### One-time setup for automatic releases
+
+1. On CurseForge, create an API token: open your account or profile menu on
+   authors.curseforge.com and find **API Tokens**. Copy the token.
+2. On GitHub, open the repository's **Settings → Secrets and variables → Actions → New
+   repository secret**. Name: `CF_API_KEY`. Value: the token. Never commit the token.
+
+### Each release
+
+1. Make and test the changes (`cd tools && npm test && node validate.mjs`, then in-game).
+2. Bump `## Version:` in `Woogle.toc` (for example `0.12.0`).
+3. Replace `RELEASE_NOTES.md` with the notes for this version. It is the changelog
+   CurseForge shows, and every file needs one.
+4. Commit and push, then tag and push the tag:
+   `git tag v0.12.0` then `git push origin v0.12.0`.
+5. The **Release** workflow (`.github/workflows/release.yml`) checks that the tag matches the
+   TOC version, runs the tests and the validator, and then the BigWigs packager builds the
+   zip and uploads it to CurseForge and to a GitHub release. Watch it under the repository's
+   **Actions** tab. Without `CF_API_KEY` it only makes the GitHub release.
+6. Never re-tag a version that is already on CurseForge. Re-uploads without changes are
+   against CurseForge's rules, so bump the version instead.
+
+### Local zip (manual upload)
+
+`cd tools && npm run package` writes `dist/Woogle-<version>.zip`.
+
+### Support
+
+Answer comments and bug reports on the project page or GitHub issues; ask reporters for
+`/woogle stats` output and any Lua error (`/console scriptErrors 1`).
 
 ## CurseForge rules that matter here
 

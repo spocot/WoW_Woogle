@@ -1,0 +1,47 @@
+# Publishes a release when a version tag is pushed (git tag v0.12.0 && git push origin v0.12.0):
+# checks that the tag matches the TOC version, runs the tests and the data validator, then the
+# BigWigs packager builds the zip and uploads it to CurseForge (project id from the TOC, token
+# from the CF_API_KEY secret) and to a GitHub release. Without CF_API_KEY only the GitHub
+# release is made.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write # the packager creates the GitHub release
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the packager reads tags and history
+
+      - name: Tag must match the TOC version
+        run: |
+          toc=$(sed -n 's/^## Version: *//p' Woogle.toc | tr -d '\r')
+          if [ "v$toc" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match Woogle.toc version $toc (expected v$toc)."
+            exit 1
+          fi
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Tests and data validation
+        working-directory: tools
+        run: |
+          npm ci
+          npm test
+          node validate.mjs
+
+      - name: Package and upload
+        uses: BigWigsMods/packager@v2
+        env:
+          CF_API_KEY: ${{ secrets.CF_API_KEY }}
+          GITHUB_OAUTH: ${{ secrets.GITHUB_TOKEN }}
