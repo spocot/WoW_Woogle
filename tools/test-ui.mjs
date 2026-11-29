@@ -377,6 +377,12 @@ if F.resultsPanel._w ~= 270 then fail("double-click resets: " .. tostring(F.resu
 F._w = 560
 F._scripts.OnSizeChanged(F)
 
+-- 18. word search in the window: "thick clam" lists Thick-shelled Clam
+UI.Open("thick clam")
+local foundClam = false
+for _, r in ipairs(visibleRows(F.results)) do if strip(r.left._text) == "Thick-shelled Clam" then foundClam = true end end
+if not foundClam then fail("thick clam should list Thick-shelled Clam") end
+
 -- 8. empty recorder message
 R.Reset()
 UI.OpenLoot("")

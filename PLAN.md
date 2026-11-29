@@ -330,6 +330,10 @@ source badge.
 - v0.11.1: drag the divider to resize the sidebar (180 px up to whatever leaves 440 px for
   details; saved in WoogleDB.window.sidebar; double-click resets to 270). Row names no
   longer wrap onto a second line; they are cut off with "...".
+- v0.11.2: word search. After exact / prefix / contains, a name also matches when every
+  query word starts one of its words, in any order ("thick clam" -> Thick-shelled Clam,
+  "gahrrons bottle" -> Empty Gahrron's Withering Bottle). Apostrophes are ignored and
+  hyphens split words, so "thick shelled clam" is an exact match. Items, My Loot and Quests.
 
 ## 4c. Plan: Quests view (built in v0.9 except the quest recorder)
 

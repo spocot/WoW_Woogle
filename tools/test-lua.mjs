@@ -141,7 +141,31 @@ check(WoogleDB.rec.drops[999001].i[2318] == nil, "skinned leather must not count
 check(DB.GetItem(5364).hasPickpocket and WoogleDB.rec.pick[999001], "pickpocket recorded")
 local barb = DB.GetSources(5191, "drops")
 check(barb[1].id == 639 and barb[1].fromRecord and math.abs(barb[1].chance - 50) < 0.01 and barb[1].classicChance == 20, "own rate replaces Classic after 10 corpses")
-check(#S.Find("test fin") == 1 and S.Find("test fin")[1].id == 299999, "search finds recorded-only item")
+check(S.Find("test fin")[1].id == 299999 and S.Find("test fin")[1].score == 3, "search finds recorded-only item")
+
+-- word matching: each query word starts a word of the name, any order, punctuation ignored
+local function findId(q, id)
+  for i, r in ipairs(S.Find(q, 60)) do if r.id == id then return r, i end end
+end
+local clam = findId("thick clam", 5524)
+check(clam and clam.score == 0.5, "thick clam finds Thick-shelled Clam")
+check(findId("clam thick", 5524), "word order does not matter")
+local r1 = findId("thick shelled clam", 5524)
+check(r1 and r1.score == 3, "hyphen typed as a space is an exact match")
+local r2 = findId("thick shelled", 5524)
+check(r2 and r2.score == 2, "hyphen typed as a space is a prefix match")
+check(findId("gahrrons bottle", 13189), "apostrophe ignored, middle words skipped")
+check(not findId("thick clamx", 5524), "every word must match")
+local _, pos = findId("clam", 5524)
+local _, posW = findId("thick clam", 5524)
+check(pos and posW, "plain substring still matches")
+check(S.Score("Thick-shelled Clam", "shel clam") == 0.5 and S.Score("Thick-shelled Clam", "helled") == 1 and S.Score("Thick-shelled Clam", "hell clam") == nil, "Score")
+local ranked2 = S.Rank({ { name = "Defias Pillager" }, { name = "Defias Trapper" }, { name = "Riverpaw Gnoll" } }, "def pill")
+check(#ranked2 == 1 and ranked2[1].name == "Defias Pillager" and ranked2[1].score == 0.5, "Rank uses word matching")
+local qs = S.FindQuests("defias brother", 60, "Alliance")
+local foundBrotherhood = false
+for _, q in ipairs(qs) do if q.name == "The Defias Brotherhood" then foundBrotherhood = true end end
+check(foundBrotherhood, "quest word search")
 check(WoogleDB.rec.objs[1731] and WoogleDB.rec.objs[1731].n == 1, "object loot recorded")
 local st = R.Stats()
 check(st.corpses == 22 and st.newNpcs == 1, "stats corpses=" .. tostring(st.corpses))

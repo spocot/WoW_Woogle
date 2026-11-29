@@ -6,14 +6,51 @@ local Search = {}
 ns.Search = Search
 
 local lower = string.lower
-local index -- { {id=, name=, lname=, has=bool}, ... } sorted by name
+local index -- { {id=, name=, lname=, pname=, has=bool}, ... } sorted by name
 local byName -- [lname] = id
+
+-- Matching, best first:
+--   3 exact name, 2 name starts with the query, 1 name contains the query,
+--   0.5 every query word starts a word of the name, in any order ("thick clam" finds
+--       "Thick-shelled Clam", "gahrrons bottle" finds "Empty Gahrron's Withering Bottle").
+-- Punctuation is ignored: apostrophes are dropped, hyphens and the like split words.
+local function norm(s)
+  s = lower(s):gsub("'", ""):gsub("[^%w]+", " "):gsub("^ +", ""):gsub(" +$", "")
+  return s
+end
+Search.Normalize = norm
+
+local function queryOf(text)
+  local q = lower((text or ""):gsub("^%s+", ""):gsub("%s+$", ""))
+  local nq = norm(q)
+  local words = {}
+  for w in nq:gmatch("%S+") do words[#words + 1] = w end
+  return q, nq, words
+end
+
+-- lname = lower-case name, pname = " " .. normalized name (built once per entry)
+local function score(lname, pname, q, nq, words)
+  local nname = pname:sub(2)
+  if lname == q or (nq ~= "" and nname == nq) then return 3 end
+  local pos = lname:find(q, 1, true)
+  if pos == 1 or (nq ~= "" and nname:find(nq, 1, true) == 1) then return 2 end
+  if pos or (nq ~= "" and nname:find(nq, 1, true)) then return 1 end
+  if #words == 0 then return nil end
+  for i = 1, #words do
+    if not pname:find(" " .. words[i], 1, true) then return nil end
+  end
+  return 0.5
+end
+Search.Score = function(name, query)
+  local q, nq, words = queryOf(query)
+  return score(lower(name), " " .. norm(name), q, nq, words)
+end
 
 local function build()
   index, byName = {}, {}
   local function add(id, name, has)
     local lname = lower(name)
-    index[#index + 1] = { id = id, name = name, lname = lname, has = has }
+    index[#index + 1] = { id = id, name = name, lname = lname, pname = " " .. norm(name), has = has }
     if not byName[lname] or has then byName[lname] = id end
   end
   for id, row in pairs(data.items) do add(id, row[1], row[7] ~= nil) end
@@ -46,16 +83,16 @@ function Search.Find(query, limit)
     if name then results[1] = { id = id, name = name, score = 3 } end
     return results
   end
-  local q = lower(query:gsub("^%s+", ""):gsub("%s+$", ""))
+  local q, nq, words = queryOf(query)
   if q == "" then return results end
   local exact = byName[q]
   if exact then results[#results + 1] = { id = exact, name = nameOf(exact), score = 3 } end
-  local prefix, contains = {}, {}
+  local groups = { [3] = {}, [2] = {}, [1] = {}, [0.5] = {} }
   for i = 1, #index do
     local e = index[i]
     if e.id ~= exact then
-      local pos = e.lname:find(q, 1, true)
-      if pos == 1 then prefix[#prefix + 1] = e elseif pos then contains[#contains + 1] = e end
+      local sc = score(e.lname, e.pname, q, nq, words)
+      if sc then local g = groups[sc] g[#g + 1] = e end
     end
   end
   -- Items that actually have sources rank above pure catalog entries.
@@ -69,26 +106,30 @@ function Search.Find(query, limit)
       results[#results + 1] = { id = e.id, name = e.name, score = score }
     end
   end
-  rank(prefix, 2)
-  rank(contains, 1)
+  rank(groups[3], 3) -- same normalized name, e.g. "thick shelled clam"
+  rank(groups[2], 2)
+  rank(groups[1], 1)
+  rank(groups[0.5], 0.5)
   return results
 end
 
 -- Same ranking as Find, over any list of { name = ... } entries: exact match, then prefix,
--- then substring; within each group `better(a, b)` decides, then the name. An empty query
--- returns everything ordered by `better`. Each returned entry gets a `score` (3/2/1/0).
+-- then substring, then all words; within each group `better(a, b)` decides, then the name.
+-- An empty query returns everything ordered by `better`. Each returned entry gets a
+-- `score` (3/2/1/0.5, or 0 for an empty query).
+local GROUP_SCORE = { 3, 2, 1, 0.5, 0 }
+local GROUP_OF = { [3] = 1, [2] = 2, [1] = 3, [0.5] = 4 }
 function Search.Rank(entries, query, limit, better)
-  local q = lower((query or ""):gsub("^%s+", ""):gsub("%s+$", ""))
-  local groups = { {}, {}, {}, {} } -- exact, prefix, contains, all (empty query)
+  local q, nq, words = queryOf(query)
+  local groups = { {}, {}, {}, {}, {} } -- exact, prefix, contains, words, all (empty query)
   for _, e in ipairs(entries) do
     e.lname = e.lname or lower(e.name or "")
     if q == "" then
-      groups[4][#groups[4] + 1] = e
-    elseif e.lname == q then
-      groups[1][#groups[1] + 1] = e
+      groups[5][#groups[5] + 1] = e
     else
-      local pos = e.lname:find(q, 1, true)
-      if pos == 1 then groups[2][#groups[2] + 1] = e elseif pos then groups[3][#groups[3] + 1] = e end
+      e.pname = e.pname or (" " .. norm(e.lname))
+      local sc = score(e.lname, e.pname, q, nq, words)
+      if sc then local g = groups[GROUP_OF[sc]] g[#g + 1] = e end
     end
   end
   local out = {}
@@ -102,7 +143,7 @@ function Search.Rank(entries, query, limit, better)
     end)
     for _, e in ipairs(list) do
       if limit and #out >= limit then return out end
-      e.score = (g == 4) and 0 or (4 - g)
+      e.score = GROUP_SCORE[g]
       out[#out + 1] = e
     end
   end
@@ -118,13 +159,13 @@ function Search.FindQuests(query, limit, faction)
   if not questEntries then
     questEntries = {}
     for qid, row in pairs(data.quests) do
-      questEntries[#questEntries + 1] = { id = qid, name = row[1], lname = lower(row[1]), level = row[2] or 0, side = row[4] or 0 }
+      questEntries[#questEntries + 1] = { id = qid, name = row[1], lname = lower(row[1]), pname = " " .. norm(row[1]), level = row[2] or 0, side = row[4] or 0 }
     end
   end
   local mySide = faction == "Alliance" and 1 or faction == "Horde" and 2 or nil
   local entries = {}
   for i, e in ipairs(questEntries) do
-    entries[i] = { id = e.id, name = e.name, lname = e.lname, level = e.level, side = e.side }
+    entries[i] = { id = e.id, name = e.name, lname = e.lname, pname = e.pname, level = e.level, side = e.side }
   end
   if (query or ""):gsub("%s", "") == "" then return {} end
   return Search.Rank(entries, query, limit, function(a, b)
