@@ -1,0 +1,58 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+Woogle is a World of Warcraft addon for **WoW: Forever** (`## Interface: 16001`, modern 12.x client API). It searches items, quests, mobs and vendors from bundled Lua data tables and from what the player records in-game. The repo is also the addon folder itself (`.../_forever_/Interface/AddOns/Woogle`), so files here are what the game loads. Published on CurseForge (project 1839442) and GitHub (`spocot/WoW_Woogle`, branch `master`).
+
+## Commands (run from `tools/`, Node 22; `npm install` once for the `fengari` dev dependency)
+
+```
+npm test                 # node test-lua.mjs && node test-ui.mjs
+node test-lua.mjs        # headless: loads the addon in fengari, checks lookups, /woogle chat output, tooltip, recorder
+node test-lua.mjs "thick clam" "5191"   # extra args = /woogle queries to print (timings included)
+node test-ui.mjs         # runs UI/Window.lua against mock frames (clicks, tabs, back, sorting, layout)
+node validate.mjs        # parses Data/*.lua back and checks known facts; run after any data change
+npm run all              # full data rebuild: fetch -> extract -> corrections -> build -> validate
+node build.mjs           # rebuild Data/ from the cached inputs only (~1 s)
+npm run package          # dist/Woogle-<version>.zip for a manual CurseForge upload
+node logo.mjs            # redraws art/woogle-logo-400.png
+```
+
+There is no linter. Tests are single scripts with inline assertions (Lua `check(...)` / `fail(...)` blocks inside the JS files); to test one thing, add a block to the relevant scenario rather than looking for a test runner. In-game testing by the user is the final check for anything UI- or API-related.
+
+## Architecture
+
+**Two halves:** an offline data pipeline in `tools/` (Node) that generates `Data/*.lua`, and the addon (`Core/`, `Recorder/`, `UI/`) that decodes those tables at runtime.
+
+**Pipeline** (`tools/README.md` documents inputs and every row format in detail):
+- `fetch.mjs` downloads inputs into `tools/.cache/` (gitignored): CMaNGOS classic-db SQL dump, QuestieDB Forever data and correction files, wago.tools DB2 CSVs for the Forever client build (`FOREVER_BUILD`).
+- `extract.mjs` streams the SQL dump to JSON for only the tables used.
+- `corrections.mjs` runs QuestieDB's own Lua correction files and `TablePatch` inside the fengari VM with stub `QuestieLoader` modules, producing `.cache/corrected.json` (quests, NPCs, objects with Forever changes). Downloaded Lua is sandboxed there; it can only read inputs through `__read`.
+- `build.mjs` resolves CMaNGOS loot semantics (groups, references, quest-only chances), prunes sources, joins spawns, recipes, quests and vendors, and writes `Data/` plus `Data/Data.xml` (load order; `Meta.lua` last).
+- Generated `Data/` is committed. Never hand-edit it; change `build.mjs` and rebuild.
+
+**Data encoding:** rows are positional arrays with compact strings (e.g. item field 7 `"npcId:chance[q];...;+N"`, field 16 vendors `"npc[:max:restock][~cond]"`). Field indices are documented in `Core/Namespace.lua` and `tools/README.md`, and are used by index in `Core/DB.lua`, `tools/validate.mjs` and the tests. Adding or moving a field means updating all four.
+
+**Addon load order** is the TOC: `Core/Namespace.lua` (creates `WoogleData.*` and `ns`; `_G.Woogle = ns`) → `Data/Data.xml` → `Core/DB.lua` → `Core/Search.lua` → `Recorder/LootRecorder.lua` → `UI/MapPins.*` → `UI/Window.lua` → `UI/Tooltip.lua` → `Core/Slash.lua`.
+- `Core/DB.lua` is the only reader of the raw tables. It decodes rows (with caches) and **merges recorder data** into lookups: your own drop rates replace Classic rates after `Recorder.MIN_SAMPLES` corpses; recorded vendor prices are resolved against base prices and reputation discounts (`DB.ResolvePrice`); recorded positions fill missing NPC locations. Quest chain positions are derived lazily (`DB.GetQuestChainPosition`).
+- `Core/Search.lua` ranks names: exact 3, prefix 2, contains 1, all words 0.5 (`Search.Rank` is reused for mobs and quests). The UI auto-selects on score 3.
+- `Recorder/LootRecorder.lua` has a pure core (`Recorder.Record`, `Recorder.RecordMerchant`, queries) that tests call directly, and client wiring below `if not CreateFrame then return end`. It stores everything in the `WoogleDB.rec` SavedVariable.
+- `UI/Window.lua` holds a single `state` table with three views (`items`, `mobs` = My Loot, `quests`). Tabs come from `KINDS` (label per view); `mode()` picks column labels, sort and filter behaviour; `buildSources()` turns DB results into row models (`enrich*` / `quest*Rows`), then `applyFilterSort()` and `refreshSources()`. Navigation history (`pushHistory` / `goBack`) spans views. The window and `UI/MapPins.lua` skip themselves headless (no `CreateFrame`).
+
+## Client and environment constraints
+
+- Modern Forever API: `TooltipDataProcessor`, `C_MerchantFrame`, map canvas data providers, `issecretvalue` (values can be secret; recorder code wraps calls in `safe()` / `plain()`).
+- No Python, Lua interpreter or sqlite on this machine; tooling is Node only. Bash heredocs and `node -e` here lose backslashes (and `\b` once became a backspace character), so write scripts or regex-heavy edits with the Write/Edit tools. File patches must handle CRLF: git uses autocrlf, so working files may be CRLF.
+- Don't `git stash` round-trip: it rewrites `Data/*.lua` as CRLF and `validate.mjs` then fails (fix: rerun `node build.mjs`).
+- Check that WoW (`Wow.exe`) is closed before touching `WTF/.../SavedVariables/Woogle.lua`; the game overwrites it on logout.
+- Commits use the noreply email set in this repo's git config; keep it that way (the repo is public).
+
+## Releases
+
+`.github/workflows/release.yml` runs on `v*` tags. The tag must equal `## Version:` in `Woogle.toc` (`v0.12.0` ↔ `0.12.0`). The workflow runs `npm test` and `validate.mjs`, then the BigWigs packager uploads to CurseForge (`CF_API_KEY` repo secret) and creates a GitHub release. `.pkgmeta` names the folder `Woogle` and excludes `tools/`, `art/` and docs. `RELEASE_NOTES.md` is the per-release changelog. Never re-upload an already published version. Steps are in `PUBLISHING.md`.
+
+## Licensing
+
+GPL-3.0 because the data derives from CMaNGOS classic-db (GPL-3.0) and QuestieDB. `CREDITS.md` must stay accurate when data sources change.
