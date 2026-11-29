@@ -2,13 +2,12 @@
 ## Title: Woogle
 ## Notes: Search any item and see which mobs drop it, which vendors sell it, and where to find them.
 ## Version: 0.11.4
-## Author: Woogle contributors
+## Author: spocot
 ## IconTexture: Interface\Icons\INV_Misc_Bag_10
 ## SavedVariables: WoogleDB
 ## OptionalDeps: QuestieDB, AllTheThings, TomTom
 ## AddonCompartmentFunc: Woogle_OnAddonCompartmentClick
-## X-License: GPL-3.0 (bundled data derived from cmangos/classic-db and Questie/QuestieDB)
-## X-Website: https://github.com/cmangos/classic-db
+## X-License: GPL-3.0 (data from CMaNGOS classic-db and Questie/QuestieDB; see CREDITS.md)
 
 Core\Namespace.lua
 Data\Data.xml

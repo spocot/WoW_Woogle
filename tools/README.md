@@ -29,6 +29,10 @@ node test-ui.mjs    # runs UI/Window.lua against mock frames: views, search, cli
 
 `npm test` runs both.
 
+Release zip: `node package.mjs` (or `npm run package`) writes `../dist/Woogle-<version>.zip` with a
+single `Woogle/` folder (TOC, Core, Data, Recorder, UI, LICENSE, CREDITS.md) and reads it back
+to check every file.
+
 ## Inputs
 
 | Input | Source | Used for |
@@ -90,4 +94,4 @@ Without pruning the shared world-drop reference tables produce 1.3M pairs.
 ## Licensing
 
 The generated data is derived from GPLv3 sources, so the addon is distributed under
-GPL-3.0. Add the full licence text and the CMaNGOS `COPYRIGHT.md` before publishing.
+GPL-3.0 (`LICENSE`); the sources and their licences are listed in `CREDITS.md`.

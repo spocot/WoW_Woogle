@@ -10,7 +10,8 @@
     "validate": "node validate.mjs",
     "test": "node test-lua.mjs && node test-ui.mjs",
     "corrections": "node corrections.mjs",
-    "all": "node fetch.mjs && node extract.mjs && node corrections.mjs && node build.mjs && node validate.mjs"
+    "all": "node fetch.mjs && node extract.mjs && node corrections.mjs && node build.mjs && node validate.mjs",
+    "package": "node package.mjs"
   },
   "engines": {
     "node": ">=20"

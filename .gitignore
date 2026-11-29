@@ -11,4 +11,5 @@ Thumbs.db
 .idea/
 
 # WoW packaging leftovers
+dist/
 *.zip

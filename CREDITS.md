@@ -1,0 +1,36 @@
+# Woogle credits and data sources
+
+Woogle is released under the GNU General Public License version 3 (see `LICENSE`).
+The lookup tables in `Data/` are generated from the projects below by the pipeline in
+`tools/` and keep their licences and attribution.
+
+## CMaNGOS classic-db
+
+- What Woogle uses: creature, gameobject, skinning, pickpocketing and reference loot tables;
+  vendor inventories and their conditions; creature, item and quest templates; trainer
+  data; spawn positions.
+- Source: <https://github.com/cmangos/classic-db>
+- Licence: GNU GPL version 3 (`LICENSE.md` in that repository).
+
+## Questie / QuestieDB
+
+- What Woogle uses: WoW: Forever NPC, object and quest data with Forever corrections
+  (spawn coordinates, quest givers, objectives and chains), zone and dungeon tables.
+- Source: <https://github.com/Questie/QuestieDB> (content imported from
+  <https://github.com/Questie/Questie>)
+- Licence: per QuestieDB's `LICENSE.md`, the Questie team permits copying under the GPLv3
+  terms; some historic contributions have no explicit licence. The Questie name and logo
+  are not used by Woogle.
+
+## World of Warcraft client data (via wago.tools)
+
+- What Woogle uses: item names, quality, classes and vendor prices; map names; recipe
+  reagents and skill levels; zone, quest category and faction names (WoW: Forever client
+  tables).
+- Source: <https://wago.tools>
+- World of Warcraft and its game data are the property of Blizzard Entertainment.
+
+## Tools
+
+- fengari (MIT) runs Lua inside Node.js for the data pipeline and tests; it is not part of
+  the addon.
