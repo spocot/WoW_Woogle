@@ -27,9 +27,11 @@ repo; parts B to D happen on the CurseForge website, under your own account.
 7. **Final check**: `cd tools && npm test && node validate.mjs`, then install the zip into a
    clean `AddOns` folder and log in once.
 
-Status: steps 1, 2 (author), 3 (`CURSEFORGE.md`) and 5 (`cd tools && npm run package` writes
-`dist/Woogle-<version>.zip`) are done. Still open: the logo, the public repository and its
-`## X-Website:` line, and the QuestieDB question below.
+Status: all of part A is done. Licence and credits; author and website
+(<https://github.com/spocot/WoW_Woogle>) in the TOC; `CURSEFORGE.md`; logo
+`art/woogle-logo-400.png` (drawn by `tools/logo.mjs`); `cd tools && npm run package` writes
+`dist/Woogle-<version>.zip`; source pushed to GitHub with noreply commit emails. Publishing
+without asking the Questie team was a deliberate choice (see below).
 
 **QuestieDB licence.** QuestieDB's `LICENSE.md` says the Questie team is fine with copying under
 GPLv3, but some historic contributions never had a licence ("when in doubt ... all rights
