@@ -321,7 +321,12 @@ source badge.
   standing saved) counts as a discount: lists show the base price and the tooltip says
   "Name paid 90s at Honored (-10%)". The factor per standing is learned from your visits
   (`/woogle recorder` lists them) and gives an estimated base ("~") for items without one.
-  A lower price at Neutral is a real Forever price change. Discount sizes in Forever: unverified.
+  A lower price at Neutral is a real Forever price change. In-game: Revered = 10% (Classic
+  rule, not the 5/10/15/20% ladder).
+- v0.11: window layout. Search box and results in a 270 px left sidebar that runs the full
+  height; header, tabs, filters and the list on the right. Default 900x600 (min 780x420);
+  sizes saved by the old layout are reset once. Tabs wrap onto a second row when the details
+  panel is too narrow, and re-wrap on resize.
 
 ## 4c. Plan: Quests view (built in v0.9 except the quest recorder)
 

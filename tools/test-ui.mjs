@@ -337,6 +337,18 @@ for _, line in ipairs(t) do if line:find("Fine Thread") then fine = line end end
 if not fine or not fine:find("1s$") then fail("Sells shows base price: " .. tostring(fine)) end
 hover(visibleRows(F.sources)[1])
 
+-- 16. sidebar layout: results list fills the sidebar, tabs wrap when the details panel is narrow
+if F.results.visible < 10 then fail("sidebar results list should be tall, got " .. F.results.visible .. " rows") end
+UI.Open("coarse thread")
+if F.tabRows ~= 1 then fail("three tabs should fit one row, got " .. tostring(F.tabRows)) end
+F.header._w = 150
+F.sourcesPanel._scripts.OnSizeChanged(F.sourcesPanel)
+if F.tabRows < 2 then fail("tabs should wrap on a narrow panel, got " .. tostring(F.tabRows)) end
+F.header._w = 560
+F.sourcesPanel._scripts.OnSizeChanged(F.sourcesPanel)
+if F.tabRows ~= 1 then fail("tabs should unwrap again") end
+if not tab("vend") then fail("tabs must stay shown after re-wrapping") end
+
 -- 8. empty recorder message
 R.Reset()
 UI.OpenLoot("")

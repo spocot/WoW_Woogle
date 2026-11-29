@@ -1,17 +1,22 @@
 -- Search window with two views:
 --   Items:   search items -> source tabs -> filterable, sortable rows that pin spawns on the map.
 --   My Loot: search mobs/nodes you have looted -> the items you got, with counts and drop %.
--- Resizable; the lower list grows with the window. A back button walks both views' history.
+-- Layout: search box and results in a left sidebar, the selection's details on the right; both
+-- lists grow with the window. A back button walks every view's history.
 local ADDON, ns = ...
 if not CreateFrame then return end -- headless test VM
 local DB, Search = ns.DB, ns.Search
 local UI = {}
 ns.UI = UI
 
-local DEFAULT_W, DEFAULT_H = 560, 640
-local MIN_W, MIN_H = 540, 480
+local DEFAULT_W, DEFAULT_H = 900, 600
+local MIN_W, MIN_H = 780, 420
+local LAYOUT_VERSION = 2 -- sizes saved by the old top/bottom layout are not reused
+local SIDEBAR_W = 270
+local TAB_H, TAB_GAP = 22, 4
+local RESULT_RIGHT_W = { items = 62, mobs = 78, quests = 104 } -- right-hand text in result rows
 local HISTORY_MAX = 50
-local RESULT_ROWS, RESULT_H = 5, 20
+local RESULT_H = 20
 local SOURCE_H = 22
 local BOTTOM_RESERVE = 54 -- note + credit under the source list
 local COL = { chance = 56, zone = 150, level = 44 } -- fixed column widths; name takes the rest
@@ -563,10 +568,12 @@ local function refreshResults()
   local offset = FauxScrollFrame_GetOffset(list.scroll)
   local mobsView = state.view == "mobs"
   local questsView = state.view == "quests"
+  local rightW = RESULT_RIGHT_W[state.view] or 62
   for i = 1, list.visible do
     local row = list.rows[i]
     local r = state.results[i + offset]
     row.item, row.src, row.questId = nil, nil, nil
+    row.right:SetWidth(rightW)
     if r and questsView then
       local q = DB.GetQuest(r.id)
       row.questId = r.id
@@ -806,6 +813,9 @@ end
 -- Show the tabs for which `has(kind)` is true, packed left to right; pick one to select.
 local function layoutTabs(has, preferred)
   local firstKind, prev
+  local avail = frame.header:GetWidth()
+  if type(avail) ~= "number" or avail <= 0 then avail = 500 end
+  local x, rows = 0, 1
   for i, tab in ipairs(frame.tabs) do
     local k = KINDS[i]
     local label = (state.view == "mobs" and k.mobLabel) or (state.view == "quests" and k.questLabel) or (state.view == "items" and k.label)
@@ -813,15 +823,29 @@ local function layoutTabs(has, preferred)
     if label then tab:SetText(label) end
     -- size each tab to its label so seven fit on narrow windows
     local textWidth = tab.GetTextWidth and tab:GetTextWidth()
-    tab:SetWidth(math.max(64, (type(textWidth) == "number" and textWidth or 56) + 20))
+    local w = math.max(64, (type(textWidth) == "number" and textWidth or 56) + 20)
+    tab:SetWidth(w)
     tab:SetShown(show)
     if show then
+      -- wrap onto another row when the details panel is too narrow for every tab
+      if prev and x + TAB_GAP + w > avail then x, prev, rows = 0, nil, rows + 1 end
       tab:ClearAllPoints()
-      if prev then tab:SetPoint("LEFT", prev, "RIGHT", 4, 0) else tab:SetPoint("TOPLEFT", frame.header, "BOTTOMLEFT", 0, -8) end
+      if prev then
+        tab:SetPoint("LEFT", prev, "RIGHT", TAB_GAP, 0)
+        x = x + TAB_GAP + w
+      else
+        tab:SetPoint("TOPLEFT", frame.header, "BOTTOMLEFT", 0, -8 - (rows - 1) * (TAB_H + TAB_GAP))
+        x = w
+      end
       prev = tab
       if not firstKind then firstKind = tab.kind end
     end
   end
+  frame.tabRows, frame.tabHas = rows, has
+  local fy = -36 - (rows - 1) * (TAB_H + TAB_GAP)
+  frame.filterRow:ClearAllPoints()
+  frame.filterRow:SetPoint("TOPLEFT", frame.header, "BOTTOMLEFT", 0, fy)
+  frame.filterRow:SetPoint("TOPRIGHT", frame.header, "BOTTOMRIGHT", 0, fy)
   return has(preferred) and preferred or firstKind or "drops"
 end
 
@@ -856,6 +880,7 @@ end
 local function clearSelectionDisplay()
   frame.header:Hide()
   for _, tab in ipairs(frame.tabs) do tab:Hide() end
+  frame.tabHas = nil
   state.all = {}
   updateFilterControls()
   rebuildSourceView(true)
@@ -1073,6 +1098,12 @@ end
 
 ---------------------------------------------------------------- layout / persistence
 local function relayoutSources()
+  -- the details panel changed size: re-wrap the tabs (this can move the list, so measure after)
+  if frame.tabHas then
+    local before = frame.tabRows
+    layoutTabs(frame.tabHas, state.kind)
+    if frame.tabRows ~= before then return end -- the list moves; OnSizeChanged runs again
+  end
   local h = frame.sourcesPanel:GetHeight()
   local n = math.max(1, math.floor(h / SOURCE_H))
   if n ~= frame.sources.visible then
@@ -1081,9 +1112,25 @@ local function relayoutSources()
   end
 end
 
+local function relayoutResults()
+  local h = frame.resultsPanel:GetHeight()
+  local n = math.max(1, math.floor(h / RESULT_H))
+  if n ~= frame.results.visible then
+    ensureRows(frame.results, n)
+    for _, r in ipairs(frame.results.rows) do
+      if not r.sidebarLayout then
+        r.left:SetPoint("RIGHT", r.right, "LEFT", -4, 0)
+        r.right:SetWidth(RESULT_RIGHT_W.items)
+        r.sidebarLayout = true
+      end
+    end
+    refreshResults()
+  end
+end
+
 local function saveLayout()
   local w = db().window
-  w.width, w.height = frame:GetWidth(), frame:GetHeight()
+  w.width, w.height, w.layout = frame:GetWidth(), frame:GetHeight(), LAYOUT_VERSION
   local point, _, relPoint, x, y = frame:GetPoint(1)
   w.point, w.relPoint, w.x, w.y = point, relPoint, x, y
 end
@@ -1094,6 +1141,7 @@ local SORT_PREFS = { src = "sort", used = "usedSort", made = "madeSort", mob = "
 
 local function restoreLayout()
   local w = db().window
+  if w.layout ~= LAYOUT_VERSION then w.width, w.height, w.layout = DEFAULT_W, DEFAULT_H, LAYOUT_VERSION end
   frame:SetSize(math.max(MIN_W, w.width or DEFAULT_W), math.max(MIN_H, w.height or DEFAULT_H))
   frame:ClearAllPoints()
   if w.point then frame:SetPoint(w.point, UIParent, w.relPoint or w.point, w.x or 0, w.y or 0) else frame:SetPoint("CENTER") end
@@ -1378,7 +1426,7 @@ local function build()
 
   -- search box
   local search = CreateFrame("EditBox", "WoogleSearchBox", frame, "SearchBoxTemplate")
-  search:SetSize(280, 24)
+  search:SetSize(SIDEBAR_W - 34, 24)
   search:SetPoint("LEFT", back, "RIGHT", 8, 0)
   search:SetAutoFocus(false)
   if search.Instructions then search.Instructions:SetText("Item name, link or id") end
@@ -1397,16 +1445,22 @@ local function build()
   search:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
 
   local clearPins = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-  clearPins:SetSize(110, 22)
-  clearPins:SetPoint("LEFT", search, "RIGHT", 10, 0)
+  clearPins:SetSize(110, 20)
+  clearPins:SetPoint("TOPRIGHT", -36, -14)
   clearPins:SetText("Clear map pins")
   clearPins:SetScript("OnClick", function() if ns.Map then ns.Map.Clear() end end)
 
-  -- results list (fixed height): items or looted mobs/nodes
+  -- left sidebar: search results (items, looted mobs/nodes/vendors, quests), full height
   local resultsPanel = CreateFrame("Frame", nil, frame)
-  resultsPanel:SetPoint("TOPLEFT", 20, -76)
-  resultsPanel:SetPoint("TOPRIGHT", -20, -76)
-  resultsPanel:SetHeight(RESULT_ROWS * RESULT_H)
+  resultsPanel:SetPoint("TOPLEFT", 20, -74)
+  resultsPanel:SetPoint("BOTTOMLEFT", 20, BOTTOM_RESERVE)
+  resultsPanel:SetWidth(SIDEBAR_W)
+  frame.resultsPanel = resultsPanel
+  local divider = frame:CreateTexture(nil, "ARTWORK")
+  divider:SetColorTexture(1, 1, 1, 0.12)
+  divider:SetWidth(1)
+  divider:SetPoint("TOPLEFT", resultsPanel, "TOPRIGHT", 7, 34)
+  divider:SetPoint("BOTTOMLEFT", resultsPanel, "BOTTOMRIGHT", 7, 0)
   frame.results = makeList(resultsPanel, RESULT_H, "WoogleResultsScroll",
     function(row)
       if row.questId then selectQuest(row.questId)
@@ -1432,18 +1486,18 @@ local function build()
         GameTooltip:Show()
       end
     end)
-  ensureRows(frame.results, RESULT_ROWS)
-  for _, r in ipairs(frame.results.rows) do r.left:SetPoint("RIGHT", r, "RIGHT", -90, 0) end
   frame.results.scroll:SetScript("OnVerticalScroll", function(self, offset) FauxScrollFrame_OnVerticalScroll(self, offset, RESULT_H, refreshResults) end)
   frame.resultsEmpty = resultsPanel:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
   frame.resultsEmpty:SetPoint("TOPLEFT", 4, -4)
+  frame.resultsEmpty:SetPoint("TOPRIGHT", -28, -4)
+  frame.resultsEmpty:SetJustifyH("LEFT")
   frame.resultsEmpty:SetText("No items match.")
   frame.resultsEmpty:Hide()
 
   -- header: selected item or mob
   local header = CreateFrame("Button", nil, frame)
-  header:SetPoint("TOPLEFT", resultsPanel, "BOTTOMLEFT", 0, -10)
-  header:SetPoint("TOPRIGHT", resultsPanel, "BOTTOMRIGHT", 0, -10)
+  header:SetPoint("TOPLEFT", frame, "TOPLEFT", 20 + SIDEBAR_W + 16, -40)
+  header:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -20, -40)
   header:SetHeight(36)
   header.icon = header:CreateTexture(nil, "ARTWORK")
   header.icon:SetSize(32, 32)
@@ -1659,6 +1713,7 @@ local function build()
     layoutSourceColumns)
   frame.sources.scroll:SetScript("OnVerticalScroll", function(self, offset) FauxScrollFrame_OnVerticalScroll(self, offset, SOURCE_H, refreshSources) end)
   sourcesPanel:SetScript("OnSizeChanged", relayoutSources)
+  resultsPanel:SetScript("OnSizeChanged", relayoutResults)
 
   frame.sourceNote = frame:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
   frame.sourceNote:SetPoint("TOPLEFT", sourcesPanel, "BOTTOMLEFT", 4, -4)
@@ -1673,8 +1728,10 @@ local function build()
   restoreLayout()
   updateFilterControls()
   relayoutSources()
+  relayoutResults()
   frame:SetScript("OnShow", function()
     relayoutSources()
+    relayoutResults()
     if state.view == "mobs" then state.results = mobSearch(state.query) end -- pick up new loot
     refreshResults()
     refreshSources()
