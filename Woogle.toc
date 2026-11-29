@@ -8,6 +8,7 @@
 ## OptionalDeps: QuestieDB, AllTheThings, TomTom
 ## AddonCompartmentFunc: Woogle_OnAddonCompartmentClick
 ## X-License: GPL-3.0 (data from CMaNGOS classic-db and Questie/QuestieDB; see CREDITS.md)
+## X-Website: https://github.com/spocot/WoW_Woogle
 
 Core\Namespace.lua
 Data\Data.xml
