@@ -12,7 +12,9 @@ ns.UI = UI
 local DEFAULT_W, DEFAULT_H = 900, 600
 local MIN_W, MIN_H = 780, 420
 local LAYOUT_VERSION = 2 -- sizes saved by the old top/bottom layout are not reused
-local SIDEBAR_W = 270
+local SIDEBAR_W = 270            -- default sidebar width; drag the divider to change it (saved)
+local SIDEBAR_MIN, DETAILS_MIN = 180, 440
+local PAD_L, PAD_R, GAP = 20, 20, 16 -- window edge, window edge, sidebar-to-details gap
 local TAB_H, TAB_GAP = 22, 4
 local RESULT_RIGHT_W = { items = 62, mobs = 78, quests = 104 } -- right-hand text in result rows
 local HISTORY_MAX = 50
@@ -512,6 +514,7 @@ local function makeRow(parent, height, onClick, onEnter)
   b.left = b:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
   b.left:SetPoint("LEFT", 4, 0)
   b.left:SetJustifyH("LEFT")
+  if b.left.SetWordWrap then b.left:SetWordWrap(false) end
   b.lvl = b:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
   b.lvl:SetJustifyH("LEFT")
   b.lvl:SetTextColor(0.8, 0.8, 0.8)
@@ -1112,6 +1115,21 @@ local function relayoutSources()
   end
 end
 
+-- Sidebar width: the saved one, kept between SIDEBAR_MIN and what leaves DETAILS_MIN for details.
+local function applySidebarWidth()
+  local want = db().window.sidebar or SIDEBAR_W
+  local fw = frame:GetWidth()
+  if type(fw) ~= "number" or fw <= 0 then fw = DEFAULT_W end
+  local w = math.floor(math.max(SIDEBAR_MIN, math.min(want, fw - PAD_L - PAD_R - GAP - DETAILS_MIN)))
+  if w == frame.sidebarW then return end
+  frame.sidebarW = w
+  frame.resultsPanel:SetWidth(w)
+  frame.search:SetWidth(w - 34)
+  frame.header:ClearAllPoints()
+  frame.header:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD_L + w + GAP, -40)
+  frame.header:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -PAD_R, -40)
+end
+
 local function relayoutResults()
   local h = frame.resultsPanel:GetHeight()
   local n = math.max(1, math.floor(h / RESULT_H))
@@ -1456,11 +1474,48 @@ local function build()
   resultsPanel:SetPoint("BOTTOMLEFT", 20, BOTTOM_RESERVE)
   resultsPanel:SetWidth(SIDEBAR_W)
   frame.resultsPanel = resultsPanel
-  local divider = frame:CreateTexture(nil, "ARTWORK")
-  divider:SetColorTexture(1, 1, 1, 0.12)
-  divider:SetWidth(1)
-  divider:SetPoint("TOPLEFT", resultsPanel, "TOPRIGHT", 7, 34)
-  divider:SetPoint("BOTTOMLEFT", resultsPanel, "BOTTOMRIGHT", 7, 0)
+  -- divider between sidebar and details: drag to resize the sidebar, double-click to reset
+  local divider = CreateFrame("Button", nil, frame)
+  divider:SetWidth(GAP - 2)
+  divider:SetPoint("TOPLEFT", resultsPanel, "TOPRIGHT", 1, 34)
+  divider:SetPoint("BOTTOMLEFT", resultsPanel, "BOTTOMRIGHT", 1, 0)
+  divider.line = divider:CreateTexture(nil, "ARTWORK")
+  divider.line:SetWidth(1)
+  divider.line:SetPoint("TOP")
+  divider.line:SetPoint("BOTTOM")
+  local function lineColor(hot) divider.line:SetColorTexture(1, hot and 0.82 or 1, hot and 0 or 1, hot and 0.7 or 0.12) end
+  lineColor(false)
+  divider:SetScript("OnEnter", function(self)
+    lineColor(true)
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:SetText("Drag to resize the sidebar", 1, 1, 1)
+    GameTooltip:AddLine("Double-click to reset", 0.6, 0.6, 0.6)
+    GameTooltip:Show()
+  end)
+  divider:SetScript("OnLeave", function(self) if not self.dragging then lineColor(false) end GameTooltip:Hide() end)
+  divider:SetScript("OnMouseDown", function(self)
+    self.dragging = true
+    GameTooltip:Hide()
+    self:SetScript("OnUpdate", function()
+      local x = GetCursorPosition()
+      local scale = frame:GetEffectiveScale()
+      if type(scale) ~= "number" or scale <= 0 then scale = 1 end
+      local left = frame:GetLeft() or 0
+      db().window.sidebar = math.floor(x / scale - left - PAD_L - GAP / 2)
+      applySidebarWidth()
+    end)
+  end)
+  divider:SetScript("OnMouseUp", function(self)
+    self.dragging = false
+    self:SetScript("OnUpdate", nil)
+    db().window.sidebar = frame.sidebarW -- keep the width actually shown
+    if not self:IsMouseOver() then lineColor(false) end
+  end)
+  divider:SetScript("OnDoubleClick", function()
+    db().window.sidebar = SIDEBAR_W
+    applySidebarWidth()
+  end)
+  frame.divider = divider
   frame.results = makeList(resultsPanel, RESULT_H, "WoogleResultsScroll",
     function(row)
       if row.questId then selectQuest(row.questId)
@@ -1714,6 +1769,7 @@ local function build()
   frame.sources.scroll:SetScript("OnVerticalScroll", function(self, offset) FauxScrollFrame_OnVerticalScroll(self, offset, SOURCE_H, refreshSources) end)
   sourcesPanel:SetScript("OnSizeChanged", relayoutSources)
   resultsPanel:SetScript("OnSizeChanged", relayoutResults)
+  frame:SetScript("OnSizeChanged", applySidebarWidth) -- a narrower window can squeeze the sidebar
 
   frame.sourceNote = frame:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
   frame.sourceNote:SetPoint("TOPLEFT", sourcesPanel, "BOTTOMLEFT", 4, -4)
@@ -1726,6 +1782,7 @@ local function build()
   credit:SetText("Drops and vendors: CMaNGOS classic-db · spawns, quests: QuestieDB · build " .. tostring((meta.generated or "?"):sub(1, 10)))
 
   restoreLayout()
+  applySidebarWidth()
   updateFilterControls()
   relayoutSources()
   relayoutResults()

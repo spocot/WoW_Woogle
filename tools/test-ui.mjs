@@ -43,6 +43,8 @@ Methods.HookScript = function(self, n, fn)
 end
 Methods.GetHeight = function(self) return self._h end
 Methods.GetWidth = function(self) return self._w end
+Methods.SetWidth = function(self, w) self._w = w end
+Methods.IsMouseOver = function() return false end
 Methods.GetPoint = function() return "CENTER", UIParent, "CENTER", 0, 0 end
 Methods.SetChecked = function(self, v) self._checked = v and true or false end
 Methods.GetChecked = function(self) return self._checked end
@@ -77,6 +79,8 @@ TooltipDataProcessor = { AddTooltipPostCall = NOOP }
 C_Map = { GetMapInfo = function(id) return { name = "map" .. id } end }
 UnitFactionGroup = function() return "Alliance" end
 GetTime = function() return 0 end
+__cursorX = 0
+GetCursorPosition = function() return __cursorX, 0 end
 `;
 const check = (code, name) => {
   if (lauxlib.luaL_loadbuffer(L, to_luastring(code), code.length, to_luastring(name)) !== lua.LUA_OK) throw new Error("syntax " + name + ": " + to_jsstring(lua.lua_tostring(L, -1)));
@@ -348,6 +352,30 @@ F.header._w = 560
 F.sourcesPanel._scripts.OnSizeChanged(F.sourcesPanel)
 if F.tabRows ~= 1 then fail("tabs should unwrap again") end
 if not tab("vend") then fail("tabs must stay shown after re-wrapping") end
+
+-- 17. dragging the divider resizes the sidebar, is clamped, saved, and double-click resets it
+F._w = 1000
+F._scripts.OnSizeChanged(F)
+local div = F.divider
+div._scripts.OnMouseDown(div)
+__cursorX = 20 + 8 + 350 -- frame left 0 + padding + half gap + desired width
+div._scripts.OnUpdate(div)
+div._scripts.OnMouseUp(div)
+if F.resultsPanel._w ~= 350 or WoogleDB.window.sidebar ~= 350 or F.search._w ~= 316 then fail("drag to 350: panel " .. tostring(F.resultsPanel._w) .. " saved " .. tostring(WoogleDB.window.sidebar)) end
+div._scripts.OnMouseDown(div)
+__cursorX = 5000
+div._scripts.OnUpdate(div)
+div._scripts.OnMouseUp(div)
+if F.resultsPanel._w ~= 1000 - 20 - 20 - 16 - 440 then fail("drag is clamped to leave room for details: " .. tostring(F.resultsPanel._w)) end
+div._scripts.OnMouseDown(div)
+__cursorX = 10
+div._scripts.OnUpdate(div)
+div._scripts.OnMouseUp(div)
+if F.resultsPanel._w ~= 180 then fail("drag is clamped to the minimum: " .. tostring(F.resultsPanel._w)) end
+div._scripts.OnDoubleClick(div)
+if F.resultsPanel._w ~= 270 then fail("double-click resets: " .. tostring(F.resultsPanel._w)) end
+F._w = 560
+F._scripts.OnSizeChanged(F)
 
 -- 8. empty recorder message
 R.Reset()

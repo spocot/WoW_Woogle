@@ -327,6 +327,9 @@ source badge.
   height; header, tabs, filters and the list on the right. Default 900x600 (min 780x420);
   sizes saved by the old layout are reset once. Tabs wrap onto a second row when the details
   panel is too narrow, and re-wrap on resize.
+- v0.11.1: drag the divider to resize the sidebar (180 px up to whatever leaves 440 px for
+  details; saved in WoogleDB.window.sidebar; double-click resets to 270). Row names no
+  longer wrap onto a second line; they are cut off with "...".
 
 ## 4c. Plan: Quests view (built in v0.9 except the quest recorder)
 
