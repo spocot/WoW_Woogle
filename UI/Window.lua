@@ -598,7 +598,7 @@ local function refreshResults()
       if r.looted > 0 then
         row.right:SetText("|cff888888" .. r.looted .. (r.kind == "obj" and " opened" or " looted") .. "|r")
       else
-        row.right:SetText((r.sells or 0) > 0 and ("|cff888888sells " .. r.sells .. "|r") or "")
+        row.right:SetText((r.sells or 0) > 0 and ("|cff5fd35fsells " .. r.sells .. "|r") or "")
       end
       if state.mob and state.mob.kind == r.kind and state.mob.id == r.id then row:LockHighlight() else row:UnlockHighlight() end
       row:Show()
@@ -609,9 +609,9 @@ local function refreshResults()
       local tag
       if item.isQuestItem then tag = "|cffffd100quest item|r"
       elseif item.hasDrops then tag = ""
-      elseif item.hasVendors then tag = "|cff888888vendor|r"
+      elseif item.hasVendors then tag = "|cff5fd35fvendor|r"
       elseif item.isQuestReward then tag = "|cffc8a85aquest reward|r"
-      elseif item.hasCreatedBy then tag = "|cff888888crafted|r"
+      elseif item.hasCreatedBy then tag = "|cffb57cffcrafted|r"
       else tag = "|cff666666no drops|r" end
       row.right:SetText(tag)
       if state.item and state.item.id == item.id then row:LockHighlight() else row:UnlockHighlight() end
