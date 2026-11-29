@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: Woogle
-## Notes: Search any item and see which mobs drop it, how often, and where they spawn.
-## Version: 0.9.0
+## Notes: Search any item and see which mobs drop it, which vendors sell it, and where to find them.
+## Version: 0.10.0
 ## Author: Woogle contributors
 ## IconTexture: Interface\Icons\INV_Misc_Bag_10
 ## SavedVariables: WoogleDB

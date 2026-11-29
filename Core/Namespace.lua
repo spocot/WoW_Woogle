@@ -14,8 +14,10 @@ WoogleData.uiMapNames = WoogleData.uiMapNames or {} -- [uiMapId] = name
 --              sourceItem, skill, breadcrumbFor, spell}
 WoogleData.quests = WoogleData.quests or {}
 WoogleData.factions = WoogleData.factions or {}     -- [factionId] = name
+WoogleData.vendorConds = WoogleData.vendorConds or {} -- [conditionId] = requirement text for a vendor item
 -- items gain fields 13 rewardedBy, 14 neededFor, 15 startsQuest; npcs 9 startsQuests, 10 endsQuests;
 -- objects 3 startsQuests, 4 endsQuests (all "id;id;...")
+-- items 16 soldBy "npc[:maxcount:restockSeconds][~conditionId];...", 17 buy price (copper), 18 vendor stack size
 
 ns.name = ADDON
 ns.data = WoogleData

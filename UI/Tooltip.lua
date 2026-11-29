@@ -1,8 +1,24 @@
--- Adds "Dropped by" lines to item tooltips (modern TooltipDataProcessor API).
+-- Adds "Dropped by" and "Sold by" lines to item tooltips (modern TooltipDataProcessor API).
 local _, ns = ...
 local DB = ns.DB
 
 local MAX_LINES = 3
+local MAX_VENDOR_LINES = 2
+
+local function addVendors(tooltip, id)
+  local list = DB.GetVendors(id)
+  if #list == 0 then return end
+  list = DB.SortVendors(list)
+  tooltip:AddLine("|cff33ccffSold by|r", 1, 1, 1)
+  for i = 1, math.min(MAX_VENDOR_LINES, #list) do
+    local v = list[i]
+    local n = v.npc
+    local name = (n and n.name or ("npc " .. v.id)) .. " |cff888888(" .. (n and DB.DescribeLocation(n) or "?") .. ")|r"
+    if v.limited then name = name .. " |cffffff00limited|r" end
+    tooltip:AddDoubleLine("  " .. name, DB.FormatVendorPrice(v), 0.8, 0.8, 0.8, 1, 1, 1)
+  end
+  if #list > MAX_VENDOR_LINES then tooltip:AddLine("  |cff666666+" .. (#list - MAX_VENDOR_LINES) .. " more: /woogle " .. id .. "|r") end
+end
 
 local function fmtChance(c)
   if c >= 10 then return string.format("%d%%", math.floor(c + 0.5)) end
@@ -15,9 +31,15 @@ local function onItemTooltip(tooltip, tooltipData)
   local id = tooltipData.id
   if not id or not DB.GetItem(id) then return end
   local list, more = DB.GetSources(id, "drops")
-  if not list or #list == 0 then return end
-  list = DB.SortSources(list)
+  local hasDrops = list ~= nil and #list > 0
+  local item = DB.GetItem(id)
+  -- skip the vendor lines while a merchant window is open (the item is right there)
+  local showVendors = item.hasVendors and not (MerchantFrame and MerchantFrame:IsShown())
+  if not hasDrops and not showVendors then return end
   tooltip:AddLine(" ")
+  if showVendors then addVendors(tooltip, id) end
+  if not hasDrops then return end
+  list = DB.SortSources(list)
   tooltip:AddLine("|cff33ccffDropped by|r", 1, 1, 1)
   for i = 1, math.min(MAX_LINES, #list) do
     local s = list[i]

@@ -61,6 +61,7 @@ local function recorderCommand(args)
     s.enabled and "|cff33ff99on|r" or "|cffff5555off|r", s.corpses or 0, s.npcs or 0, s.objects or 0, s.items or 0))
   msg(string.format("  %d mobs and %d items not in the bundled data. Your rate replaces the Classic one after %d corpses.",
     s.newNpcs or 0, s.newItems or 0, R.MIN_SAMPLES))
+  msg(string.format("  %d vendors visited, %d items on sale recorded.", s.vendors or 0, s.vendorItems or 0))
   msg("  /woogle recorder on | off | reset")
 end
 
@@ -81,6 +82,25 @@ local function showItem(id, maxRows)
       end
       if #list > maxRows then msg(string.format("    ... %d more (/woogle %d opens the full list)", #list - maxRows, id)) end
     end
+  end
+  local vendors, hidden = DB.GetVendors(id)
+  if #vendors > 0 then
+    shown = true
+    vendors = DB.SortVendors(vendors)
+    msg(string.format("  |cffffd100Sold by|r (%d%s):", #vendors, hidden > 0 and (", " .. hidden .. " no longer sell it") or ""))
+    for i = 1, math.min(maxRows, #vendors) do
+      local v = vendors[i]
+      local n = v.npc
+      local price = DB.FormatVendorPrice(v)
+      if v.fromRecord then price = price .. " |cff33ccff(seen)|r" end
+      local extra = {}
+      if v.limited then extra[#extra + 1] = "limited" .. (v.maxCount and (" " .. v.maxCount) or "") end
+      if v.requirement then extra[#extra + 1] = v.requirement end
+      if v.otherFaction then extra[#extra + 1] = "other faction" end
+      msg(string.format("    %s (%s) %s%s", n and n.name or ("npc " .. v.id), n and DB.DescribeLocation(n) or "?", price,
+        #extra > 0 and (" |cff888888" .. table.concat(extra, ", ") .. "|r") or ""))
+    end
+    if #vendors > maxRows then msg(string.format("    ... %d more (/woogle %d opens the full list)", #vendors - maxRows, id)) end
   end
   local madeBy = DB.GetCreatedBy(id)
   if madeBy and #madeBy > 0 then
@@ -119,7 +139,7 @@ local function showItem(id, maxRows)
       if q then msg(string.format("    %s |cff888888[%d] (%s)|r %s", q.name, q.level, q.zoneName or "?", quests[i].rel)) end
     end
   end
-  if not shown then msg("  no known drop, container, skinning or pickpocket source (vendor/quest/crafted?)") end
+  if not shown then msg("  no known source (drop, container, vendor, recipe or quest)") end
 end
 
 local function giverNames(g)

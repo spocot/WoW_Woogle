@@ -7,7 +7,7 @@ ns.DB = DB
 local tonumber, strsplit, gmatch, floor = tonumber, strsplit, string.gmatch, math.floor
 
 DB.RANK = { [0] = "", [1] = "Elite", [2] = "Rare Elite", [3] = "Boss", [4] = "Rare" }
-DB.KIND = { drops = 7, objs = 8, skin = 9, pick = 10 } -- source kinds; recipe usage is DB.GetUsedIn
+DB.KIND = { drops = 7, objs = 8, skin = 9, pick = 10 } -- source kinds; recipe usage is DB.GetUsedIn, vendors DB.GetVendors
 
 -- Parse "npc:chance[flags];npc:chance;+N" into { {id=, chance=, quest=bool}, ... }, more
 local sourceCache = {}
@@ -66,13 +66,71 @@ function DB.GetItem(id)
     local ri = r and r.GetItem(id)
     if not ri then return nil end
     return { id = id, name = ri[1], quality = ri[2] or 1, itemLevel = 0, requiredLevel = 0, recordedOnly = true,
-             hasDrops = recHas(id, "drops"), hasObjects = recHas(id, "objs"), hasSkinning = recHas(id, "skin"), hasPickpocket = recHas(id, "pick") }
+             hasDrops = recHas(id, "drops"), hasObjects = recHas(id, "objs"), hasSkinning = recHas(id, "skin"), hasPickpocket = recHas(id, "pick"),
+             hasVendors = r.HasVendorsOf(id) }
   end
   return { id = id, name = row[1], quality = row[2], class = row[3], subclass = row[4], itemLevel = row[5], requiredLevel = row[6],
            hasDrops = row[7] ~= nil or recHas(id, "drops"), hasObjects = row[8] ~= nil or recHas(id, "objs"),
            hasSkinning = row[9] ~= nil or recHas(id, "skin"), hasPickpocket = row[10] ~= nil or recHas(id, "pick"),
            hasUsedIn = row[11] ~= nil, hasCreatedBy = row[12] ~= nil,
-           hasQuests = row[13] ~= nil or row[14] ~= nil or row[15] ~= nil }
+           hasQuests = row[13] ~= nil or row[14] ~= nil or row[15] ~= nil,
+           hasVendors = row[16] ~= nil or (rec() ~= nil and rec().HasVendorsOf(id)),
+           buyPrice = row[17], buyStack = row[18] }
+end
+
+---------------------------------------------------------------- vendors
+-- "npc[:max:restock][~cond];..." -> { {id, max, restock, cond}, ... }
+local vendorCache = {}
+local function decodeVendors(str)
+  if not str then return nil end
+  local cached = vendorCache[str]
+  if cached then return cached end
+  local list = {}
+  for token in gmatch(str, "[^;]+") do
+    local npc, rest = token:match("^(%d+)(.*)$")
+    if npc then
+      local max, restock = rest:match("^:(%d+):(%d+)")
+      local cond = rest:match("~(%d+)")
+      list[#list + 1] = { id = tonumber(npc), max = tonumber(max) or 0, restock = tonumber(restock) or 0, cond = tonumber(cond) }
+    end
+  end
+  vendorCache[str] = list
+  return list
+end
+
+-- Vendors selling an item, bundled (Classic) merged with what you saw at merchants:
+-- { { id = npcId, price = copper, stack =, limited = bool, maxCount =, restock = seconds, requirement = text,
+--     cost = { {kind, id, n, name}, ... }, classicPrice =, fromRecord = bool, recordedOnly = bool, seenAt = }, ... }, hidden
+-- A bundled vendor whose whole inventory you saw without the item is left out (counted in hidden),
+-- unless it is limited stock that may simply have been sold out.
+function DB.GetVendors(itemId)
+  local row = data.items[itemId]
+  local r = rec()
+  local out, byId, hidden = {}, {}, 0
+  local price, stack = row and row[17] or 0, row and row[18] or nil
+  for _, b in ipairs(decodeVendors(row and row[16]) or {}) do
+    local limited = b.max > 0
+    if not limited and r and r.VendorState(b.id, itemId) == "missing" then
+      hidden = hidden + 1
+    else
+      local e = { id = b.id, price = price, classicPrice = price, stack = stack, limited = limited,
+                  maxCount = limited and b.max or nil, restock = limited and b.restock or nil,
+                  requirement = b.cond and (data.vendorConds[b.cond] or "has a requirement") or nil }
+      out[#out + 1] = e
+      byId[b.id] = e
+    end
+  end
+  for _, rs in ipairs(r and r.GetVendorsOf(itemId) or {}) do
+    local e = byId[rs.id]
+    if not e then
+      e = { id = rs.id, recordedOnly = true }
+      out[#out + 1] = e
+      byId[rs.id] = e
+    end
+    e.price, e.stack, e.cost, e.seenAt, e.fromRecord = rs.price, rs.stack or e.stack, rs.cost, rs.seenAt, true
+    e.limited = e.limited or rs.limited
+  end
+  return out, hidden
 end
 
 ---------------------------------------------------------------- quests
@@ -354,6 +412,63 @@ function DB.SortSources(list)
     if a.farmable ~= b.farmable then return a.farmable end
     if a.located ~= b.located then return a.located end
     if a.chance ~= b.chance then return a.chance > b.chance end
+    return a.id < b.id
+  end)
+  return out
+end
+
+-- "1g 5s 20c" with coin colours; "0c" for free items.
+function DB.FormatMoney(copper)
+  copper = math.floor(copper or 0)
+  local g, s, c = math.floor(copper / 10000), math.floor(copper / 100) % 100, copper % 100
+  local parts = {}
+  if g > 0 then parts[#parts + 1] = "|cffffd700" .. g .. "g|r" end
+  if s > 0 then parts[#parts + 1] = "|cffc7c7cf" .. s .. "s|r" end
+  if c > 0 or #parts == 0 then parts[#parts + 1] = "|cffeda55f" .. c .. "c|r" end
+  return table.concat(parts, " ")
+end
+
+-- A vendor entry's full price: money plus any item/currency cost ("2 Mark of Honor").
+function DB.FormatVendorPrice(v)
+  local parts = {}
+  if (v.price or 0) > 0 or not v.cost then parts[1] = DB.FormatMoney(v.price) end
+  for _, c in ipairs(v.cost or {}) do
+    local name = c.name
+    if c.kind == "item" then local it = DB.GetItem(c.id) name = it and it.name or name end
+    parts[#parts + 1] = (c.n or 1) .. " " .. (name or (c.kind .. " " .. tostring(c.id)))
+  end
+  return table.concat(parts, " + ")
+end
+
+-- True when an NPC is friendly only to the other faction (you can't use its services).
+function DB.IsOtherFaction(npc)
+  if not npc then return false end
+  playerFaction = playerFaction or (UnitFactionGroup and UnitFactionGroup("player")) or "Alliance"
+  if playerFaction == "Alliance" then return npc.friendlyHorde and not npc.friendlyAlliance end
+  return npc.friendlyAlliance and not npc.friendlyHorde
+end
+
+-- Copy of DB.GetVendors' list: your faction first, then vendors in your current zone, located ones, cheapest.
+function DB.SortVendors(list)
+  local out = {}
+  local here = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+  if type(issecretvalue) == "function" and issecretvalue(here) then here = nil end
+  for i = 1, #list do
+    local v = list[i]
+    local npc = DB.GetNpc(v.id)
+    local e = {}
+    for k, x in pairs(v) do e[k] = x end
+    e.npc = npc
+    e.otherFaction = DB.IsOtherFaction(npc) and true or false
+    e.located = npc ~= nil and ((npc.spawns ~= nil and next(npc.spawns) ~= nil) or (npc.instances ~= nil and #npc.instances > 0))
+    e.inMyZone = here ~= nil and npc ~= nil and npc.spawns ~= nil and npc.spawns[here] ~= nil
+    out[i] = e
+  end
+  table.sort(out, function(a, b)
+    if a.otherFaction ~= b.otherFaction then return b.otherFaction end
+    if a.inMyZone ~= b.inMyZone then return a.inMyZone end
+    if a.located ~= b.located then return a.located end
+    if (a.price or 0) ~= (b.price or 0) then return (a.price or 0) < (b.price or 0) end
     return a.id < b.id
   end)
   return out

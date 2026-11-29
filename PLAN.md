@@ -301,6 +301,20 @@ source badge.
   faction's quests first, then by level. `/woogle quest <name|id>`, `/woogle chat quest ...`.
   Data grew 4.8 → 8.0 MB. Not done yet: recorder capture of quest rewards/givers for
   Forever-new quests. Awaiting in-game check.
+- v0.10: vendors. CMaNGOS `npc_vendor` + `npc_vendor_template` (via
+  `creature_template.VendorTemplateId`): 13,087 vendor/item pairs, 913 vendors, 1,788 items;
+  958 limited-stock rows (count + restock time), 445 with a requirement from `conditions`
+  turned into text ("Honored with Stormpike Guard", "after <quest>", "during a world event").
+  Prices from the Forever client's ItemSparse BuyPrice/VendorStackCount. Items view gains a
+  **Sold by** tab (Vendor | Stock | Zone | Price; your faction, then your current zone, then
+  cheapest; "Hide other faction"; click = map pin). Tooltips add up to two "Sold by" lines
+  (hidden while a merchant window is open); `/woogle chat` lists vendors.
+  Merchant recorder: opening a vendor records its whole inventory (price, stack, limited,
+  item/currency costs), its name and where you stood, into `WoogleDB.rec.vend`. Recorded
+  prices replace Classic ones; a bundled vendor whose full (unfiltered) inventory you saw
+  without the item is hidden, except limited items that may be sold out. Forever-new
+  vendors and items appear from your visits. My Loot lists visited vendors with a
+  **Sells** tab. Awaiting in-game check.
 
 ## 4c. Plan: Quests view (built in v0.9 except the quest recorder)
 

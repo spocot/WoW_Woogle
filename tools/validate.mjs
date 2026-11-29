@@ -188,6 +188,37 @@ const copper = [...objects.values()].filter((o) => o[0] === "Copper Vein");
 check(copper.length > 0 && copper.some((o) => o[1]), "Copper Vein objects with spawns expected");
 check(instances.get(1581) && instances.get(1581)[0] === "The Deadmines", "Deadmines instance entry expected");
 
+// Vendors: item field 16 "npc[:max:restock][~cond];...", 17 price, 18 stack
+{
+  const conds = loadTable("VendorConds.lua", "VC");
+  let vendorPairs = 0, badVendor = 0, unknownVendor = 0, missingCond = 0, noPrice = 0;
+  for (const [id, row] of items) {
+    if (!row[15]) continue;
+    if (row[16] == null) noPrice++;
+    for (const tok of row[15].split(";")) {
+      const m = /^(\d+)(?::(\d+):(\d+))?(?:~(\d+))?$/.exec(tok);
+      if (!m) { badVendor++; continue; }
+      vendorPairs++;
+      if (!npcs.has(+m[1])) unknownVendor++;
+      if (m[4] && !conds.has(+m[4])) missingCond++;
+    }
+  }
+  check(badVendor === 0, `${badVendor} malformed vendor tokens`);
+  check(unknownVendor === 0, `${unknownVendor} vendors missing from Npcs.lua`);
+  check(missingCond === 0, `${missingCond} vendor conditions missing from VendorConds.lua`);
+  check(vendorPairs > 12000, `expected >12,000 vendor pairs, got ${vendorPairs}`);
+  check(noPrice < 50, `${noPrice} sold items without a price`);
+  const sells = (itemId, tok) => (items.get(itemId)?.[15] || "").split(";").includes(tok);
+  check(sells(2320, "66"), "Coarse Thread (2320) should be sold by Tharynn Bouden (66)");
+  check(sells(159, "295"), "Refreshing Spring Water (159) should be sold by Innkeeper Farley (295)");
+  check(sells(6270, "66:1:9000"), "Pattern: Blue Linen Vest (6270): Tharynn Bouden, limited 1, restock 9000s");
+  check(items.get(6270)?.[16] === 200, "Pattern: Blue Linen Vest costs 2s");
+  check(/~300[1-8]/.test(items.get(17348)?.[15] || ""), "Major Healing Draught (17348) needs Frostwolf/Stormpike reputation");
+  check(conds.get(3002) === "Honored with Stormpike Guard", "condition 3002 text");
+  check(!npcs.get(12516) || !(items.get(17348)?.[15] || "").includes("12516"), "TEST vendors are skipped");
+  console.log("vendors:", vendorPairs, "pairs,", conds.size, "conditions");
+}
+
 console.log({ items: items.size, itemsWithDrops: [...items.values()].filter((r) => r[6]).length, pairs, npcs: npcs.size, npcsWithSpawns, spawnPts, badUiMap, objects: objects.size, instances: instances.size, uiMaps: uiMaps.size, recipes: recipes.size, professions: professions.size, usedPairs, madePairs });
 if (failures.length) { console.error("FAILED:\n - " + failures.slice(0, 30).join("\n - ")); process.exit(1); }
 console.log("validate: OK");

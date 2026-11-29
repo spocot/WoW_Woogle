@@ -22,6 +22,7 @@ local KINDS = {
   { key = "objs", label = "Contained in", mobLabel = "Gathered" },
   { key = "skin", label = "Skinned", mobLabel = "Skinned" },
   { key = "pick", label = "Pickpocket", mobLabel = "Pickpocket" },
+  { key = "vend", label = "Sold by", mobLabel = "Sells" },
   { key = "made", label = "Created By" },
   { key = "used", label = "Used In" },
   { key = "quests", label = "Quests" },
@@ -36,6 +37,8 @@ local COLUMN_LABELS = {
   used = { name = "Recipe", level = "Skill", zone = "Profession", chance = "Needs" },
   made = { name = "Recipe", level = "Skill", zone = "Profession", chance = "Makes" },
   mob = { name = "Item", level = "Qty", zone = "Seen", chance = "Drop %" },
+  vend = { name = "Vendor", level = "Stock", zone = "Zone", chance = "Price" },
+  mobvend = { name = "Item", level = "Stack", zone = "Stock", chance = "Price" },
   quests = { name = "Quest", level = "Lvl", zone = "Zone", chance = "Role" },
   qobj = { name = "Objective", level = "Lvl", zone = "Where", chance = "Need" },
   qgiv = { name = "Giver", level = "Role", zone = "Where", chance = "" },
@@ -62,20 +65,22 @@ local state = {
   more = 0,
   sorts = { src = { key = "chance", desc = true }, used = { key = "level", desc = false },
             made = { key = "level", desc = false }, mob = { key = "chance", desc = true },
+            vend = { key = "chance", desc = false }, mobvend = { key = "name", desc = false },
             quests = { key = "chance", desc = false }, qobj = { key = "order", desc = false },
             qgiv = { key = "level", desc = false }, qchain = { key = "order", desc = false },
             qrew = { key = "level", desc = false } },
-  filter = { zone = nil, text = "", hideFriendly = false, hideSoD = false },
+  filter = { zone = nil, text = "", hideFriendly = false, hideSoD = false, hideOtherFaction = false },
   history = {},              -- { view, id, mobKind, kind, query }, newest last
 }
 
 local function mode()
-  if state.view == "mobs" then return "mob" end
+  if state.view == "mobs" then return state.kind == "vend" and "mobvend" or "mob" end
   if state.view == "quests" then return state.kind end
-  if state.kind == "used" or state.kind == "made" or state.kind == "quests" then return state.kind end
+  if state.kind == "used" or state.kind == "made" or state.kind == "quests" or state.kind == "vend" then return state.kind end
   return "src"
 end
 local function isRecipeMode() local m = mode() return m == "used" or m == "made" end
+local function isVendorMode() local m = mode() return m == "vend" or m == "mobvend" end
 local function currentSort() return state.sorts[mode()] end
 local function allLabel() return isRecipeMode() and "All professions" or "All zones" end
 
@@ -215,13 +220,57 @@ local function enrichLoot(it)
   }
 end
 
-local function fmtMoney(copper)
-  local g, s, c = math.floor(copper / 10000), math.floor(copper / 100) % 100, copper % 100
-  local parts = {}
-  if g > 0 then parts[#parts + 1] = "|cffffd700" .. g .. "g|r" end
-  if s > 0 then parts[#parts + 1] = "|cffc7c7cf" .. s .. "s|r" end
-  if c > 0 or #parts == 0 then parts[#parts + 1] = "|cffeda55f" .. c .. "c|r" end
-  return table.concat(parts, " ")
+local function fmtMoney(copper) return DB.FormatMoney(copper) end
+
+-- 3600 -> "1h", 9000 -> "2.5h", 1800 -> "30m"
+local function fmtDuration(sec)
+  if not sec or sec <= 0 then return nil end
+  if sec >= 86400 then return (math.floor(sec / 8640 + 0.5) / 10) .. "d" end
+  if sec >= 3600 then return (math.floor(sec / 360 + 0.5) / 10) .. "h" end
+  return math.max(1, math.floor(sec / 60 + 0.5)) .. "m"
+end
+
+-- A vendor that sells the item (Items view, Sold by): level = limited stock, chance = price in copper.
+local function enrichVendor(v)
+  local entry = enrich({ id = v.id }, false)
+  entry.isVendor, entry.vendor = true, v
+  entry.farmable = nil -- vendors are never "farmable"; the faction filter uses otherFaction
+  entry.otherFaction = v.otherFaction
+  entry.rankName = ""
+  local npc = v.npc
+  local name = entry.name
+  if npc and npc.subName and npc.subName ~= "" then
+    name = name .. " |cff888888<" .. npc.subName .. ">|r"
+    entry.lname = entry.lname .. " " .. string.lower(npc.subName)
+  end
+  if v.requirement then name = name .. " |cffffd100*|r" end
+  if v.otherFaction then name = name .. " |cffff5555(other faction)|r" end
+  if v.inMyZone then entry.zoneSort, entry.zone = entry.zone, "|cff33ff99" .. entry.zone .. "|r" end
+  if v.recordedOnly then name = name .. " |cff33ccffseen|r" end
+  entry.name = name
+  if v.limited then
+    entry.level = v.maxCount or 1
+    local restock = fmtDuration(v.restock)
+    entry.levelText = "|cffffff00" .. (v.maxCount and tostring(v.maxCount) or "ltd") .. "|r" .. (restock and ("|cff888888/" .. restock .. "|r") or "")
+  else
+    entry.level, entry.levelText = 0, ""
+  end
+  entry.chance = v.price or 0
+  entry.rightText = (v.fromRecord and "|cff33ccff" or "") .. DB.FormatVendorPrice(v) .. (v.fromRecord and "|r" or "")
+  return entry
+end
+
+-- An item the selected vendor sells (My Loot view, Sells).
+local function enrichSold(it)
+  local item = DB.GetItem(it.itemId)
+  local name = item and item.name or ("item " .. it.itemId)
+  return {
+    id = it.itemId, isSold = true, item = item, sold = it, zones = {}, located = true, rankName = "",
+    name = item and qcolor(item.name, item.quality) or name, lname = string.lower(name),
+    level = it.stack or 1, levelText = (it.stack or 1) > 1 and ("x" .. it.stack) or "",
+    zone = it.limited and "|cffffff00limited|r" or "", zoneSort = it.limited and 1 or 0,
+    chance = it.price or 0, rightText = DB.FormatVendorPrice(it),
+  }
 end
 
 local QUEST_ROLE = { starts = { 1, "|cff33ff99starts|r" }, needed = { 2, "|cffffff00needed|r" },
@@ -366,6 +415,11 @@ local function buildSources()
   if state.view == "mobs" then
     local R = recorder()
     if not state.mob or not R then return end
+    if state.kind == "vend" then
+      local v = R.GetVendor(state.mob.id)
+      for i, it in ipairs(v and v.items or {}) do state.all[i] = enrichSold(it) end
+      return
+    end
     for i, it in ipairs(R.GetSourceItems(state.kind, state.mob.id) or {}) do state.all[i] = enrichLoot(it) end
     return
   end
@@ -374,6 +428,10 @@ local function buildSources()
     for i, u in ipairs(DB.GetUsedIn(state.item.id) or {}) do state.all[i] = enrichRecipe(u, false) end
   elseif state.kind == "made" then
     for i, u in ipairs(DB.GetCreatedBy(state.item.id) or {}) do state.all[i] = enrichRecipe(u, true) end
+  elseif state.kind == "vend" then
+    local list, hidden = DB.GetVendors(state.item.id)
+    state.more = hidden or 0
+    for i, v in ipairs(DB.SortVendors(list)) do state.all[i] = enrichVendor(v) end
   else
     local list, more = DB.GetSources(state.item.id, state.kind)
     state.more = more or 0
@@ -407,17 +465,26 @@ local function applyFilterSort()
     if ok and text and not e.lname:find(text, 1, true) then ok = false end
     if ok and itemsView and f.hideFriendly and e.farmable == false then ok = false end
     if ok and itemsView and f.hideSoD and e.isSoD then ok = false end
+    if ok and itemsView and f.hideOtherFaction and e.otherFaction then ok = false end
     if ok then out[#out + 1] = e end
   end
   local sort = currentSort()
   local key, desc = sort.key, sort.desc
   local less = comparators[key] or comparators.chance
   local sourceMode = mode() == "src"
+  local vendorMode = mode() == "vend"
   table.sort(out, function(a, b)
     if key == "chance" and sourceMode then
       -- default view: farmable and located first, then chance
       local fa, fb = a.farmable ~= false, b.farmable ~= false
       if fa ~= fb then return fa end
+      if (a.located or false) ~= (b.located or false) then return a.located or false end
+    end
+    if key == "chance" and vendorMode then
+      -- by price: your faction's vendors with a known location first
+      if (a.otherFaction or false) ~= (b.otherFaction or false) then return b.otherFaction or false end
+      local za, zb = a.vendor.inMyZone or false, b.vendor.inMyZone or false
+      if za ~= zb then return za end
       if (a.located or false) ~= (b.located or false) then return a.located or false end
     end
     if less(a, b) then return not desc end
@@ -509,16 +576,21 @@ local function refreshResults()
       local extra = {}
       if r.skinned > 0 then extra[#extra + 1] = r.skinned .. " skinned" end
       if r.picked > 0 then extra[#extra + 1] = r.picked .. " picked" end
+      if (r.sells or 0) > 0 and r.looted > 0 then extra[#extra + 1] = "vendor" end
       row.left:SetText((r.kind == "obj" and "|cffc0c0ff" or "") .. r.name .. (r.kind == "obj" and "|r" or "")
         .. (#extra > 0 and (" |cff888888(" .. table.concat(extra, ", ") .. ")|r") or ""))
-      row.right:SetText(r.looted > 0 and ("|cff888888" .. r.looted .. (r.kind == "obj" and " opened" or " looted") .. "|r") or "")
+      if r.looted > 0 then
+        row.right:SetText("|cff888888" .. r.looted .. (r.kind == "obj" and " opened" or " looted") .. "|r")
+      else
+        row.right:SetText((r.sells or 0) > 0 and ("|cff888888sells " .. r.sells .. "|r") or "")
+      end
       if state.mob and state.mob.kind == r.kind and state.mob.id == r.id then row:LockHighlight() else row:UnlockHighlight() end
       row:Show()
     elseif r then
       local item = DB.GetItem(r.id)
       row.item = item
       row.left:SetText(qcolor(item.name, item.quality))
-      row.right:SetText(item.hasDrops and "" or "|cff666666no drops|r")
+      row.right:SetText(item.hasDrops and "" or item.hasVendors and "|cff888888vendor|r" or "|cff666666no drops|r")
       if state.item and state.item.id == item.id then row:LockHighlight() else row:UnlockHighlight() end
       row:Show()
     else
@@ -531,7 +603,7 @@ local function refreshResults()
   elseif mobsView then
     local R = recorder()
     local none = not R or #R.ListSources() == 0
-    frame.resultsEmpty:SetText(none and "Nothing recorded yet. Loot some mobs and they appear here." or "No looted mob or node matches.")
+    frame.resultsEmpty:SetText(none and "Nothing recorded yet. Loot mobs or open a vendor and they appear here." or "No looted mob, node or vendor matches.")
     frame.resultsEmpty:SetShown(total == 0)
   else
     frame.resultsEmpty:SetText("No items match.")
@@ -605,6 +677,11 @@ local function refreshSources()
   elseif state.view == "mobs" then
     if state.mob then
       if #state.all == 0 then note = "Nothing recorded of this kind."
+      elseif state.kind == "vend" then
+        local R = recorder()
+        local v = R and R.GetVendor(state.mob.id)
+        note = string.format("%d items%s you saw for sale here%s. Click an item to look it up.", #state.all, filtered,
+          v and not v.full and " (merchant filter was on: may be partial)" or "")
       else
         local R = recorder()
         local looted = R and R.GetLooted(state.kind, state.mob.id) or 0
@@ -620,6 +697,16 @@ local function refreshSources()
       note = string.format("%d recipes%s. Click a row to look up the crafted item; shift-click to link it.", #state.all, filtered)
     elseif mode() == "made" then
       note = string.format("%d recipes%s. Click a row to look up the pattern or plans that teach it.", #state.all, filtered)
+    elseif mode() == "vend" then
+      local anyReq, anyRecorded = false, false
+      for _, e in ipairs(state.all) do
+        if e.vendor.requirement then anyReq = true end
+        if e.vendor.fromRecord then anyRecorded = true end
+      end
+      note = string.format("%d vendors%s%s. Click a row to show the vendor on the map.%s%s", #state.all, filtered,
+        state.more > 0 and (" (" .. state.more .. " did not have it when you visited)") or "",
+        anyReq and " |cffffd100*|r = requirement (hover)." or "",
+        anyRecorded and " |cff33ccffBlue|r = price you saw." or "")
     else
       local anyRecorded = false
       for _, e in ipairs(state.all) do if e.fromRecord then anyRecorded = true break end end
@@ -663,6 +750,9 @@ local function updateFilterControls()
   if isRecipeMode() then
     cb.label:SetText("Hide SoD")
     cb:SetChecked(state.filter.hideSoD)
+  elseif isVendorMode() then
+    cb.label:SetText("Hide other faction")
+    cb:SetChecked(state.filter.hideOtherFaction)
   else
     cb.label:SetText("Hide friendly")
     cb:SetChecked(state.filter.hideFriendly)
@@ -690,7 +780,7 @@ end
 local function kindHasData(item, kind)
   return (kind == "drops" and item.hasDrops) or (kind == "objs" and item.hasObjects) or (kind == "skin" and item.hasSkinning)
     or (kind == "pick" and item.hasPickpocket) or (kind == "made" and item.hasCreatedBy) or (kind == "used" and item.hasUsedIn)
-    or (kind == "quests" and item.hasQuests) or false
+    or (kind == "quests" and item.hasQuests) or (kind == "vend" and item.hasVendors) or false
 end
 
 local function questKindHasData(q, kind)
@@ -706,6 +796,7 @@ local function mobKindHasData(mob, kind)
   local R = recorder()
   if not R or not mob then return false end
   if mob.kind == "obj" then return kind == "objs" and R.HasSourceData("objs", mob.id) end
+  if kind == "vend" then return R.HasVendor(mob.id) end
   return (kind == "drops" or kind == "skin" or kind == "pick") and R.HasSourceData(kind, mob.id)
 end
 
@@ -808,7 +899,12 @@ local function selectMob(kind, id, restoring)
   parts[#parts + 1] = DB.DescribeLocation(ent)
   if R then
     if kind == "obj" then parts[#parts + 1] = R.GetLooted("objs", id) .. " opened"
-    else parts[#parts + 1] = R.GetLooted("drops", id) .. " corpses looted" end
+    else
+      local looted = R.GetLooted("drops", id)
+      local v = R.GetVendor(id)
+      if looted > 0 or not v then parts[#parts + 1] = looted .. " corpses looted" end
+      if v then parts[#parts + 1] = "sells " .. #v.items .. " items" end
+    end
   end
   frame.header.info:SetText(table.concat(parts, "  ·  ") .. "  |cff888888click: map|r")
   local mob = state.mob
@@ -854,9 +950,12 @@ local function mobSearch(text)
   for _, s in ipairs(R and R.ListSources() or {}) do
     local ent = sourceEntity(s.kind, s.id)
     entries[#entries + 1] = { kind = s.kind, id = s.id, name = ent and ent.name or ("#" .. s.id),
-                              looted = s.looted, skinned = s.skinned, picked = s.picked, items = s.items }
+                              looted = s.looted, skinned = s.skinned, picked = s.picked, items = s.items, sells = s.sells or 0 }
   end
-  return Search.Rank(entries, text, nil, function(a, b) return a.looted > b.looted end)
+  return Search.Rank(entries, text, nil, function(a, b)
+    if a.looted ~= b.looted then return a.looted > b.looted end
+    return a.sells > b.sells
+  end)
 end
 
 local function questSearch(text)
@@ -987,6 +1086,7 @@ local function saveLayout()
 end
 
 local SORT_PREFS = { src = "sort", used = "usedSort", made = "madeSort", mob = "mobSort", quests = "itemQuestSort",
+                     vend = "vendorSort", mobvend = "mobVendorSort",
                      qobj = "questObjSort", qgiv = "questGiverSort", qchain = "questChainSort", qrew = "questRewardSort" }
 
 local function restoreLayout()
@@ -1000,6 +1100,7 @@ local function restoreLayout()
   end
   state.filter.hideFriendly = ui.hideFriendly and true or false
   state.filter.hideSoD = ui.hideSoD and true or false
+  state.filter.hideOtherFaction = ui.hideOtherFaction and true or false
 end
 
 local function savePrefs()
@@ -1007,6 +1108,7 @@ local function savePrefs()
   for m, prefix in pairs(SORT_PREFS) do ui[prefix .. "Key"], ui[prefix .. "Desc"] = state.sorts[m].key, state.sorts[m].desc end
   ui.hideFriendly = state.filter.hideFriendly
   ui.hideSoD = state.filter.hideSoD
+  ui.hideOtherFaction = state.filter.hideOtherFaction
 end
 
 ---------------------------------------------------------------- tooltips
@@ -1095,10 +1197,44 @@ local function sourceTooltip(e)
   elseif e.recordedOnly then
     GameTooltip:AddLine("Not in the bundled data: seen only in your own loot", 0.6, 0.6, 0.6)
   end
-  if ent.recordedSpawns then GameTooltip:AddLine("Location from where you looted it", 0.6, 0.6, 0.6) end
+  if ent.recordedSpawns then GameTooltip:AddLine("Location from where you met it", 0.6, 0.6, 0.6) end
   local qs = e.isObject and DB.QuestsForObject(e.id) or DB.QuestsForNpc(e.id)
   if #qs.starts > 0 then GameTooltip:AddLine("Starts " .. #qs.starts .. (#qs.starts == 1 and " quest" or " quests"), 1, 0.82, 0) end
   if #qs.ends > 0 then GameTooltip:AddLine("Ends " .. #qs.ends .. (#qs.ends == 1 and " quest" or " quests"), 1, 0.82, 0) end
+  GameTooltip:AddLine("Click to show on the map", 0.5, 0.8, 1)
+end
+
+local function vendorTooltip(e)
+  local v = e.vendor
+  local ent = DB.GetNpc(e.id)
+  if not ent then return end
+  GameTooltip:SetText(ent.name, 1, 0.82, 0)
+  if ent.subName and ent.subName ~= "" then GameTooltip:AddLine("<" .. ent.subName .. ">", 0.8, 0.8, 0.8) end
+  if ent.spawns then
+    for uiMap, pts in pairs(ent.spawns) do
+      GameTooltip:AddDoubleLine(DB.GetMapName(uiMap), #pts .. (#pts == 1 and " spot" or " spots"), 1, 1, 1, 0.7, 0.7, 0.7)
+    end
+  end
+  if ent.instances then
+    for _, area in ipairs(ent.instances) do
+      local inst = DB.GetInstance(area)
+      GameTooltip:AddLine("Inside " .. (inst and inst.name or ("instance " .. area)), 1, 1, 1)
+    end
+  end
+  GameTooltip:AddLine(" ")
+  GameTooltip:AddDoubleLine("Price" .. ((v.stack or 1) > 1 and (" (stack of " .. v.stack .. ")") or ""), DB.FormatVendorPrice(v), 1, 1, 1, 1, 1, 1)
+  if v.fromRecord and v.classicPrice and v.classicPrice ~= v.price then
+    GameTooltip:AddLine("Classic data: " .. DB.FormatMoney(v.classicPrice), 0.9, 0.9, 0.9)
+  end
+  if v.limited then
+    local restock = fmtDuration(v.restock)
+    GameTooltip:AddLine("Limited stock" .. (v.maxCount and (": " .. v.maxCount) or "") .. (restock and (", restocks every " .. restock) or ""), 1, 1, 0)
+  end
+  if v.requirement then GameTooltip:AddLine("Requires: " .. v.requirement, 1, 0.5, 0.25, true) end
+  if v.otherFaction then GameTooltip:AddLine("Friendly to the other faction only", 1, 0.33, 0.33) end
+  if v.seenAt and v.seenAt > 0 and date then GameTooltip:AddLine("You saw it for sale here on " .. date("%Y-%m-%d", v.seenAt), 0.2, 0.8, 1) end
+  if v.recordedOnly then GameTooltip:AddLine("Not in the bundled data: seen when you visited", 0.6, 0.6, 0.6) end
+  if ent.recordedSpawns then GameTooltip:AddLine("Location from where you met it", 0.6, 0.6, 0.6) end
   GameTooltip:AddLine("Click to show on the map", 0.5, 0.8, 1)
 end
 
@@ -1280,7 +1416,10 @@ local function build()
       elseif row.src then
         GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
         GameTooltip:SetText(row.src.name, 1, 0.82, 0)
-        GameTooltip:AddLine(string.format("%d %s, %d different items", row.src.looted, row.src.kind == "obj" and "opened" or "corpses looted", row.src.items), 0.8, 0.8, 0.8)
+        if row.src.looted > 0 or (row.src.sells or 0) == 0 then
+          GameTooltip:AddLine(string.format("%d %s, %d different items", row.src.looted, row.src.kind == "obj" and "opened" or "corpses looted", row.src.items), 0.8, 0.8, 0.8)
+        end
+        if (row.src.sells or 0) > 0 then GameTooltip:AddLine("Vendor: " .. row.src.sells .. " items seen for sale", 0.8, 0.8, 0.8) end
         GameTooltip:Show()
       end
     end)
@@ -1388,6 +1527,8 @@ local function build()
   hideFriendly:SetScript("OnClick", function(self)
     if isRecipeMode() then
       state.filter.hideSoD = self:GetChecked() and true or false
+    elseif isVendorMode() then
+      state.filter.hideOtherFaction = self:GetChecked() and true or false
     else
       state.filter.hideFriendly = self:GetChecked() and true or false
     end
@@ -1417,7 +1558,7 @@ local function build()
     h:SetScript("OnClick", function()
       local sort = currentSort()
       if sort.key == key then sort.desc = not sort.desc
-      else sort.key, sort.desc = key, (key == "chance") end
+      else sort.key, sort.desc = key, (key == "chance" and not isVendorMode()) end
       savePrefs()
       rebuildSourceView(true)
     end)
@@ -1439,7 +1580,7 @@ local function build()
     function(row)
       local e = row.entry
       if not e then return end
-      if e.isLoot or e.isReward then
+      if e.isLoot or e.isReward or e.isSold then
         if IsModifiedClick("CHATLINK") and e.item then ChatEdit_InsertLink(itemLink(e.item)) return end
         openItemFromOther(e.id)
         return
@@ -1480,6 +1621,13 @@ local function build()
       if not e then return end
       GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
       if e.isLoot then lootTooltip(e)
+      elseif e.isVendor then vendorTooltip(e)
+      elseif e.isSold then
+        if e.item and not e.item.recordedOnly then GameTooltip:SetItemByID(e.id) else GameTooltip:SetText(e.name, 1, 1, 1) end
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddDoubleLine("Price here" .. ((e.sold.stack or 1) > 1 and (" (stack of " .. e.sold.stack .. ")") or ""), DB.FormatVendorPrice(e.sold), 0.2, 0.8, 1, 1, 1, 1)
+        if e.sold.limited then GameTooltip:AddLine("Limited stock", 1, 1, 0) end
+        GameTooltip:AddLine("Click to look up this item", 0.5, 0.8, 1)
       elseif e.isRecipe then recipeTooltip(e)
       elseif e.isQuest then questTooltip(e.id)
       elseif e.isReward or ((e.isObjective or e.isGiver) and e.objKind == "item") then
@@ -1503,7 +1651,7 @@ local function build()
   local credit = frame:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
   credit:SetPoint("BOTTOM", 0, 14)
   local _, meta = DB.Stats()
-  credit:SetText("Drop data: CMaNGOS classic-db · spawns: QuestieDB · build " .. tostring((meta.generated or "?"):sub(1, 10)))
+  credit:SetText("Drops and vendors: CMaNGOS classic-db · spawns, quests: QuestieDB · build " .. tostring((meta.generated or "?"):sub(1, 10)))
 
   restoreLayout()
   updateFilterControls()

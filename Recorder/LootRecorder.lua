@@ -1,4 +1,4 @@
--- Records what the player loots, from which mob or object, and where.
+-- Records what the player loots, from which mob or object, and where; and what vendors sell.
 -- Counts are per looted corpse/object: rate = corpses that held the item / corpses looted.
 -- Stored account-wide in WoogleDB.rec; merged into lookups by Core/DB.lua.
 local ADDON, ns = ...
@@ -12,7 +12,7 @@ local SEEN_LIMIT = 1000     -- GUIDs remembered this session (skinning / reopen 
 local KINDS = { "drops", "skin", "pick", "objs" }
 
 local rec            -- WoogleDB.rec
-local index          -- index[kind][itemId] = { [sourceId] = true }
+local index          -- index[kind][itemId] = { [sourceId] = true }; index.vend[itemId] = { [npcId] = true }
 local seen = {}      -- seen[guid] = { drops = {items}, skin = {items}, pick = {items}, objs = {items} }
 local seenCount = 0
 
@@ -53,6 +53,14 @@ local function rebuildIndex()
       end
     end
   end
+  index.vend = {}
+  for npcId, v in pairs(rec.vend) do
+    for itemId in pairs(v.i) do
+      local t = index.vend[itemId]
+      if not t then t = {}; index.vend[itemId] = t end
+      t[npcId] = true
+    end
+  end
 end
 
 function Recorder.Init(saved)
@@ -66,6 +74,8 @@ function Recorder.Init(saved)
   rec.names = rec.names or {}  -- [npcId] = { name, minLevel, maxLevel } (only NPCs not in bundled data)
   rec.items = rec.items or {}  -- [itemId] = { name, quality } (only items not in bundled data)
   rec.corpses = rec.corpses or 0
+  -- [npcId] = { t = lastVisit, full = sawWholeInventory, i = { [itemId] = { p = price, s = stack, l = limited, c = cost, t = lastSeen } } }
+  rec.vend = rec.vend or {}
   seen, seenCount = {}, 0
   rebuildIndex()
 end
@@ -168,6 +178,46 @@ function Recorder.Record(snapshot)
   return recorded
 end
 
+-- A vendor's inventory as the merchant window showed it.
+-- snap = { npcId =, name =, level =, full = bool (no merchant filter), pos = {uiMap, x, y} | nil,
+--          items = { { itemId =, name =, quality =, price = copper, stack =, numAvailable = (-1 unlimited),
+--                      cost = { { kind = "item"|"currency", id =, n =, name = }, ... } | nil }, ... } }
+-- Items accumulate across visits (sold-out limited items vanish from the window); returns new items.
+function Recorder.RecordMerchant(snap)
+  if not rec or not rec.enabled or not snap or not snap.npcId then return 0 end
+  local now = time and time() or 0
+  local v = rec.vend[snap.npcId]
+  if not v then v = { i = {} }; rec.vend[snap.npcId] = v end
+  v.t = now
+  if snap.full then v.full = true end
+  Recorder.NoteNpc(snap.npcId, snap.name, snap.level)
+  addPoint(rec.pos, snap.npcId, snap.pos)
+  local added = 0
+  for _, it in ipairs(snap.items or {}) do
+    local id = it.itemId
+    if id then
+      local e = v.i[id]
+      if not e then e = {}; v.i[id] = e; added = added + 1 end
+      e.p, e.s, e.t = it.price or 0, (it.stack and it.stack > 1) and it.stack or nil, now
+      e.l = (it.numAvailable ~= nil and it.numAvailable >= 0) or nil
+      local cost
+      for _, c in ipairs(it.cost or {}) do
+        cost = cost or {}
+        cost[#cost + 1] = { c.kind == "currency" and "c" or "i", c.id or 0, c.n or 1, c.name }
+      end
+      e.c = cost
+      local idx = index.vend[id]
+      if not idx then idx = {}; index.vend[id] = idx end
+      idx[snap.npcId] = true
+      if it.name and not (ns.data and ns.data.items[id]) and not rec.items[id] then
+        rec.items[id] = { it.name, it.quality or 1 }
+        if ns.Search and ns.Search.Invalidate then ns.Search.Invalidate() end
+      end
+    end
+  end
+  return added
+end
+
 -- Remember names/levels of NPCs that the bundled data doesn't know (Forever-new mobs).
 function Recorder.NoteNpc(npcId, name, level)
   if not rec or not npcId or type(name) ~= "string" or name == "" then return end
@@ -196,12 +246,55 @@ function Recorder.GetSources(itemId, kind)
   return out
 end
 
+-- Vendors you saw selling an item:
+-- { { id = npcId, price =, stack =, limited =, cost = {...}|nil, seenAt =, full = }, ... }
+local function costList(c)
+  if not c then return nil end
+  local out = {}
+  for i, x in ipairs(c) do out[i] = { kind = x[1] == "c" and "currency" or "item", id = x[2], n = x[3], name = x[4] } end
+  return out
+end
+function Recorder.GetVendorsOf(itemId)
+  local idx = rec and index.vend[itemId]
+  if not idx then return nil end
+  local out = {}
+  for npcId in pairs(idx) do
+    local v = rec.vend[npcId]
+    local e = v and v.i[itemId]
+    if e then
+      out[#out + 1] = { id = npcId, price = e.p, stack = e.s, limited = e.l == true, cost = costList(e.c), seenAt = e.t, full = v.full == true }
+    end
+  end
+  return out
+end
+function Recorder.HasVendorsOf(itemId) return rec ~= nil and index.vend[itemId] ~= nil end
+
+-- One vendor's recorded inventory:
+-- { full =, seenAt =, items = { { itemId =, price =, stack =, limited =, cost = }, ... } } | nil
+function Recorder.GetVendor(npcId)
+  local v = rec and rec.vend[npcId]
+  if not v then return nil end
+  local items = {}
+  for itemId, e in pairs(v.i) do
+    items[#items + 1] = { itemId = itemId, price = e.p, stack = e.s, limited = e.l == true, cost = costList(e.c), seenAt = e.t }
+  end
+  return { full = v.full == true, seenAt = v.t, items = items }
+end
+function Recorder.HasVendor(npcId) return rec ~= nil and rec.vend[npcId] ~= nil end
+-- "unknown" (never visited, or only filtered views), "sells", or "missing" (whole inventory seen, item not in it)
+function Recorder.VendorState(npcId, itemId)
+  local v = rec and rec.vend[npcId]
+  if not v then return "unknown" end
+  if v.i[itemId] then return "sells" end
+  return v.full and "missing" or "unknown"
+end
+
 function Recorder.HasSources(itemId, kind)
   return rec ~= nil and index[kind] ~= nil and index[kind][itemId] ~= nil
 end
 
 -- Every mob and object with recorded loot:
--- { { kind = "npc"|"obj", id =, looted = corpses/opens, skinned =, picked =, items = distinct items }, ... }
+-- { { kind = "npc"|"obj", id =, looted = corpses/opens, skinned =, picked =, items = distinct items, sells = vendor items }, ... }
 function Recorder.ListSources()
   local out = {}
   if not rec then return out end
@@ -210,13 +303,18 @@ function Recorder.ListSources()
   for _, bucket in ipairs({ "drops", "skin", "pick" }) do
     for id, src in pairs(rec[bucket]) do
       local e = npcs[id]
-      if not e then e = { kind = "npc", id = id, looted = 0, skinned = 0, picked = 0, items = 0 }; npcs[id] = e; out[#out + 1] = e end
+      if not e then e = { kind = "npc", id = id, looted = 0, skinned = 0, picked = 0, items = 0, sells = 0 }; npcs[id] = e; out[#out + 1] = e end
       if bucket == "drops" then e.looted = src.n elseif bucket == "skin" then e.skinned = src.n else e.picked = src.n end
       e.items = e.items + count(src.i)
     end
   end
+  for id, v in pairs(rec.vend) do
+    local e = npcs[id]
+    if not e then e = { kind = "npc", id = id, looted = 0, skinned = 0, picked = 0, items = 0, sells = 0 }; npcs[id] = e; out[#out + 1] = e end
+    e.sells = count(v.i)
+  end
   for id, src in pairs(rec.objs) do
-    out[#out + 1] = { kind = "obj", id = id, looted = src.n, skinned = 0, picked = 0, items = count(src.i) }
+    out[#out + 1] = { kind = "obj", id = id, looted = src.n, skinned = 0, picked = 0, items = count(src.i), sells = 0 }
   end
   return out
 end
@@ -248,7 +346,11 @@ function Recorder.AllItems() return rec and rec.items or {} end
 
 function Recorder.Stats()
   if not rec then return {} end
-  local s = { corpses = rec.corpses, enabled = rec.enabled, npcs = 0, objects = 0, items = 0, newNpcs = 0, newItems = 0 }
+  local s = { corpses = rec.corpses, enabled = rec.enabled, npcs = 0, objects = 0, items = 0, newNpcs = 0, newItems = 0, vendors = 0, vendorItems = 0 }
+  for _, v in pairs(rec.vend) do
+    s.vendors = s.vendors + 1
+    for _ in pairs(v.i) do s.vendorItems = s.vendorItems + 1 end
+  end
   for _ in pairs(rec.drops) do s.npcs = s.npcs + 1 end
   for _ in pairs(rec.objs) do s.objects = s.objects + 1 end
   local items = {}
@@ -262,7 +364,7 @@ end
 function Recorder.Reset()
   if not rec then return end
   for _, kind in ipairs(KINDS) do rec[kind] = {} end
-  rec.pos, rec.opos, rec.names, rec.items, rec.corpses = {}, {}, {}, {}, 0
+  rec.pos, rec.opos, rec.names, rec.items, rec.corpses, rec.vend = {}, {}, {}, {}, 0, {}
   seen, seenCount = {}, 0
   rebuildIndex()
   if ns.Search and ns.Search.Invalidate then ns.Search.Invalidate() end
@@ -319,12 +421,74 @@ local function noteUnit(unit)
   Recorder.NoteNpc(id, name, type(level) == "number" and level or nil)
 end
 
+-- The open merchant window as a RecordMerchant snapshot.
+local function snapshotMerchant(npcId)
+  local n = safe(GetMerchantNumItems)
+  if type(n) ~= "number" or n == 0 then return nil end
+  local filter = safe(GetMerchantFilter)
+  local full = filter == nil or (LE_LOOT_FILTER_ALL ~= nil and filter == LE_LOOT_FILTER_ALL)
+  local level = safe(UnitLevel, "npc")
+  local snap = { npcId = npcId, name = safe(UnitName, "npc"), level = type(level) == "number" and level or nil,
+                 full = full, pos = playerPos(), items = {} }
+  for i = 1, n do
+    local id = safe(GetMerchantItemID, i)
+    if not id then
+      local link = safe(GetMerchantItemLink, i)
+      id = type(link) == "string" and tonumber(link:match("item:(%d+)")) or nil
+    end
+    if type(id) == "number" then
+      local it = { itemId = id }
+      local info = C_MerchantFrame and C_MerchantFrame.GetItemInfo and select(2, pcall(C_MerchantFrame.GetItemInfo, i))
+      local hasCost
+      if type(info) == "table" then
+        it.name, it.price, it.stack, it.numAvailable, hasCost = plain(info.name), plain(info.price), plain(info.stackCount), plain(info.numAvailable), plain(info.hasExtendedCost)
+      else
+        local name, _, price, stack, avail, _, _, ext = safe(GetMerchantItemInfo, i)
+        it.name, it.price, it.stack, it.numAvailable, hasCost = name, price, stack, avail, ext
+      end
+      it.quality = safe(C_Item and C_Item.GetItemQualityByID, id)
+      if hasCost then
+        local count = safe(GetMerchantItemCostInfo, i)
+        for j = 1, (type(count) == "number" and count or 0) do
+          local _, value, link, currencyName = safe(GetMerchantItemCostItem, i, j)
+          local c = { n = value or 1, name = currencyName }
+          local itemId = type(link) == "string" and tonumber(link:match("item:(%d+)"))
+          if itemId then
+            c.kind, c.id = "item", itemId
+          else
+            c.kind, c.id = "currency", type(link) == "string" and tonumber(link:match("currency:(%d+)")) or 0
+          end
+          it.cost = it.cost or {}
+          it.cost[#it.cost + 1] = c
+        end
+      end
+      snap.items[#snap.items + 1] = it
+    end
+  end
+  return snap
+end
+
+local merchantNpc, merchantPending
+local function scanMerchantSoon()
+  if merchantPending or not merchantNpc then return end
+  merchantPending = true
+  C_Timer.After(0.3, function()
+    merchantPending = false
+    if not merchantNpc or not Recorder.IsEnabled() then return end
+    local snap = snapshotMerchant(merchantNpc)
+    if snap then pcall(Recorder.RecordMerchant, snap) end
+  end)
+end
+
 local f = CreateFrame("Frame")
 f:RegisterEvent("ADDON_LOADED")
 f:RegisterEvent("LOOT_READY")
 f:RegisterEvent("PLAYER_TARGET_CHANGED")
 f:RegisterEvent("UPDATE_MOUSEOVER_UNIT")
 f:RegisterEvent("NAME_PLATE_UNIT_ADDED")
+f:RegisterEvent("MERCHANT_SHOW")
+f:RegisterEvent("MERCHANT_UPDATE")
+f:RegisterEvent("MERCHANT_CLOSED")
 if f.RegisterUnitEvent then f:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player") end
 f:SetScript("OnEvent", function(_, event, arg1, _, arg3)
   if event == "ADDON_LOADED" then
@@ -347,6 +511,14 @@ f:SetScript("OnEvent", function(_, event, arg1, _, arg3)
     noteUnit("target")
   elseif event == "UPDATE_MOUSEOVER_UNIT" then
     noteUnit("mouseover")
+  elseif event == "MERCHANT_SHOW" then
+    local kind, id = Recorder.ParseGUID(safe(UnitGUID, "npc"))
+    merchantNpc = kind == "npc" and id or nil
+    scanMerchantSoon()
+  elseif event == "MERCHANT_UPDATE" then
+    scanMerchantSoon() -- item info and stock arrive after the window opens
+  elseif event == "MERCHANT_CLOSED" then
+    merchantNpc = nil
   elseif event == "NAME_PLATE_UNIT_ADDED" then
     if type(arg1) == "string" then noteUnit(arg1) end
   end

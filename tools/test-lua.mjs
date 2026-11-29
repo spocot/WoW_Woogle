@@ -88,6 +88,13 @@ lua.lua_pushnil(L);
 while (lua.lua_next(L, -2) !== 0) { ttLines.push(to_jsstring(lua.lua_tostring(L, -1))); lua.lua_pop(L, 1); }
 console.log("\ntooltip(2589):\n  " + ttLines.map((l) => l.replace(/\|c[0-9a-f]{8}/gi, "").replace(/\|r/g, "")).join("\n  "));
 if (!ttLines.some((l) => /Dropped by/.test(l))) failed = true;
+run(`__tt = __runTooltip(159)`);
+lua.lua_getglobal(L, to_luastring("__tt"));
+const ttWater = [];
+lua.lua_pushnil(L);
+while (lua.lua_next(L, -2) !== 0) { ttWater.push(to_jsstring(lua.lua_tostring(L, -1)).replace(/\|c[0-9a-f]{8}/gi, "").replace(/\|r/g, "")); lua.lua_pop(L, 1); }
+console.log("\ntooltip(159):\n  " + ttWater.join("\n  "));
+if (!ttWater.some((l) => /Sold by/.test(l)) || !ttWater.some((l) => /\+\d+ more/.test(l))) failed = true;
 // ---- loot recorder: simulate a looting session and check the merged lookups
 run(`
 local R, DB, S = Woogle.Recorder, Woogle.DB, Woogle.Search
@@ -155,13 +162,74 @@ check(#ranked == 3 and ranked[1].name == "Murloc" and ranked[1].score == 3, "Ran
 check(ranked[2].name == "Murloc Forager" and ranked[2].score == 2 and ranked[3].name == "Test Murloc" and ranked[3].score == 1, "Rank prefix then contains")
 local all = S.Rank(entries, "", nil, function(a, b) return a.looted > b.looted end)
 check(#all == 4 and all[1].name == "Test Murloc" and all[1].score == 0, "Rank empty query = all by corpses")
+
+-- ---- vendors: bundled (CMaNGOS) data
+local v = DB.GetVendors(2320)
+local tharynn
+for _, e in ipairs(v) do if e.id == 66 then tharynn = e end end
+check(tharynn and tharynn.price > 0 and not tharynn.fromRecord, "Coarse Thread sold by Tharynn Bouden (bundled)")
+check(DB.GetItem(2320).hasVendors and not DB.GetItem(5191).hasVendors, "hasVendors flags")
+local sorted = DB.SortVendors(v)
+check(sorted[1].located and not sorted[1].otherFaction, "SortVendors: located, own faction first")
+local pattern = DB.GetVendors(6270)
+check(#pattern >= 1 and pattern[1].limited and pattern[1].maxCount == 1 and pattern[1].restock == 9000, "limited stock pattern")
+local draught = DB.GetVendors(17348)
+local anyReq = false
+for _, e in ipairs(draught) do if e.requirement and e.requirement:find("Honored with") then anyReq = true end end
+check(anyReq, "reputation requirement text")
+
+-- ---- vendors: what you see at merchants
+-- Tharynn's whole inventory (no filter), at a different price, plus a Forever-new item; no Red Dye (2604)
+local added = R.RecordMerchant({ npcId = 66, name = "Tharynn Bouden", level = 10, full = true, pos = { uiMap = 1429, x = 41.8, y = 67.2 },
+  items = { { itemId = 2320, name = "Coarse Thread", price = 12, numAvailable = -1 },
+            { itemId = 299998, name = "Test Thread", quality = 1, price = 50, stack = 5, numAvailable = -1 } } })
+check(added == 2, "RecordMerchant added " .. tostring(added))
+v = DB.GetVendors(2320)
+tharynn = nil
+for _, e in ipairs(v) do if e.id == 66 then tharynn = e end end
+check(tharynn and tharynn.fromRecord and tharynn.price == 12 and tharynn.classicPrice ~= 12, "recorded price replaces Classic price")
+local dye, hidden = DB.GetVendors(2604)
+local stillThere = false
+for _, e in ipairs(dye) do if e.id == 66 then stillThere = true end end
+check(not stillThere and hidden == 1, "vendor whose full inventory lacks the item is hidden")
+pattern = DB.GetVendors(6270)
+local keptLimited = false
+for _, e in ipairs(pattern) do if e.id == 66 then keptLimited = true end end
+check(keptLimited, "limited item kept even when not seen (may be sold out)")
+local newThread = DB.GetItem(299998)
+check(newThread and newThread.recordedOnly and newThread.hasVendors, "recorded-only vendor item")
+local tv = DB.GetVendors(299998)
+check(#tv == 1 and tv[1].id == 66 and tv[1].recordedOnly and tv[1].stack == 5, "recorded-only vendor entry")
+-- a filtered view (merchant filter on) never hides bundled items
+R.RecordMerchant({ npcId = 3366, name = "Tamar", full = false, items = { { itemId = 2321, price = 90, numAvailable = -1 } } })
+check(R.VendorState(3366, 2320) == "unknown" and R.VendorState(66, 2604) == "missing" and R.VendorState(66, 2320) == "sells", "VendorState")
+-- a Forever-new vendor with a token cost
+R.RecordMerchant({ npcId = 999002, name = "Test Peddler", level = 30, full = true, pos = { uiMap = 1429, x = 30, y = 30 },
+  items = { { itemId = 17348, name = "Major Healing Draught", price = 0, numAvailable = 2, cost = { { kind = "item", id = 20560, n = 3 } } } } })
+local pd = DB.GetVendors(17348)
+local peddler
+for _, e in ipairs(pd) do if e.id == 999002 then peddler = e end end
+check(peddler and peddler.recordedOnly and peddler.limited, "recorded vendor with stock")
+local priceText = DB.FormatVendorPrice(peddler)
+check(priceText == "3 Alterac Valley Mark of Honor", "token price text: " .. priceText)
+check(DB.GetNpc(999002).name == "Test Peddler" and DB.GetNpc(999002).spawns[1429], "recorded vendor name and position")
+check(DB.FormatMoney(12345) == "|cffffd700" .. "1g|r |cffc7c7cf23s|r |cffeda55f45c|r", "FormatMoney")
+local byKey2 = {}
+for _, s in ipairs(R.ListSources()) do byKey2[s.kind .. s.id] = s end
+check(byKey2.npc66 and byKey2.npc66.sells == 2 and byKey2.npc66.looted == 0 and byKey2.npc999002.sells == 1, "ListSources lists vendors")
+local inv = R.GetVendor(66)
+check(inv and inv.full and #inv.items == 2, "GetVendor inventory")
+check(R.Stats().vendors == 3, "stats vendors")
 `);
-for (const q of ["recorder", "chat 299999", "chat cruel barb"]) {
+for (const q of ["recorder", "chat 299999", "chat cruel barb", "chat coarse thread", "chat 299998"]) {
   const out = slash(q);
   console.log(`\n/woogle ${q}\n  ` + out.join("\n  "));
   if (q === "chat 299999" && !out.some((l) => /Test Murloc \[12\] \(Elwynn Forest\) 25% \(you 3\/12\)/.test(l))) failed = true;
   if (q === "chat cruel barb" && !out.some((l) => /Edwin VanCleef.*50% \(you 5\/10\)/.test(l))) failed = true;
   if (q === "recorder" && !out.some((l) => /22 corpses from 2 mobs/.test(l))) failed = true;
+  if (q === "recorder" && !out.some((l) => /3 vendors visited, 4 items on sale/.test(l))) failed = true;
+  if (q === "chat coarse thread" && !out.some((l) => /Sold by \(\d+/.test(l))) failed = true;
+  if (q === "chat 299998" && !out.some((l) => /Tharynn Bouden \(Elwynn Forest\) 50c \(seen\)/.test(l))) failed = true;
 }
 run(`Woogle.Recorder.Reset()`);
 const afterReset = slash("chat cruel barb");

@@ -45,6 +45,8 @@ node test-ui.mjs    # runs UI/Window.lua against mock frames: views, search, cli
 | `src/meta/*Meta.lua`, `normalize.lua`, `corrections/tablePatch.lua`, `corrections/enum/*` | QuestieDB | schemas, merge rules and constants the correction files need |
 | `quest_template` | CMaNGOS dump | Classic quest rewards (items, choices, money, spell) and objective counts |
 | `AreaTable`, `QuestSort`, `Faction`, `QuestV2` CSV | wago.tools, `wowf` build | quest zone/category names, reputation faction names, quest id list |
+| `npc_vendor`, `npc_vendor_template`, `conditions` | CMaNGOS dump | vendor inventories (limited stock, restock time) and item requirements (reputation, quest, event) |
+| `ItemSparse` BuyPrice / VendorStackCount | wago.tools, `wowf` build | vendor prices (CMaNGOS `BuyPrice`/`BuyCount` for items missing there) |
 
 Set `FOREVER_BUILD=1.60.1.xxxxx` to target another client build; `--force` re-downloads.
 
@@ -71,6 +73,9 @@ Each `Data/*.lua` file is a list of assignments into `WoogleData.*` (created by
   breadcrumbFor, spell}`.
 - Quest back-references: item fields 13 rewardedBy, 14 neededFor, 15 startsQuest; NPC fields 9
   startsQuests, 10 endsQuests (all `"id;id"`).
+- Vendors: item field 16 soldBy `"npcId[:maxcount:restockSeconds][~conditionId];..."`, 17 buy
+  price in copper, 18 vendor stack size (when > 1). `VendorConds.lua`: `VC[conditionId]=text`.
+  GM/test vendors ("TEST ...", "McWeaksauce") are skipped.
 
 ## Loot resolution
 

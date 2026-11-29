@@ -263,6 +263,63 @@ res = visibleRows(F.results)
 if #res < 2 then fail("defias quest search") end
 for i = 1, 2 do if strip(res[i].right._text):find("^H") then fail("Horde quest ranked above Alliance ones for an Alliance player") end end
 
+-- 13. Sold by tab: bundled vendors, price column, faction filter, tooltip, map click
+local function colLabel(key) for _, h in ipairs(F.columns) do if h.key == key then return strip(h.text._text) end end end
+UI.Open("coarse thread")
+if strip(F.header.name._text) ~= "Coarse Thread" then fail("coarse thread header") end
+if not tab("vend") or strip(tab("vend")._text) ~= "Sold by" then fail("Sold by tab missing") end
+clickTab("vend")
+if colLabel("name") ~= "Vendor" or colLabel("level") ~= "Stock" or colLabel("chance") ~= "Price" then fail("vendor column labels") end
+if strip(F.hideFriendly.label._text) ~= "Hide other faction" or not F.hideFriendly._shown then fail("vendor checkbox label") end
+t = rowTexts()
+if #t < 5 then fail("expected vendor rows, got " .. #t) end
+if not t[1]:find("| 10c$") then fail("cheapest first, price text: " .. t[1]) end
+if not strip(F.sourceNote._text):find("^%d+ vendors") then fail("vendor note: " .. strip(F.sourceNote._text)) end
+hover(visibleRows(F.sources)[1])
+click(visibleRows(F.sources)[1])
+-- the faction filter drops Horde-only vendors
+local before = #rowTexts()
+F.hideFriendly._checked = true
+F.hideFriendly._scripts.OnClick(F.hideFriendly)
+if not WoogleDB.ui.hideOtherFaction or WoogleDB.ui.hideFriendly then fail("vendor checkbox must toggle Hide other faction only") end
+for _, line in ipairs(rowTexts()) do if line:find("other faction") then fail("other-faction vendor still listed: " .. line) end end
+F.hideFriendly._checked = false
+F.hideFriendly._scripts.OnClick(F.hideFriendly)
+-- limited stock and reputation requirements
+UI.Open("6270")
+clickTab("vend")
+t = rowTexts()
+if not t[1]:find("| 1/2.5h |") then fail("limited stock text: " .. t[1]) end
+UI.Open("17348")
+clickTab("vend")
+local starred = false
+for _, line in ipairs(rowTexts()) do if line:find("%*") then starred = true end end
+if not starred then fail("requirement marker on reputation vendors") end
+hover(visibleRows(F.sources)[1])
+
+-- 14. merchant recording shows in My Loot (Sells) and in Sold by
+R.RecordMerchant({ npcId = 66, name = "Tharynn Bouden", full = true, items = {
+  { itemId = 2320, price = 12, numAvailable = -1 }, { itemId = 6270, price = 200, numAvailable = 1 } } })
+UI.OpenLoot("tharynn")
+res = visibleRows(F.results)
+if #res ~= 1 or strip(res[1].right._text) ~= "sells 2" then fail("vendor in My Loot results: " .. (res[1] and strip(res[1].right._text) or "none")) end
+if strip(F.header.name._text) ~= "Tharynn Bouden" or not strip(F.header.info._text):find("sells 2 items") then fail("vendor header " .. strip(F.header.info._text)) end
+if not tab("vend") or strip(tab("vend")._text) ~= "Sells" then fail("Sells tab") end
+if tab("drops") then fail("no Loot tab for a vendor you never looted") end
+if colLabel("level") ~= "Stack" or colLabel("chance") ~= "Price" then fail("Sells column labels") end
+t = rowTexts()
+if #t ~= 2 or not t[1]:find("Coarse Thread") or not t[1]:find("12c$") or not t[2]:find("limited") then fail("Sells rows: " .. table.concat(t, " / ")) end
+click(visibleRows(F.sources)[1])
+if strip(F.header.name._text) ~= "Coarse Thread" then fail("Sells row should open the item") end
+clickTab("vend")
+F.nameFilter:SetText("tharynn"); F.nameFilter._scripts.OnTextChanged(F.nameFilter)
+local seenRow
+for _, line in ipairs(rowTexts()) do if line:find("Tharynn Bouden") then seenRow = line end end
+if not seenRow or not seenRow:find("12c$") then fail("recorded price in Sold by: " .. tostring(seenRow)) end
+if not strip(F.sourceNote._text):find("price you saw") then fail("recorded price note") end
+F.back._scripts.OnClick(F.back)
+if strip(F.header.name._text) ~= "Tharynn Bouden" then fail("back to the vendor") end
+
 -- 8. empty recorder message
 R.Reset()
 UI.OpenLoot("")
