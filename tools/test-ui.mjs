@@ -320,6 +320,23 @@ if not strip(F.sourceNote._text):find("price you saw") then fail("recorded price
 F.back._scripts.OnClick(F.back)
 if strip(F.header.name._text) ~= "Tharynn Bouden" then fail("back to the vendor") end
 
+-- 15. a price paid with a reputation discount shows the base price (not blue); Sells shows base too
+R.RecordMerchant({ npcId = 777, name = "Amy Davenport", full = true, reaction = 6, who = "Mainchar-Realm", items = {
+  { itemId = 2320, price = 9, numAvailable = -1 }, { itemId = 2321, price = 90, numAvailable = -1 } } })
+UI.Open("coarse thread")
+clickTab("vend")
+F.nameFilter:SetText("amy"); F.nameFilter._scripts.OnTextChanged(F.nameFilter)
+local rowsAmy = visibleRows(F.sources)
+if #rowsAmy ~= 1 or strip(rowsAmy[1].right._text) ~= "10c" or rowsAmy[1].right._text:find("33ccff") then fail("discounted row should show base 10c in white: " .. (rowsAmy[1] and rowsAmy[1].right._text or "none")) end
+hover(rowsAmy[1])
+UI.OpenLoot("amy")
+clickTab("vend")
+t = rowTexts()
+local fine
+for _, line in ipairs(t) do if line:find("Fine Thread") then fine = line end end
+if not fine or not fine:find("1s$") then fail("Sells shows base price: " .. tostring(fine)) end
+hover(visibleRows(F.sources)[1])
+
 -- 8. empty recorder message
 R.Reset()
 UI.OpenLoot("")

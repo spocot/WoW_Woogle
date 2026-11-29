@@ -15,7 +15,7 @@ local function addVendors(tooltip, id)
     local n = v.npc
     local name = (n and n.name or ("npc " .. v.id)) .. " |cff888888(" .. (n and DB.DescribeLocation(n) or "?") .. ")|r"
     if v.limited then name = name .. " |cffffff00limited|r" end
-    tooltip:AddDoubleLine("  " .. name, DB.FormatVendorPrice(v), 0.8, 0.8, 0.8, 1, 1, 1)
+    tooltip:AddDoubleLine("  " .. name, (v.estimated and "~" or "") .. DB.FormatVendorPrice(v), 0.8, 0.8, 0.8, 1, 1, 1)
   end
   if #list > MAX_VENDOR_LINES then tooltip:AddLine("  |cff666666+" .. (#list - MAX_VENDOR_LINES) .. " more: /woogle " .. id .. "|r") end
 end

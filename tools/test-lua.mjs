@@ -220,14 +220,48 @@ check(byKey2.npc66 and byKey2.npc66.sells == 2 and byKey2.npc66.looted == 0 and 
 local inv = R.GetVendor(66)
 check(inv and inv.full and #inv.items == 2, "GetVendor inventory")
 check(R.Stats().vendors == 3, "stats vendors")
+
+-- ---- reputation discounts: the merchant shows discounted prices; Woogle keeps the base price
+check(DB.MatchDiscount(10, 9) == 0.9 and DB.MatchDiscount(25, 22) == 0.9 and DB.MatchDiscount(100, 95) == 0.95 and DB.MatchDiscount(100, 70) == nil, "MatchDiscount")
+-- Amy Davenport (777) at Honored (6): Coarse Thread 10c -> 9c, Fine Thread 100c -> 90c, Bleach 25c -> 22c
+R.RecordMerchant({ npcId = 777, name = "Amy Davenport", full = true, reaction = 6, who = "Mainchar-Realm", items = {
+  { itemId = 2320, price = 9, numAvailable = -1 }, { itemId = 2321, price = 90, numAvailable = -1 },
+  { itemId = 2324, price = 22, numAvailable = -1 }, { itemId = 299997, name = "Test Spool", price = 45, numAvailable = -1 } } })
+local amy
+for _, e in ipairs(DB.GetVendors(2320)) do if e.id == 777 then amy = e end end
+check(amy and amy.price == 10 and amy.paid == 9 and amy.discounted and amy.discountPct == 10 and amy.paidStanding == "Honored"
+  and amy.paidBy == "Mainchar" and not amy.priceChanged and not amy.fromSeen, "discounted price keeps the base price")
+check(DB.DescribePaid(amy) == "Mainchar paid |cffeda55f9c|r at Honored (-10%)", "DescribePaid: " .. tostring(DB.DescribePaid(amy)))
+check(R.LearnedDiscount(6) == 0.9 and R.LearnedDiscount(4) == nil, "learned Honored discount")
+-- a Forever-new item has no base price: estimated from the learned discount
+local spool
+for _, e in ipairs(DB.GetVendors(299997)) do if e.id == 777 then spool = e end end
+check(spool and spool.price == 50 and spool.estimated and spool.discounted and spool.paid == 45, "estimated base for a new item")
+-- the same 10% lower price at Neutral is a real price change
+R.RecordMerchant({ npcId = 843, name = "Gina MacGregor", full = true, reaction = 4, items = { { itemId = 2320, price = 9, numAvailable = -1 } } })
+local gina
+for _, e in ipairs(DB.GetVendors(2320)) do if e.id == 843 then gina = e end end
+check(gina and gina.price == 9 and gina.priceChanged and gina.fromSeen and not gina.discounted, "Neutral: lower price is a change")
+-- records from before standing was saved: a ladder match is read as a discount
+R.RecordMerchant({ npcId = 960, name = "Gunder Thornbush", full = true, items = { { itemId = 2321, price = 90, numAvailable = -1 } } })
+local gunder
+for _, e in ipairs(DB.GetVendors(2321)) do if e.id == 960 then gunder = e end end
+check(gunder and gunder.price == 100 and gunder.discounted and gunder.paidStanding == nil, "unknown standing, ladder match")
+-- no base price and nothing learned for Revered: shown as seen, flagged as maybe discounted
+R.RecordMerchant({ npcId = 999003, name = "Test Quartermaster", full = true, reaction = 7, items = { { itemId = 299996, name = "Test Badge", price = 80, numAvailable = -1 } } })
+local qm = DB.GetVendors(299996)[1]
+check(qm and qm.price == 80 and qm.maybeDiscounted and qm.fromSeen and not qm.discounted, "maybe discounted without a base")
 `);
-for (const q of ["recorder", "chat 299999", "chat cruel barb", "chat coarse thread", "chat 299998"]) {
+for (const q of ["recorder", "chat 299999", "chat cruel barb", "chat coarse thread", "chat 299998", "chat 2321", "chat 299997"]) {
   const out = slash(q);
   console.log(`\n/woogle ${q}\n  ` + out.join("\n  "));
   if (q === "chat 299999" && !out.some((l) => /Test Murloc \[12\] \(Elwynn Forest\) 25% \(you 3\/12\)/.test(l))) failed = true;
   if (q === "chat cruel barb" && !out.some((l) => /Edwin VanCleef.*50% \(you 5\/10\)/.test(l))) failed = true;
   if (q === "recorder" && !out.some((l) => /22 corpses from 2 mobs/.test(l))) failed = true;
-  if (q === "recorder" && !out.some((l) => /3 vendors visited, 4 items on sale/.test(l))) failed = true;
+  if (q === "recorder" && !out.some((l) => /7 vendors visited, 11 items on sale/.test(l))) failed = true;
+  if (q === "recorder" && !out.some((l) => /reputation discounts seen: Honored 10%/.test(l))) failed = true;
+  if (q === "chat 2321" && !out.some((l) => /Amy Davenport \(Redridge Mountains\) 1s \(Mainchar paid 90c at Honored \(-10%\)\)/.test(l))) failed = true;
+  if (q === "chat 299997" && !out.some((l) => /Amy Davenport .* ~50c \(Mainchar paid 45c at Honored/.test(l))) failed = true;
   if (q === "chat coarse thread" && !out.some((l) => /Sold by \(\d+/.test(l))) failed = true;
   if (q === "chat 299998" && !out.some((l) => /Tharynn Bouden \(Elwynn Forest\) 50c \(seen\)/.test(l))) failed = true;
 }

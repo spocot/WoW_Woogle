@@ -256,7 +256,8 @@ local function enrichVendor(v)
     entry.level, entry.levelText = 0, ""
   end
   entry.chance = v.price or 0
-  entry.rightText = (v.fromRecord and "|cff33ccff" or "") .. DB.FormatVendorPrice(v) .. (v.fromRecord and "|r" or "")
+  local price = (v.estimated and "~" or "") .. DB.FormatVendorPrice(v)
+  entry.rightText = v.fromSeen and ("|cff33ccff" .. price .. "|r") or price
   return entry
 end
 
@@ -264,12 +265,14 @@ end
 local function enrichSold(it)
   local item = DB.GetItem(it.itemId)
   local name = item and item.name or ("item " .. it.itemId)
+  local p = DB.ResolvePrice(it.itemId, it.price, it.reaction)
+  local shown = { price = p.price, cost = it.cost }
   return {
     id = it.itemId, isSold = true, item = item, sold = it, zones = {}, located = true, rankName = "",
     name = item and qcolor(item.name, item.quality) or name, lname = string.lower(name),
     level = it.stack or 1, levelText = (it.stack or 1) > 1 and ("x" .. it.stack) or "",
     zone = it.limited and "|cffffff00limited|r" or "", zoneSort = it.limited and 1 or 0,
-    chance = it.price or 0, rightText = DB.FormatVendorPrice(it),
+    chance = p.price or 0, rightText = (p.estimated and "~" or "") .. DB.FormatVendorPrice(shown), resolved = p,
   }
 end
 
@@ -701,7 +704,7 @@ local function refreshSources()
       local anyReq, anyRecorded = false, false
       for _, e in ipairs(state.all) do
         if e.vendor.requirement then anyReq = true end
-        if e.vendor.fromRecord then anyRecorded = true end
+        if e.vendor.fromSeen then anyRecorded = true end
       end
       note = string.format("%d vendors%s%s. Click a row to show the vendor on the map.%s%s", #state.all, filtered,
         state.more > 0 and (" (" .. state.more .. " did not have it when you visited)") or "",
@@ -1222,8 +1225,14 @@ local function vendorTooltip(e)
     end
   end
   GameTooltip:AddLine(" ")
-  GameTooltip:AddDoubleLine("Price" .. ((v.stack or 1) > 1 and (" (stack of " .. v.stack .. ")") or ""), DB.FormatVendorPrice(v), 1, 1, 1, 1, 1, 1)
-  if v.fromRecord and v.classicPrice and v.classicPrice ~= v.price then
+  local label = v.estimated and "Base price (estimated)" or (v.discounted and "Base price" or "Price")
+  GameTooltip:AddDoubleLine(label .. ((v.stack or 1) > 1 and (" (stack of " .. v.stack .. ")") or ""), DB.FormatVendorPrice(v), 1, 1, 1, 1, 1, 1)
+  local paid = DB.DescribePaid(v)
+  if paid then GameTooltip:AddLine(paid .. (v.discounted and " with a reputation discount" or ""), 0.2, 0.8, 1, true) end
+  if v.maybeDiscounted then
+    GameTooltip:AddLine("Seen at " .. (v.paidStanding or "Friendly or better") .. ": may include a reputation discount", 0.6, 0.6, 0.6, true)
+  end
+  if v.priceChanged and v.classicPrice and v.classicPrice ~= v.price then
     GameTooltip:AddLine("Classic data: " .. DB.FormatMoney(v.classicPrice), 0.9, 0.9, 0.9)
   end
   if v.limited then
@@ -1625,7 +1634,15 @@ local function build()
       elseif e.isSold then
         if e.item and not e.item.recordedOnly then GameTooltip:SetItemByID(e.id) else GameTooltip:SetText(e.name, 1, 1, 1) end
         GameTooltip:AddLine(" ")
-        GameTooltip:AddDoubleLine("Price here" .. ((e.sold.stack or 1) > 1 and (" (stack of " .. e.sold.stack .. ")") or ""), DB.FormatVendorPrice(e.sold), 0.2, 0.8, 1, 1, 1, 1)
+        local p = e.resolved
+        GameTooltip:AddDoubleLine((p.estimated and "Base price (estimated)" or (p.discounted and "Base price" or "Price here"))
+          .. ((e.sold.stack or 1) > 1 and (" (stack of " .. e.sold.stack .. ")") or ""), e.rightText, 0.2, 0.8, 1, 1, 1, 1)
+        if p.paid and p.paid ~= p.price then
+          GameTooltip:AddLine((type(e.sold.who) == "string" and e.sold.who:match("^[^%-]+") or "You") .. " paid " .. DB.FormatMoney(p.paid)
+            .. (e.sold.reaction and DB.STANDING[e.sold.reaction] and (" at " .. DB.STANDING[e.sold.reaction]) or "")
+            .. (p.discountPct and (" (-" .. p.discountPct .. "%)") or ""), 0.2, 0.8, 1)
+        end
+        if p.maybeDiscounted then GameTooltip:AddLine("May include a reputation discount", 0.6, 0.6, 0.6) end
         if e.sold.limited then GameTooltip:AddLine("Limited stock", 1, 1, 0) end
         GameTooltip:AddLine("Click to look up this item", 0.5, 0.8, 1)
       elseif e.isRecipe then recipeTooltip(e)

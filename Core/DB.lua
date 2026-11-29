@@ -98,9 +98,64 @@ local function decodeVendors(str)
   return list
 end
 
+-- Reputation discounts: the client shows prices with your discount applied. Candidate factors
+-- cover Classic (10% from Honored) and the later 5/10/15/20% ladder; the factor actually used
+-- per standing is learned from your visits (Recorder.Discounts).
+DB.STANDING = { [1] = "Hated", [2] = "Hostile", [3] = "Unfriendly", [4] = "Neutral", [5] = "Friendly", [6] = "Honored", [7] = "Revered", [8] = "Exalted" }
+local DISCOUNT_FACTORS = { 0.95, 0.9, 0.85, 0.8 }
+
+-- The discount factor that turns base into paid, allowing for rounding, or nil. On cheap items
+-- several factors fit (10c -> 9c is 5% rounded down or 10%): the closest one wins.
+function DB.MatchDiscount(base, paid)
+  if not base or base <= 0 or not paid or paid >= base then return nil end
+  local best, bestErr
+  for _, k in ipairs(DISCOUNT_FACTORS) do
+    local err = math.abs(paid - base * k)
+    if err < 1 and (not bestErr or err < bestErr) then best, bestErr = k, err end
+  end
+  return best
+end
+
+-- What a recorded price means: { price = base price to show, paid =, discounted =, discountPct =,
+--   estimated = (base worked out from a learned discount), changed = (differs from Classic),
+--   maybeDiscounted = (no base to compare, bought at Friendly or better), fromSeen = (price comes from your visit) }
+function DB.ResolvePrice(itemId, paid, reaction)
+  local row = data.items[itemId]
+  local base = row and row[17]
+  local out = { price = paid or base or 0, paid = paid }
+  if not paid then out.price = base or 0 return out end
+  if base and base > 0 then
+    if math.abs(paid - base) <= 1 and paid >= base then out.price = base return out end
+    -- the factor already learned for this standing settles ambiguous cheap items
+    local r = reaction and rec()
+    local learned = r and r.LearnedDiscount and r.LearnedDiscount(reaction)
+    local k = (learned and paid < base and math.abs(paid - base * learned) < 1) and learned or DB.MatchDiscount(base, paid)
+    if k and (reaction == nil or reaction >= 5) then
+      out.price, out.discounted, out.discountPct = base, true, math.floor((1 - k) * 100 + 0.5)
+    else
+      out.price, out.changed, out.fromSeen = paid, true, true
+    end
+    return out
+  end
+  out.fromSeen = true
+  if reaction and reaction >= 5 and paid > 0 then
+    local r = rec()
+    local k = r and r.LearnedDiscount and r.LearnedDiscount(reaction)
+    if k and k < 1 then
+      out.price, out.discounted, out.estimated, out.discountPct = math.floor(paid / k + 0.5), true, true, math.floor((1 - k) * 100 + 0.5)
+    else
+      out.maybeDiscounted = true
+    end
+  end
+  return out
+end
+
 -- Vendors selling an item, bundled (Classic) merged with what you saw at merchants:
 -- { { id = npcId, price = copper, stack =, limited = bool, maxCount =, restock = seconds, requirement = text,
---     cost = { {kind, id, n, name}, ... }, classicPrice =, fromRecord = bool, recordedOnly = bool, seenAt = }, ... }, hidden
+--     cost = { {kind, id, n, name}, ... }, classicPrice =, fromRecord = (you visited), recordedOnly = bool, seenAt =,
+--     paid =, paidStanding = "Honored", paidBy = "Name", discounted =, discountPct =, estimated =, priceChanged =,
+--     maybeDiscounted =, fromSeen = }, ... }, hidden
+-- price is always the base (undiscounted) price when it can be told apart from your discount.
 -- A bundled vendor whose whole inventory you saw without the item is left out (counted in hidden),
 -- unless it is limited stock that may simply have been sold out.
 function DB.GetVendors(itemId)
@@ -127,7 +182,12 @@ function DB.GetVendors(itemId)
       out[#out + 1] = e
       byId[rs.id] = e
     end
-    e.price, e.stack, e.cost, e.seenAt, e.fromRecord = rs.price, rs.stack or e.stack, rs.cost, rs.seenAt, true
+    local p = DB.ResolvePrice(itemId, rs.price, rs.reaction)
+    e.price, e.paid, e.discounted, e.discountPct, e.estimated = p.price, rs.price, p.discounted, p.discountPct, p.estimated
+    e.priceChanged, e.maybeDiscounted, e.fromSeen = p.changed, p.maybeDiscounted, p.fromSeen
+    e.paidStanding = rs.reaction and DB.STANDING[rs.reaction] or nil
+    e.paidBy = type(rs.who) == "string" and rs.who:match("^[^%-]+") or nil
+    e.stack, e.cost, e.seenAt, e.fromRecord = rs.stack or e.stack, rs.cost, rs.seenAt, true
     e.limited = e.limited or rs.limited
   end
   return out, hidden
@@ -426,6 +486,13 @@ function DB.FormatMoney(copper)
   if s > 0 then parts[#parts + 1] = "|cffc7c7cf" .. s .. "s|r" end
   if c > 0 or #parts == 0 then parts[#parts + 1] = "|cffeda55f" .. c .. "c|r" end
   return table.concat(parts, " ")
+end
+
+-- "you paid 90s at Honored (-10%)" for a discounted or seen price, or nil.
+function DB.DescribePaid(v)
+  if not v.paid or v.paid == v.price then return nil end
+  return string.format("%s paid %s%s%s", v.paidBy or "You", DB.FormatMoney(v.paid),
+    v.paidStanding and (" at " .. v.paidStanding) or "", v.discountPct and (" (-" .. v.discountPct .. "%)") or "")
 end
 
 -- A vendor entry's full price: money plus any item/currency cost ("2 Mark of Honor").

@@ -15,6 +15,7 @@ local rec            -- WoogleDB.rec
 local index          -- index[kind][itemId] = { [sourceId] = true }; index.vend[itemId] = { [npcId] = true }
 local seen = {}      -- seen[guid] = { drops = {items}, skin = {items}, pick = {items}, objs = {items} }
 local seenCount = 0
+local discountCache  -- [reaction] = price factor learned from your visits (0.9 = 10% off); rebuilt lazily
 
 ---------------------------------------------------------------- helpers
 local function plain(v)
@@ -74,7 +75,9 @@ function Recorder.Init(saved)
   rec.names = rec.names or {}  -- [npcId] = { name, minLevel, maxLevel } (only NPCs not in bundled data)
   rec.items = rec.items or {}  -- [itemId] = { name, quality } (only items not in bundled data)
   rec.corpses = rec.corpses or 0
-  -- [npcId] = { t = lastVisit, full = sawWholeInventory, i = { [itemId] = { p = price, s = stack, l = limited, c = cost, t = lastSeen } } }
+  -- [npcId] = { t = lastVisit, full = sawWholeInventory,
+  --            i = { [itemId] = { p = pricePaid, s = stack, l = limited, c = cost, t = lastSeen,
+  --                               r = your standing with the vendor (UnitReaction 1-8), w = "Character-Realm" } } }
   rec.vend = rec.vend or {}
   seen, seenCount = {}, 0
   rebuildIndex()
@@ -180,7 +183,8 @@ end
 
 -- A vendor's inventory as the merchant window showed it.
 -- snap = { npcId =, name =, level =, full = bool (no merchant filter), pos = {uiMap, x, y} | nil,
---          items = { { itemId =, name =, quality =, price = copper, stack =, numAvailable = (-1 unlimited),
+--          reaction = your standing with the vendor (UnitReaction: 4 Neutral .. 8 Exalted) | nil, who = "Name-Realm" | nil,
+--          items = { { itemId =, name =, quality =, price = copper paid, stack =, numAvailable = (-1 unlimited),
 --                      cost = { { kind = "item"|"currency", id =, n =, name = }, ... } | nil }, ... } }
 -- Items accumulate across visits (sold-out limited items vanish from the window); returns new items.
 function Recorder.RecordMerchant(snap)
@@ -190,6 +194,7 @@ function Recorder.RecordMerchant(snap)
   if not v then v = { i = {} }; rec.vend[snap.npcId] = v end
   v.t = now
   if snap.full then v.full = true end
+  discountCache = nil
   Recorder.NoteNpc(snap.npcId, snap.name, snap.level)
   addPoint(rec.pos, snap.npcId, snap.pos)
   local added = 0
@@ -199,6 +204,7 @@ function Recorder.RecordMerchant(snap)
       local e = v.i[id]
       if not e then e = {}; v.i[id] = e; added = added + 1 end
       e.p, e.s, e.t = it.price or 0, (it.stack and it.stack > 1) and it.stack or nil, now
+      e.r, e.w = snap.reaction, snap.who
       e.l = (it.numAvailable ~= nil and it.numAvailable >= 0) or nil
       local cost
       for _, c in ipairs(it.cost or {}) do
@@ -262,7 +268,8 @@ function Recorder.GetVendorsOf(itemId)
     local v = rec.vend[npcId]
     local e = v and v.i[itemId]
     if e then
-      out[#out + 1] = { id = npcId, price = e.p, stack = e.s, limited = e.l == true, cost = costList(e.c), seenAt = e.t, full = v.full == true }
+      out[#out + 1] = { id = npcId, price = e.p, stack = e.s, limited = e.l == true, cost = costList(e.c), seenAt = e.t, full = v.full == true,
+                        reaction = e.r, who = e.w }
     end
   end
   return out
@@ -276,11 +283,43 @@ function Recorder.GetVendor(npcId)
   if not v then return nil end
   local items = {}
   for itemId, e in pairs(v.i) do
-    items[#items + 1] = { itemId = itemId, price = e.p, stack = e.s, limited = e.l == true, cost = costList(e.c), seenAt = e.t }
+    items[#items + 1] = { itemId = itemId, price = e.p, stack = e.s, limited = e.l == true, cost = costList(e.c), seenAt = e.t,
+                          reaction = e.r, who = e.w }
   end
   return { full = v.full == true, seenAt = v.t, items = items }
 end
 function Recorder.HasVendor(npcId) return rec ~= nil and rec.vend[npcId] ~= nil end
+
+-- Reputation discounts learned from your own visits: at each standing, the most common ratio
+-- of price paid to the bundled base price (needs 2 matching items). { [reaction] = factor }
+function Recorder.Discounts()
+  if discountCache then return discountCache end
+  discountCache = {}
+  local DB = ns.DB
+  if not rec or not DB or not DB.MatchDiscount then return discountCache end
+  local tally = {}
+  for _, v in pairs(rec.vend) do
+    for itemId, e in pairs(v.i) do
+      local row = ns.data and ns.data.items[itemId]
+      local base = row and row[17]
+      if e.r and base and base > 0 and e.p then
+        local k = DB.MatchDiscount(base, e.p)
+        if k then
+          local t = tally[e.r]
+          if not t then t = {}; tally[e.r] = t end
+          t[k] = (t[k] or 0) + 1
+        end
+      end
+    end
+  end
+  for reaction, t in pairs(tally) do
+    local best, bestN = nil, 1
+    for k, n in pairs(t) do if n > bestN or (n == bestN and best and k < best) then best, bestN = k, n end end
+    if best then discountCache[reaction] = best end
+  end
+  return discountCache
+end
+function Recorder.LearnedDiscount(reaction) return reaction and Recorder.Discounts()[reaction] or nil end
 -- "unknown" (never visited, or only filtered views), "sells", or "missing" (whole inventory seen, item not in it)
 function Recorder.VendorState(npcId, itemId)
   local v = rec and rec.vend[npcId]
@@ -366,6 +405,7 @@ function Recorder.Reset()
   for _, kind in ipairs(KINDS) do rec[kind] = {} end
   rec.pos, rec.opos, rec.names, rec.items, rec.corpses, rec.vend = {}, {}, {}, {}, 0, {}
   seen, seenCount = {}, 0
+  discountCache = nil
   rebuildIndex()
   if ns.Search and ns.Search.Invalidate then ns.Search.Invalidate() end
 end
@@ -428,7 +468,11 @@ local function snapshotMerchant(npcId)
   local filter = safe(GetMerchantFilter)
   local full = filter == nil or (LE_LOOT_FILTER_ALL ~= nil and filter == LE_LOOT_FILTER_ALL)
   local level = safe(UnitLevel, "npc")
+  local reaction = safe(UnitReaction, "npc", "player")
+  local me, realm = safe(UnitName, "player"), safe(GetRealmName)
   local snap = { npcId = npcId, name = safe(UnitName, "npc"), level = type(level) == "number" and level or nil,
+                 reaction = type(reaction) == "number" and reaction or nil,
+                 who = type(me) == "string" and (me .. (type(realm) == "string" and ("-" .. realm) or "")) or nil,
                  full = full, pos = playerPos(), items = {} }
   for i = 1, n do
     local id = safe(GetMerchantItemID, i)

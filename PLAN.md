@@ -315,6 +315,13 @@ source badge.
   without the item is hidden, except limited items that may be sold out. Forever-new
   vendors and items appear from your visits. My Loot lists visited vendors with a
   **Sells** tab. Awaiting in-game check.
+- v0.10.1: reputation discounts. The merchant window shows prices after your discount, so the
+  recorder also saves your standing with the vendor (UnitReaction) and which character paid.
+  A paid price that is the base price minus 5/10/15/20% at Friendly or better (or with no
+  standing saved) counts as a discount: lists show the base price and the tooltip says
+  "Name paid 90s at Honored (-10%)". The factor per standing is learned from your visits
+  (`/woogle recorder` lists them) and gives an estimated base ("~") for items without one.
+  A lower price at Neutral is a real Forever price change. Discount sizes in Forever: unverified.
 
 ## 4c. Plan: Quests view (built in v0.9 except the quest recorder)
 

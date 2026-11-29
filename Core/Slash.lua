@@ -62,6 +62,16 @@ local function recorderCommand(args)
   msg(string.format("  %d mobs and %d items not in the bundled data. Your rate replaces the Classic one after %d corpses.",
     s.newNpcs or 0, s.newItems or 0, R.MIN_SAMPLES))
   msg(string.format("  %d vendors visited, %d items on sale recorded.", s.vendors or 0, s.vendorItems or 0))
+  local disc = {}
+  for reaction, k in pairs(R.Discounts and R.Discounts() or {}) do
+    disc[#disc + 1] = { reaction, (DB.STANDING[reaction] or reaction) .. " " .. math.floor((1 - k) * 100 + 0.5) .. "%" }
+  end
+  table.sort(disc, function(a, b) return a[1] < b[1] end)
+  if #disc > 0 then
+    local parts = {}
+    for i, d in ipairs(disc) do parts[i] = d[2] end
+    msg("  reputation discounts seen: " .. table.concat(parts, ", ") .. " (prices are shown before discount)")
+  end
   msg("  /woogle recorder on | off | reset")
 end
 
@@ -92,7 +102,10 @@ local function showItem(id, maxRows)
       local v = vendors[i]
       local n = v.npc
       local price = DB.FormatVendorPrice(v)
-      if v.fromRecord then price = price .. " |cff33ccff(seen)|r" end
+      if v.estimated then price = "~" .. price end
+      if v.fromSeen and not v.discounted then price = price .. " |cff33ccff(seen)|r" end
+      local paid = DB.DescribePaid(v)
+      if paid and v.discounted then price = price .. " |cff888888(" .. paid .. ")|r" end
       local extra = {}
       if v.limited then extra[#extra + 1] = "limited" .. (v.maxCount and (" " .. v.maxCount) or "") end
       if v.requirement then extra[#extra + 1] = v.requirement end
