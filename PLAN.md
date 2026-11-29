@@ -340,6 +340,10 @@ source badge.
   steps sorted in chain order. A link follows "next in chain" (or a single follow-up) when the
   next step has that one predecessor; side quests a step unlocks do not break it. 3,110 quests
   in chains of 2-19.
+- v0.11.4: Quests view "Full Chain" tab (only for quests in a chain): every step in order
+  with its ordinal (last one gold), the open quest highlighted "> name", quests leading into
+  step 1 first and side quests a step unlocks indented under it. Click opens a step and keeps
+  the tab. DB.GetQuestChainSteps(id).
 
 ## 4c. Plan: Quests view (built in v0.9 except the quest recorder)
 

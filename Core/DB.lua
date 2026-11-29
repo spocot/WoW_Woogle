@@ -343,7 +343,7 @@ local function buildChainPositions()
         list[#list + 1] = cur
         cur = nextOf(cur)
       end
-      for i, q in ipairs(list) do chainPos[q] = { i, #list } end
+      for i, q in ipairs(list) do chainPos[q] = { i, #list, list } end
     end
   end
 end
@@ -356,11 +356,38 @@ function DB.GetQuestChainPosition(id)
   return nil
 end
 
+-- The whole chain a quest belongs to:
+-- { steps = { questId, ... } in order, pos = this quest's step,
+--   before = { {id, rel}, ... } (quests that lead into step 1, e.g. breadcrumbs),
+--   side = { [step] = { {id, rel}, ... } } (quests a step also unlocks that are not in the chain) } | nil
+function DB.GetQuestChainSteps(id)
+  if not chainPos then buildChainPositions() end
+  local p = chainPos[id]
+  if not p then return nil end
+  local steps = {}
+  local inChain = {}
+  for i, q in ipairs(p[3]) do steps[i] = q inChain[q] = true end
+  local out = { steps = steps, pos = p[1], before = {}, side = {} }
+  for _, e in ipairs(DB.GetQuestChain(steps[1]).before) do
+    if not inChain[e.id] then out.before[#out.before + 1] = { id = e.id, rel = e.rel } end
+  end
+  for i, q in ipairs(steps) do
+    for _, e in ipairs(DB.GetQuestChain(q).after) do
+      if not inChain[e.id] then
+        out.side[i] = out.side[i] or {}
+        table.insert(out.side[i], { id = e.id, rel = e.rel })
+      end
+    end
+  end
+  return out
+end
+
 local function ordinal(n)
   local suffix = "th"
   if n % 100 < 11 or n % 100 > 13 then suffix = ({ "st", "nd", "rd" })[n % 10] or "th" end
   return n .. suffix
 end
+DB.Ordinal = ordinal
 -- "2nd of 5" for a quest in a chain, else nil.
 function DB.ChainLabel(id)
   local pos, total = DB.GetQuestChainPosition(id)

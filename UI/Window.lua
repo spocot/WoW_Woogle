@@ -36,6 +36,7 @@ local KINDS = {
   { key = "qobj", questLabel = "Objectives" },
   { key = "qgiv", questLabel = "Givers" },
   { key = "qchain", questLabel = "Chain" },
+  { key = "qfull", questLabel = "Full Chain" },
   { key = "qrew", questLabel = "Rewards" },
 }
 -- Column header labels per mode.
@@ -50,6 +51,7 @@ local COLUMN_LABELS = {
   qobj = { name = "Objective", level = "Lvl", zone = "Where", chance = "Need" },
   qgiv = { name = "Giver", level = "Role", zone = "Where", chance = "" },
   qchain = { name = "Quest", level = "Lvl", zone = "Relation", chance = "Side" },
+  qfull = { name = "Quest", level = "Lvl", zone = "Zone", chance = "Step" },
   qrew = { name = "Reward", level = "Type", zone = "", chance = "Count" },
 }
 local QUEST_ICON = "Interface\\GossipFrame\\AvailableQuestIcon"
@@ -75,6 +77,7 @@ local state = {
             vend = { key = "chance", desc = false }, mobvend = { key = "name", desc = false },
             quests = { key = "chance", desc = false }, qobj = { key = "order", desc = false },
             qgiv = { key = "level", desc = false }, qchain = { key = "order", desc = false },
+            qfull = { key = "order", desc = false },
             qrew = { key = "level", desc = false } },
   filter = { zone = nil, text = "", hideFriendly = false, hideSoD = false, hideOtherFaction = false },
   history = {},              -- { view, id, mobKind, kind, query }, newest last
@@ -386,6 +389,39 @@ local function questChainRows(q)
   return rows
 end
 
+-- Full Chain tab: every step in order, the selected quest highlighted; quests that lead into
+-- the chain come first and side quests a step unlocks are indented under it.
+local function questFullChainRows(q)
+  local rows = {}
+  local c = DB.GetQuestChainSteps(q.id)
+  if not c then return rows end
+  local function add(qid, order, stepText, indent, current)
+    local e = enrichQuestRef(qid, nil, order)
+    local qq = e.quest
+    local name = qq and qq.name or ("quest " .. qid)
+    if current then
+      e.name = "|cff33ccff> " .. name .. "|r"
+    elseif indent then
+      e.name = "    |cffaaaaaa" .. name .. "|r"
+    else
+      e.name = name
+    end
+    if qq and qq.isNewInForever then e.name = e.name .. " |cff33ff99New|r" end
+    e.zone = qq and qq.zoneName or ""
+    e.zones = {}
+    if e.zone ~= "" then e.zones[e.zone] = true end
+    e.chance, e.rightText = order, stepText
+    e.isCurrent = current
+    rows[#rows + 1] = e
+  end
+  for j, b in ipairs(c.before) do add(b.id, j, "|cff888888" .. b.rel .. "|r", true) end
+  for i, qid in ipairs(c.steps) do
+    add(qid, i * 100, (i == #c.steps and "|cffffd100" or "|cffd0b070") .. DB.Ordinal(i) .. "|r", false, i == c.pos)
+    for j, s in ipairs(c.side[i] or {}) do add(s.id, i * 100 + j, "|cff888888side|r", true) end
+  end
+  return rows
+end
+
 local function questRewardRows(q)
   local rows = {}
   for i, r in ipairs(q.rewards) do
@@ -415,6 +451,7 @@ local function buildSources()
     if state.kind == "qobj" then state.all = questObjectiveRows(q)
     elseif state.kind == "qgiv" then state.all = questGiverRows(q)
     elseif state.kind == "qchain" then state.all = questChainRows(q)
+    elseif state.kind == "qfull" then state.all = questFullChainRows(q)
     elseif state.kind == "qrew" then state.all = questRewardRows(q) end
     return
   end
@@ -689,6 +726,9 @@ local function refreshSources()
         note = (q.text or "") .. (#state.all > 0 and "  |cff888888Click: map for mobs and objects, item view for items.|r" or "")
       elseif state.kind == "qgiv" then note = "Click a giver to show it on the map."
       elseif state.kind == "qchain" then note = #state.all > 0 and "Click a quest to open it." or "No known quests before or after this one."
+      elseif state.kind == "qfull" then
+        local pos, total = DB.GetQuestChainPosition(q.id)
+        note = pos and string.format("Step %d of %d. Side quests a step unlocks are indented under it. Click a quest to open it.", pos, total) or ""
       elseif state.kind == "qrew" then
         if #state.all == 0 then
           note = q.isNewInForever and "Rewards for Forever-new quests are not in any open data yet." or "No rewards recorded for this quest."
@@ -811,6 +851,7 @@ local function questKindHasData(q, kind)
   if kind == "qobj" then return #q.objectives > 0 or q.text ~= nil end
   if kind == "qgiv" then return #q.starts.npcs + #q.starts.objects + #q.starts.items + #q.ends.npcs + #q.ends.objects > 0 end
   if kind == "qchain" then local c = DB.GetQuestChain(q.id) return #c.before + #c.after > 0 end
+  if kind == "qfull" then return DB.GetQuestChainPosition(q.id) ~= nil end
   if kind == "qrew" then return true end -- always shown, so the note can say rewards are unknown
   return false
 end
@@ -1167,7 +1208,8 @@ end
 
 local SORT_PREFS = { src = "sort", used = "usedSort", made = "madeSort", mob = "mobSort", quests = "itemQuestSort",
                      vend = "vendorSort", mobvend = "mobVendorSort",
-                     qobj = "questObjSort", qgiv = "questGiverSort", qchain = "questChainSort", qrew = "questRewardSort" }
+                     qobj = "questObjSort", qgiv = "questGiverSort", qchain = "questChainSort", qrew = "questRewardSort",
+                     qfull = "questFullChainSort" }
 
 local function restoreLayout()
   local w = db().window

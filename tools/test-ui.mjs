@@ -399,6 +399,36 @@ for _, l in ipairs(labels) do if l == "none" then fail("every Defias Brotherhood
 UI.OpenQuests("132")
 if not strip(F.header.info._text):find("2nd of %d+ in chain") then fail("quest header chain position: " .. strip(F.header.info._text)) end
 
+-- 20. Full Chain tab: every step of the Defias chain, the open quest highlighted, side quests indented
+UI.OpenQuests("135")
+if not tab("qfull") or strip(tab("qfull")._text) ~= "Full Chain" then fail("Full Chain tab missing") end
+clickTab("qfull")
+if colLabel("chance") ~= "Step" then fail("Full Chain column label") end
+local steps, current, side = {}, nil, 0
+for _, r in ipairs(visibleRows(F.sources)) do
+  local name, step = strip(r.left._text), strip(r.right._text)
+  if step:match("^%d+%a%a$") then steps[#steps + 1] = step end
+  if name:find("^> ") then current = name .. " | " .. step end
+  if step == "side" then side = side + 1 end
+end
+if table.concat(steps, ",") ~= "1st,2nd,3rd,4th,5th,6th,7th" then fail("Full Chain steps: " .. table.concat(steps, ",")) end
+if current ~= "> The Defias Brotherhood | 3rd" then fail("current step highlight: " .. tostring(current)) end
+if side < 1 then fail("Red Silk Bandanas should show as a side quest") end
+if not strip(F.sourceNote._text):find("Step 3 of 7") then fail("Full Chain note: " .. strip(F.sourceNote._text)) end
+-- clicking a step opens it and keeps the Full Chain tab
+local seventh
+for _, r in ipairs(visibleRows(F.sources)) do if strip(r.right._text) == "7th" then seventh = r end end
+click(seventh)
+if F.header.name._text == "" or not strip(F.header.info._text):find("7th of 7") then fail("clicking 7th should open it: " .. strip(F.header.info._text)) end
+if not tab("qfull") then fail("Full Chain tab should stay") end
+local cur7
+for _, r in ipairs(visibleRows(F.sources)) do if strip(r.left._text):find("^> ") then cur7 = strip(r.right._text) end end
+if cur7 ~= "7th" then fail("highlight should move to 7th, got " .. tostring(cur7)) end
+F.back._scripts.OnClick(F.back)
+if not strip(F.header.info._text):find("3rd of 7") then fail("back to the 3rd step") end
+UI.OpenQuests("176")
+if tab("qfull") then fail("Hogger is not in a chain: no Full Chain tab") end
+
 -- 8. empty recorder message
 R.Reset()
 UI.OpenLoot("")
