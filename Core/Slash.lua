@@ -149,7 +149,8 @@ local function showItem(id, maxRows)
     msg(string.format("  |cffffd100Quests|r (%d):", #quests))
     for i = 1, math.min(maxRows, #quests) do
       local q = DB.GetQuest(quests[i].id)
-      if q then msg(string.format("    %s |cff888888[%d] (%s)|r %s", q.name, q.level, q.zoneName or "?", quests[i].rel)) end
+      local chain = q and DB.ChainLabel(q.id)
+      if q then msg(string.format("    %s |cff888888[%d]%s (%s)|r %s", q.name, q.level, chain and (" " .. chain) or "", q.zoneName or "?", quests[i].rel)) end
     end
   end
   if not shown then msg("  no known source (drop, container, vendor, recipe or quest)") end
@@ -166,8 +167,9 @@ end
 local function showQuest(id)
   local q = DB.GetQuest(id)
   if not q then msg("unknown quest " .. tostring(id)) return end
-  msg(string.format("|cffffd100%s|r |cff888888(quest %d, level %d, requires %d, %s, %s)|r%s", q.name, id, q.level, q.reqLevel,
-    q.sideName, q.zoneName or "?", q.isNewInForever and " |cff33ff99New|r" or ""))
+  local chain = DB.ChainLabel(id)
+  msg(string.format("|cffffd100%s|r |cff888888(quest %d, level %d, requires %d, %s, %s%s)|r%s", q.name, id, q.level, q.reqLevel,
+    q.sideName, q.zoneName or "?", chain and (", " .. chain .. " in chain") or "", q.isNewInForever and " |cff33ff99New|r" or ""))
   msg("  Starts: " .. giverNames(q.starts))
   msg("  Ends: " .. giverNames(q.ends))
   if q.text then msg("  " .. q.text) end
@@ -196,11 +198,15 @@ local function questCommand(query)
   local faction = UnitFactionGroup and UnitFactionGroup("player") or nil
   local results = Search.FindQuests(query, 8, faction)
   if #results == 0 then msg("no quest matches '" .. query .. "'") return end
-  if results[1].score == 3 or #results == 1 then showQuest(results[1].id) return end
+  -- one exact match opens it; several (a chain of same-named quests) are listed
+  local exact = 0
+  for _, r in ipairs(results) do if r.score == 3 then exact = exact + 1 end end
+  if exact == 1 or #results == 1 then showQuest(results[1].id) return end
   msg("quests matching '" .. query .. "':")
   for _, r in ipairs(results) do
     local q = DB.GetQuest(r.id)
-    msg(string.format("  %s |cff888888[%d] %s, %s (%d)|r", q.name, q.level, q.sideName, q.zoneName or "?", r.id))
+    local chain = DB.ChainLabel(r.id)
+    msg(string.format("  %s |cff888888[%d]%s %s, %s (%d)|r", q.name, q.level, chain and (" " .. chain) or "", q.sideName, q.zoneName or "?", r.id))
   end
 end
 

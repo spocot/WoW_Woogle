@@ -58,6 +58,14 @@ end
 local function rec() return ns.Recorder and ns.Recorder.IsReady() and ns.Recorder or nil end
 local function recHas(id, kind) local r = rec() return r ~= nil and r.HasSources(id, kind) end
 
+-- true when every drop source is quest-only (the item drops only while you are on the quest)
+local function questOnlyDrops(str)
+  local list = decodeSources(str)
+  if not list or #list == 0 then return false end
+  for i = 1, #list do if not list[i].quest then return false end end
+  return true
+end
+
 function DB.GetItem(id)
   local row = data.items[id]
   if not row then
@@ -74,6 +82,8 @@ function DB.GetItem(id)
            hasSkinning = row[9] ~= nil or recHas(id, "skin"), hasPickpocket = row[10] ~= nil or recHas(id, "pick"),
            hasUsedIn = row[11] ~= nil, hasCreatedBy = row[12] ~= nil,
            hasQuests = row[13] ~= nil or row[14] ~= nil or row[15] ~= nil,
+           -- quest item: Quest class, starts a quest, or a quest objective that only drops while on the quest
+           isQuestItem = row[3] == 12 or row[15] ~= nil or (row[14] ~= nil and questOnlyDrops(row[7])), isQuestReward = row[13] ~= nil,
            hasVendors = row[16] ~= nil or (rec() ~= nil and rec().HasVendorsOf(id)),
            buyPrice = row[17], buyStack = row[18] }
 end
@@ -284,6 +294,78 @@ local function buildChainIndex()
       table.insert(chainIndex.before[row[22]], { id = id, rel = "breadcrumb" })
     end
   end
+end
+
+-- Linear chains: A -> B is a chain link when A's "next in chain" is B (or A leads to exactly
+-- one quest, B) and B's only predecessor is A (or the one whose "next in chain" is B).
+-- Side quests a step unlocks do not break the chain; real branches and "one of" prerequisites end it.
+local chainPos -- [questId] = { pos, total }
+local function buildChainPositions()
+  chainPos = {}
+  local succ, pred = {}, {}
+  local function link(a, b)
+    if a == b or not data.quests[a] or not data.quests[b] then return end
+    succ[a] = succ[a] or {}; succ[a][b] = true
+    pred[b] = pred[b] or {}; pred[b][a] = true
+  end
+  for id, row in pairs(data.quests) do
+    local pre, preAll = idList(row[12]), idList(row[13])
+    if #pre + #preAll == 1 then link(pre[1] or preAll[1], id) end
+    if row[14] and row[14] > 0 then link(id, row[14]) end
+  end
+  local function only(set)
+    if not set then return nil end
+    local one
+    for k in pairs(set) do if one then return nil end one = k end
+    return one
+  end
+  local function nextRaw(a)
+    local n = data.quests[a][14]
+    if n and n > 0 and data.quests[n] and n ~= a then return n end
+    return only(succ[a])
+  end
+  local function prevRaw(b)
+    local a = only(pred[b])
+    if a then return a end
+    for p in pairs(pred[b] or {}) do -- several lead here: the one that names b as next in chain
+      if data.quests[p][14] == b then if a then return nil end a = p end
+    end
+    return a
+  end
+  local function nextOf(a) local b = nextRaw(a) if b and prevRaw(b) == a then return b end end
+  local function prevOf(b) local a = prevRaw(b) if a and nextRaw(a) == b then return a end end
+  for id in pairs(data.quests) do
+    if not chainPos[id] and not prevOf(id) and nextOf(id) then
+      -- id starts a chain: walk it once and number every quest
+      local list, seen, cur = {}, {}, id
+      while cur and not seen[cur] and #list < 100 do
+        seen[cur] = true
+        list[#list + 1] = cur
+        cur = nextOf(cur)
+      end
+      for i, q in ipairs(list) do chainPos[q] = { i, #list } end
+    end
+  end
+end
+
+-- Position of a quest in its chain: pos, total (nil when it is not part of a linear chain).
+function DB.GetQuestChainPosition(id)
+  if not chainPos then buildChainPositions() end
+  local p = chainPos[id]
+  if p then return p[1], p[2] end
+  return nil
+end
+
+local function ordinal(n)
+  local suffix = "th"
+  if n % 100 < 11 or n % 100 > 13 then suffix = ({ "st", "nd", "rd" })[n % 10] or "th" end
+  return n .. suffix
+end
+-- "2nd of 5" for a quest in a chain, else nil.
+function DB.ChainLabel(id)
+  local pos, total = DB.GetQuestChainPosition(id)
+  if not pos then return nil end
+  return ordinal(pos) .. " of " .. total
 end
 
 -- { before = { {id, rel}, ... }, after = { {id, rel}, ... } }

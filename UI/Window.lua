@@ -16,7 +16,7 @@ local SIDEBAR_W = 270            -- default sidebar width; drag the divider to c
 local SIDEBAR_MIN, DETAILS_MIN = 180, 440
 local PAD_L, PAD_R, GAP = 20, 20, 16 -- window edge, window edge, sidebar-to-details gap
 local TAB_H, TAB_GAP = 22, 4
-local RESULT_RIGHT_W = { items = 62, mobs = 78, quests = 104 } -- right-hand text in result rows
+local RESULT_RIGHT_W = { items = 72, mobs = 78, quests = 104 } -- right-hand text in result rows
 local HISTORY_MAX = 50
 local RESULT_H = 20
 local SOURCE_H = 22
@@ -295,7 +295,8 @@ local function enrichQuestRef(qid, relText, order, roleKey)
     return entry
   end
   entry.quest = q
-  entry.name = q.name .. (q.isNewInForever and " |cff33ff99New|r" or "")
+  local chain = DB.ChainLabel(qid)
+  entry.name = q.name .. (chain and (" |cffd0b070(" .. chain .. ")|r") or "") .. (q.isNewInForever and " |cff33ff99New|r" or "")
   entry.lname = string.lower(q.name)
   entry.level, entry.levelText = q.level, tostring(q.level)
   if roleKey then
@@ -580,7 +581,9 @@ local function refreshResults()
     if r and questsView then
       local q = DB.GetQuest(r.id)
       row.questId = r.id
-      row.left:SetText((q and q.name or r.name) .. " |cff888888[" .. (q and q.level or "?") .. "]|r" .. (q and q.isNewInForever and " |cff33ff99New|r" or ""))
+      local chain = DB.ChainLabel(r.id)
+      row.left:SetText((q and q.name or r.name) .. " |cff888888[" .. (q and q.level or "?") .. "]|r"
+        .. (chain and (" |cffd0b070(" .. chain .. ")|r") or "") .. (q and q.isNewInForever and " |cff33ff99New|r" or ""))
       row.right:SetText((q and SIDE_TAG[q.side] or "") .. " |cff888888" .. (q and q.zoneName or "") .. "|r")
       if state.quest and state.quest.id == r.id then row:LockHighlight() else row:UnlockHighlight() end
       row:Show()
@@ -603,7 +606,14 @@ local function refreshResults()
       local item = DB.GetItem(r.id)
       row.item = item
       row.left:SetText(qcolor(item.name, item.quality))
-      row.right:SetText(item.hasDrops and "" or item.hasVendors and "|cff888888vendor|r" or "|cff666666no drops|r")
+      local tag
+      if item.isQuestItem then tag = "|cffffd100quest item|r"
+      elseif item.hasDrops then tag = ""
+      elseif item.hasVendors then tag = "|cff888888vendor|r"
+      elseif item.isQuestReward then tag = "|cffc8a85aquest reward|r"
+      elseif item.hasCreatedBy then tag = "|cff888888crafted|r"
+      else tag = "|cff666666no drops|r" end
+      row.right:SetText(tag)
       if state.item and state.item.id == item.id then row:LockHighlight() else row:UnlockHighlight() end
       row:Show()
     else
@@ -963,6 +973,8 @@ local function selectQuest(id, restoring)
   if #q.classNames > 0 then parts[#parts + 1] = table.concat(q.classNames, "/") end
   if q.skill then parts[#parts + 1] = q.skill.name .. " " .. q.skill.value end
   if q.repeatable then parts[#parts + 1] = "repeatable" end
+  local chain = DB.ChainLabel(q.id)
+  if chain then parts[#parts + 1] = "|cffd0b070" .. chain .. " in chain|r" end
   local hasGiver = #q.starts.npcs + #q.starts.objects > 0
   frame.header.info:SetText(table.concat(parts, "  ·  ") .. (hasGiver and "  |cff888888click: map|r" or ""))
   selectKind(layoutTabs(function(k) return questKindHasData(q, k) end, state.kind))

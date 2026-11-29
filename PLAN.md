@@ -334,6 +334,12 @@ source badge.
   query word starts one of its words, in any order ("thick clam" -> Thick-shelled Clam,
   "gahrrons bottle" -> Empty Gahrron's Withering Bottle). Apostrophes are ignored and
   hyphens split words, so "thick shelled clam" is an exact match. Items, My Loot and Quests.
+- v0.11.3: result tags. Items: "quest item" (Quest class, starts a quest, or an objective that
+  only drops while on the quest), else "vendor" / "quest reward" / "crafted" / "no drops".
+  Quests: chain position "(2nd of 7)" in results, Chain/Quests tabs, header and chat; same-named
+  steps sorted in chain order. A link follows "next in chain" (or a single follow-up) when the
+  next step has that one predecessor; side quests a step unlocks do not break it. 3,110 quests
+  in chains of 2-19.
 
 ## 4c. Plan: Quests view (built in v0.9 except the quest recorder)
 

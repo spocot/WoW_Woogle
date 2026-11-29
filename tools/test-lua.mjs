@@ -166,6 +166,17 @@ local qs = S.FindQuests("defias brother", 60, "Alliance")
 local foundBrotherhood = false
 for _, q in ipairs(qs) do if q.name == "The Defias Brotherhood" then foundBrotherhood = true end end
 check(foundBrotherhood, "quest word search")
+
+-- chain positions: The Defias Brotherhood is several quests with the same name
+local p65, t65 = DB.GetQuestChainPosition(65)
+local p132, t132 = DB.GetQuestChainPosition(132)
+local p166, t166 = DB.GetQuestChainPosition(166)
+check(p65 and p132 == p65 + 1 and t132 == t65 and p166 == t166 and t166 >= 6, "Defias chain: " .. tostring(p65) .. "," .. tostring(p132) .. "," .. tostring(p166) .. "/" .. tostring(t166))
+check(DB.ChainLabel(132) == (p132 == 2 and "2nd" or p132 .. (p132 == 3 and "rd" or "th")) .. " of " .. t132, "ChainLabel " .. tostring(DB.ChainLabel(132)))
+check(DB.GetQuestChainPosition(176) == nil, "Hogger is not in a chain")
+-- item tags
+check(DB.GetItem(1931).isQuestItem and not DB.GetItem(2589).isQuestItem, "quest item flag (Huge Gnoll Claw vs Linen Cloth)")
+check(DB.GetItem(2041).isQuestReward, "quest reward flag (VanCleef chain reward)")
 check(WoogleDB.rec.objs[1731] and WoogleDB.rec.objs[1731].n == 1, "object loot recorded")
 local st = R.Stats()
 check(st.corpses == 22 and st.newNpcs == 1, "stats corpses=" .. tostring(st.corpses))
@@ -276,12 +287,13 @@ R.RecordMerchant({ npcId = 999003, name = "Test Quartermaster", full = true, rea
 local qm = DB.GetVendors(299996)[1]
 check(qm and qm.price == 80 and qm.maybeDiscounted and qm.fromSeen and not qm.discounted, "maybe discounted without a base")
 `);
-for (const q of ["recorder", "chat 299999", "chat cruel barb", "chat coarse thread", "chat 299998", "chat 2321", "chat 299997"]) {
+for (const q of ["chat quest the defias brotherhood", "recorder", "chat 299999", "chat cruel barb", "chat coarse thread", "chat 299998", "chat 2321", "chat 299997"]) {
   const out = slash(q);
   console.log(`\n/woogle ${q}\n  ` + out.join("\n  "));
   if (q === "chat 299999" && !out.some((l) => /Test Murloc \[12\] \(Elwynn Forest\) 25% \(you 3\/12\)/.test(l))) failed = true;
   if (q === "chat cruel barb" && !out.some((l) => /Edwin VanCleef.*50% \(you 5\/10\)/.test(l))) failed = true;
   if (q === "recorder" && !out.some((l) => /22 corpses from 2 mobs/.test(l))) failed = true;
+  if (q === "chat quest the defias brotherhood" && !out.some((l) => /The Defias Brotherhood \[18\] 1st of \d+/.test(l))) failed = true;
   if (q === "recorder" && !out.some((l) => /7 vendors visited, 11 items on sale/.test(l))) failed = true;
   if (q === "recorder" && !out.some((l) => /reputation discounts seen: Honored 10%/.test(l))) failed = true;
   if (q === "chat 2321" && !out.some((l) => /Amy Davenport \(Redridge Mountains\) 1s \(Mainchar paid 90c at Honored \(-10%\)\)/.test(l))) failed = true;

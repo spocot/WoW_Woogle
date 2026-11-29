@@ -174,6 +174,11 @@ function Search.FindQuests(query, limit, faction)
       if ma ~= mb then return ma end
     end
     if a.level ~= b.level then return a.level < b.level end
+    -- same-named steps of a chain in chain order
+    if a.lname == b.lname then
+      local pa, pb = ns.DB.GetQuestChainPosition(a.id), ns.DB.GetQuestChainPosition(b.id)
+      if pa and pb and pa ~= pb then return pa < pb end
+    end
     return false
   end)
 end

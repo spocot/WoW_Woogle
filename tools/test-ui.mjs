@@ -383,6 +383,22 @@ local foundClam = false
 for _, r in ipairs(visibleRows(F.results)) do if strip(r.left._text) == "Thick-shelled Clam" then foundClam = true end end
 if not foundClam then fail("thick clam should list Thick-shelled Clam") end
 
+-- 19. result tags and chain positions
+UI.Open("huge gnoll claw")
+local tagged
+for _, r in ipairs(visibleRows(F.results)) do if strip(r.left._text) == "Huge Gnoll Claw" then tagged = strip(r.right._text) end end
+if tagged ~= "quest item" then fail("Huge Gnoll Claw should be tagged quest item, got " .. tostring(tagged)) end
+UI.OpenQuests("the defias brotherhood")
+local labels = {}
+for _, r in ipairs(visibleRows(F.results)) do
+  local txt = strip(r.left._text)
+  if txt:find("^The Defias Brotherhood") then labels[#labels + 1] = txt:match("%((%d+%a%a of %d+)%)") or "none" end
+end
+if #labels < 6 then fail("expected the Defias Brotherhood chain in results, got " .. #labels) end
+for _, l in ipairs(labels) do if l == "none" then fail("every Defias Brotherhood quest should show its chain position") end end
+UI.OpenQuests("132")
+if not strip(F.header.info._text):find("2nd of %d+ in chain") then fail("quest header chain position: " .. strip(F.header.info._text)) end
+
 -- 8. empty recorder message
 R.Reset()
 UI.OpenLoot("")
