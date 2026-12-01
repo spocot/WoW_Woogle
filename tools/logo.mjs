@@ -1,6 +1,6 @@
 // Draws the CurseForge logo: a film-noir "Woogle" wordmark (original letterforms, greyscale),
 // venetian-blind light, drop shadow and grain; the second "o" is a magnifying glass.
-//   node logo.mjs  ->  ../art/woogle-logo-400.png (400x400 RGB PNG)
+//   node logo.mjs  ->  ../art/woogle-wordmark-400.png (400x400 RGB PNG; the first CurseForge logo)
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
@@ -163,6 +163,6 @@ const ihdr = Buffer.alloc(13);
 ihdr.writeUInt32BE(W, 0); ihdr.writeUInt32BE(H, 4); ihdr[8] = 8; ihdr[9] = 2;
 const png = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ihdr), chunk("IDAT", zlib.deflateSync(raw, { level: 9 })), chunk("IEND", Buffer.alloc(0))]);
 fs.mkdirSync(path.join(root, "art"), { recursive: true });
-const out = path.join(root, "art", "woogle-logo-400.png");
+const out = path.join(root, "art", "woogle-wordmark-400.png");
 fs.writeFileSync(out, png);
 console.log(`${path.relative(root, out)}: ${W}x${H}, ${(png.length / 1024).toFixed(0)} KB`);

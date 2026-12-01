@@ -17,8 +17,9 @@ node validate.mjs        # parses Data/*.lua back and checks known facts; run af
 npm run all              # full data rebuild: fetch -> extract -> corrections -> build -> validate
 node build.mjs           # rebuild Data/ from the cached inputs only (~1 s)
 npm run package          # dist/Woogle-<version>.zip for a manual CurseForge upload
-node logo.mjs            # redraws art/woogle-logo-400.png (CurseForge logo)
-node icon.mjs            # redraws media/woogle-icon.tga (in-game icon: minimap button, TOC IconTexture) + art preview
+node icon.mjs            # redraws media/woogle-icon.tga (in-game icon: minimap button, TOC IconTexture),
+                         #   art/woogle-logo-400.png (CurseForge logo) and art/woogle-icon-preview.png
+node logo.mjs            # redraws art/woogle-wordmark-400.png (the original noir wordmark, unused)
 ```
 
 There is no linter. Tests are single scripts with inline assertions (Lua `check(...)` / `fail(...)` blocks inside the JS files); to test one thing, add a block to the relevant scenario rather than looking for a test runner. In-game testing by the user is the final check for anything UI- or API-related.

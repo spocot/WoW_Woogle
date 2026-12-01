@@ -29,7 +29,8 @@ repo; parts B to D happen on the CurseForge website, under your own account.
 
 Status: all of part A is done. Licence and credits; author and website
 (<https://github.com/spocot/WoW_Woogle>) in the TOC; `CURSEFORGE.md`; logo
-`art/woogle-logo-400.png` (drawn by `tools/logo.mjs`); `cd tools && npm run package` writes
+`art/woogle-logo-400.png` (drawn by `tools/icon.mjs`, the in-game icon on a noir background; the first
+logo, a wordmark, is `art/woogle-wordmark-400.png` from `tools/logo.mjs`); `cd tools && npm run package` writes
 `dist/Woogle-<version>.zip`; source pushed to GitHub with noreply commit emails. Publishing
 without asking the Questie team was a deliberate choice (see below).
 
