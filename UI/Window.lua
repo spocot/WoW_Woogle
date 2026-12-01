@@ -23,7 +23,8 @@ local SOURCE_H = 22
 local BOTTOM_RESERVE = 54 -- note + credit under the source list
 local COL = { chance = 56, zone = 150, level = 44, req = 36 } -- fixed column widths; name takes the rest
 local QUALITY_HEX = { [0] = "9d9d9d", "ffffff", "1eff00", "0070dd", "a335ee", "ff8000", "e6cc80", "00ccff" }
--- Tabs per view: `label` in Items, `mobLabel` in My Loot, `questLabel` in Quests (nil = not shown there).
+-- Tabs per view: `label` in Items, `mobLabel` in My Loot (nil = not shown there). The Quests view
+-- has no tabs: one Details list with sections (questDetailRows).
 local KINDS = {
   { key = "drops", label = "Dropped by", mobLabel = "Loot" },
   { key = "objs", label = "Contained in", mobLabel = "Gathered" },
@@ -33,11 +34,6 @@ local KINDS = {
   { key = "made", label = "Created By" },
   { key = "used", label = "Used In" },
   { key = "quests", label = "Quests" },
-  { key = "qobj", questLabel = "Objectives" },
-  { key = "qgiv", questLabel = "Givers" },
-  { key = "qchain", questLabel = "Chain" },
-  { key = "qfull", questLabel = "Full Chain" },
-  { key = "qrew", questLabel = "Rewards" },
 }
 -- Column header labels per mode.
 local COLUMN_LABELS = {
@@ -48,11 +44,8 @@ local COLUMN_LABELS = {
   vend = { name = "Vendor", level = "Stock", zone = "Zone", chance = "Price" },
   mobvend = { name = "Item", level = "Stack", zone = "Stock", chance = "Price" },
   quests = { name = "Quest", level = "Lvl", zone = "Zone", chance = "Role" },
-  qobj = { name = "Objective", level = "Lvl", zone = "Where", chance = "Need" },
-  qgiv = { name = "Giver", level = "Role", zone = "Where", chance = "" },
-  qchain = { name = "Quest", level = "Lvl", req = "Req", zone = "Relation", chance = "Side" },
-  qfull = { name = "Quest", level = "Lvl", req = "Req", zone = "Zone", chance = "Step" },
-  qrew = { name = "Reward", level = "Type", zone = "", chance = "Count" },
+  -- quest Details: no column header bar (each section row labels its own columns); Req column shown
+  qdetail = { name = "", level = "", req = "", zone = "", chance = "" },
 }
 local QUEST_ICON = "Interface\\GossipFrame\\AvailableQuestIcon"
 local SIDE_TAG = { [0] = "", [1] = "|cff3399ffA|r", [2] = "|cffff3333H|r" }
@@ -67,7 +60,7 @@ local state = {
   mob = nil,                 -- selected source (My Loot view): { kind = "npc"|"obj", id =, name = }
   quest = nil,               -- selected quest (Quests view), from DB.GetQuest
   kind = "drops",            -- current tab
-  kinds = { items = "drops", mobs = "drops", quests = "qobj" },
+  kinds = { items = "drops", mobs = "drops", quests = "qdetail" },
   query = "", queries = { items = "", mobs = "", quests = "" },
   all = {},                  -- every row of the current item/source and tab, enriched
   sources = {},              -- after filter + sort
@@ -75,10 +68,7 @@ local state = {
   sorts = { src = { key = "chance", desc = true }, used = { key = "level", desc = false },
             made = { key = "level", desc = false }, mob = { key = "chance", desc = true },
             vend = { key = "chance", desc = false }, mobvend = { key = "name", desc = false },
-            quests = { key = "chance", desc = false }, qobj = { key = "order", desc = false },
-            qgiv = { key = "level", desc = false }, qchain = { key = "order", desc = false },
-            qfull = { key = "order", desc = false },
-            qrew = { key = "level", desc = false } },
+            quests = { key = "chance", desc = false }, qdetail = { key = "order", desc = false } },
   filter = { zone = nil, text = "", hideFriendly = false, hideSoD = false, hideOtherFaction = false },
   history = {},              -- { view, id, mobKind, kind, query }, newest last
 }
@@ -478,16 +468,79 @@ local function questRewardRows(q)
   return rows
 end
 
+-- Quest Details: one list in sections. Each section starts with a title row that labels its own
+-- columns and folds the section when clicked (remembered in WoogleDB.ui.questCollapsed).
+local SECTIONS = {
+  obj = { title = "Objectives", level = "Lvl", zone = "Where", right = "Need" },
+  giv = { title = "Givers", level = "Role", zone = "Where", right = "" },
+  rew = { title = "Rewards", level = "Type", zone = "", right = "Count" },
+  chain = { title = "Chain", level = "Lvl", req = "Req", zone = "Zone", right = "Step" },
+  links = { title = "Also linked", level = "Lvl", req = "Req", zone = "Relation", right = "Side" },
+  before = { title = "Before and after", level = "Lvl", req = "Req", zone = "Relation", right = "Side" },
+}
+local SECTION_COLOR = "|cff8a8a8a"
+local function collapsedSections()
+  local ui = db().ui
+  ui.questCollapsed = ui.questCollapsed or {}
+  return ui.questCollapsed
+end
+
+local function questDetailRows(q)
+  local rows, collapsed = {}, collapsedSections()
+  local function section(key, list, note)
+    if #list == 0 then return end
+    local s = SECTIONS[key]
+    local folded = collapsed[key] == true
+    local label = function(t) return (t and t ~= "") and (SECTION_COLOR .. t .. "|r") or "" end
+    rows[#rows + 1] = {
+      isSection = true, section = key, id = 0, order = #rows + 1, zones = {}, located = true, rankName = "",
+      name = SECTION_COLOR .. (folded and "[+] " or "[-] ") .. "|r|cffffd100" .. string.upper(s.title) .. "|r"
+        .. (note and (" " .. SECTION_COLOR .. note .. "|r") or "")
+        .. (folded and (" " .. SECTION_COLOR .. "(" .. #list .. ")|r") or ""),
+      lname = "", level = 0, levelText = label(s.level), reqText = label(s.req), zone = label(s.zone), chance = 0,
+      rightText = label(s.right),
+    }
+    if folded then return end
+    for _, e in ipairs(list) do
+      e.order = #rows + 1
+      e.name = "  " .. e.name
+      rows[#rows + 1] = e
+    end
+  end
+  section("obj", questObjectiveRows(q))
+  section("giv", questGiverRows(q))
+  local rew = questRewardRows(q)
+  local rewNote
+  if #rew == 0 then
+    rew = { { isInfo = true, id = 0, zones = {}, located = true, rankName = "", lname = "", level = 0, levelText = "", zone = "",
+              chance = 0, rightText = "",
+              name = "|cff888888" .. (q.isNewInForever and "Not in any open data yet (new in Forever)" or "None known") .. "|r" } }
+  elseif not q.isNewInForever then
+    rewNote = "(Classic data)"
+  end
+  section("rew", rew, rewNote)
+  local c = DB.GetQuestChainSteps(q.id)
+  local links = questChainRows(q)
+  if c then
+    local full = questFullChainRows(q)
+    section("chain", full, "(" .. #c.steps .. " steps)")
+    local inChain = {}
+    for _, e in ipairs(full) do inChain[e.id] = true end
+    local extra = {}
+    for _, e in ipairs(links) do if not inChain[e.id] then extra[#extra + 1] = e end end
+    section("links", extra)
+  else
+    section("before", links)
+  end
+  return rows
+end
+
 local function buildSources()
   state.all, state.more = {}, 0
   if state.view == "quests" then
     local q = state.quest
     if not q then return end
-    if state.kind == "qobj" then state.all = questObjectiveRows(q)
-    elseif state.kind == "qgiv" then state.all = questGiverRows(q)
-    elseif state.kind == "qchain" then state.all = questChainRows(q)
-    elseif state.kind == "qfull" then state.all = questFullChainRows(q)
-    elseif state.kind == "qrew" then state.all = questRewardRows(q) end
+    state.all = questDetailRows(q)
     return
   end
   if state.view == "items" and state.kind == "quests" then
@@ -739,7 +792,9 @@ local function updateSortArrows()
   setReqColumn(labels.req ~= nil)
   for _, h in ipairs(frame.columns) do
     h.text:SetText(labels[h.key] or "")
-    if h.key == "req" then h:SetShown(labels.req ~= nil) end
+    if mode() == "qdetail" then h:Hide()
+    elseif h.key == "req" then h:SetShown(labels.req ~= nil)
+    else h:Show() end
     if h.key == sort.key then
       h.arrow:Show()
       if sort.desc then h.arrow:SetTexCoord(0, 0.5625, 0, 1) else h.arrow:SetTexCoord(0, 0.5625, 1, 0) end
@@ -787,20 +842,7 @@ local function refreshSources()
   if state.view == "quests" then
     local q = state.quest
     if q then
-      if state.kind == "qobj" then
-        note = (q.text or "") .. (#state.all > 0 and "  |cff888888Click: map for mobs and objects, item view for items.|r" or "")
-      elseif state.kind == "qgiv" then note = "Click a giver to show it on the map."
-      elseif state.kind == "qchain" then note = #state.all > 0 and "Click a quest to open it." or "No known quests before or after this one."
-      elseif state.kind == "qfull" then
-        local pos, total = DB.GetQuestChainPosition(q.id)
-        note = pos and string.format("Step %d of %d. Side quests a step unlocks are indented under it. Click a quest to open it.", pos, total) or ""
-      elseif state.kind == "qrew" then
-        if #state.all == 0 then
-          note = q.isNewInForever and "Rewards for Forever-new quests are not in any open data yet." or "No rewards recorded for this quest."
-        else
-          note = (q.isNewInForever and "" or "|cff888888Item rewards are Classic data.|r ") .. "Click an item to look it up."
-        end
-      end
+      note = "Click a mob or object to pin it, an item to look it up, a quest to open it. Click a section title to fold it."
     end
   elseif state.view == "mobs" then
     if state.mob then
@@ -885,6 +927,8 @@ local function updateFilterControls()
     cb.label:SetText("Hide friendly")
     cb:SetChecked(state.filter.hideFriendly)
   end
+  frame.nameFilter:SetShown(state.view ~= "quests")
+  frame.questText:SetShown(state.view == "quests" and state.quest ~= nil and state.quest.text ~= nil)
   frame.nameFilter:ClearAllPoints()
   if itemsView then
     frame.nameFilter:SetPoint("LEFT", frame.zoneDropdown, "RIGHT", 14, 0)
@@ -911,16 +955,6 @@ local function kindHasData(item, kind)
     or (kind == "quests" and item.hasQuests) or (kind == "vend" and item.hasVendors) or false
 end
 
-local function questKindHasData(q, kind)
-  if not q then return false end
-  if kind == "qobj" then return #q.objectives > 0 or q.text ~= nil end
-  if kind == "qgiv" then return #q.starts.npcs + #q.starts.objects + #q.starts.items + #q.ends.npcs + #q.ends.objects > 0 end
-  if kind == "qchain" then local c = DB.GetQuestChain(q.id) return #c.before + #c.after > 0 end
-  if kind == "qfull" then return DB.GetQuestChainPosition(q.id) ~= nil end
-  if kind == "qrew" then return true end -- always shown, so the note can say rewards are unknown
-  return false
-end
-
 local function mobKindHasData(mob, kind)
   local R = recorder()
   if not R or not mob then return false end
@@ -937,7 +971,7 @@ local function layoutTabs(has, preferred)
   local x, rows = 0, 1
   for i, tab in ipairs(frame.tabs) do
     local k = KINDS[i]
-    local label = (state.view == "mobs" and k.mobLabel) or (state.view == "quests" and k.questLabel) or (state.view == "items" and k.label)
+    local label = (state.view == "mobs" and k.mobLabel) or (state.view == "items" and k.label) or nil
     local show = label ~= nil and has(tab.kind)
     if label then tab:SetText(label) end
     -- size each tab to its label so seven fit on narrow windows
@@ -962,6 +996,17 @@ local function layoutTabs(has, preferred)
   end
   frame.tabRows, frame.tabHas = rows, has
   local fy = -36 - (rows - 1) * (TAB_H + TAB_GAP)
+  if state.view == "quests" then
+    -- no tabs, filters or column headers: the list starts under the quest text (the empty filter
+    -- and header rows overlap the space above it). The list begins 50 px below the filter row's top.
+    local gap = 6
+    if frame.questText:IsShown() then
+      local h = frame.questText:GetStringHeight()
+      if type(h) ~= "number" or h <= 0 then h = 12 end
+      gap = 6 + math.min(h, 40) + 6
+    end
+    fy = 50 - gap
+  end
   frame.filterRow:ClearAllPoints()
   frame.filterRow:SetPoint("TOPLEFT", frame.header, "BOTTOMLEFT", 0, fy)
   frame.filterRow:SetPoint("TOPRIGHT", frame.header, "BOTTOMRIGHT", 0, fy)
@@ -1086,7 +1131,10 @@ local function selectQuest(id, restoring)
   if chain then parts[#parts + 1] = "|cffd0b070" .. chain .. " in chain|r" end
   local hasGiver = #q.starts.npcs + #q.starts.objects > 0
   frame.header.info:SetText(table.concat(parts, "  ·  ") .. (hasGiver and "  |cff888888click: map|r" or ""))
-  selectKind(layoutTabs(function(k) return questKindHasData(q, k) end, state.kind))
+  frame.questText:SetText(q.text or "")
+  frame.questText:SetShown(q.text ~= nil)
+  layoutTabs(function() return false end)
+  selectKind("qdetail")
   refreshResults()
 end
 
@@ -1276,8 +1324,7 @@ end
 
 local SORT_PREFS = { src = "sort", used = "usedSort", made = "madeSort", mob = "mobSort", quests = "itemQuestSort",
                      vend = "vendorSort", mobvend = "mobVendorSort",
-                     qobj = "questObjSort", qgiv = "questGiverSort", qchain = "questChainSort", qrew = "questRewardSort",
-                     qfull = "questFullChainSort" }
+                   }
 
 local function restoreLayout()
   local w = db().window
@@ -1714,6 +1761,17 @@ local function build()
   header:Hide()
   frame.header = header
 
+  -- quest text (Quests view): up to three wrapped lines under the header, where tabs sit elsewhere
+  local questText = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+  questText:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 4, -6)
+  questText:SetPoint("TOPRIGHT", header, "BOTTOMRIGHT", -4, -6)
+  questText:SetJustifyH("LEFT")
+  questText:SetJustifyV("TOP")
+  if questText.SetMaxLines then questText:SetMaxLines(3) end
+  questText:SetTextColor(0.85, 0.82, 0.7)
+  questText:Hide()
+  frame.questText = questText
+
   -- tabs
   frame.tabs = {}
   local prev
@@ -1835,6 +1893,14 @@ local function build()
     function(row)
       local e = row.entry
       if not e then return end
+      if e.isSection then
+        local c = collapsedSections()
+        c[e.section] = not c[e.section] or nil
+        buildSources()
+        rebuildSourceView(false)
+        return
+      end
+      if e.isInfo then return end
       if e.isLoot or e.isReward or e.isSold then
         if IsModifiedClick("CHATLINK") and e.item then ChatEdit_InsertLink(itemLink(e.item)) return end
         openItemFromOther(e.id)
@@ -1875,7 +1941,10 @@ local function build()
       local e = row.entry
       if not e then return end
       GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
-      if e.isLoot then lootTooltip(e)
+      if e.isSection then
+        GameTooltip:SetText(collapsedSections()[e.section] and "Click to show this section" or "Click to fold this section", 1, 1, 1)
+      elseif e.isInfo then GameTooltip:SetText(e.name, 1, 1, 1)
+      elseif e.isLoot then lootTooltip(e)
       elseif e.isVendor then vendorTooltip(e)
       elseif e.isSold then
         if e.item and not e.item.recordedOnly then GameTooltip:SetItemByID(e.id) else GameTooltip:SetText(e.name, 1, 1, 1) end

@@ -211,33 +211,61 @@ nameCol._scripts.OnClick(nameCol)
 rows = visibleRows(F.sources)
 if not strip(rows[1].left._text):find("Test Fin") then fail("name sort descending") end
 
--- 9. Quests view: open by id, header, objectives, givers, rewards
+-- 9. Quests view: one Details list in sections, no tabs or column headers
 local function tab(kind) for _, t in ipairs(F.tabs) do if t.kind == kind and t._shown then return t end end end
 local function clickTab(kind) local t = tab(kind) if not t then fail("tab " .. kind .. " not shown") end t._scripts.OnClick(t) end
-local function rowTexts() local out = {} for _, r in ipairs(visibleRows(F.sources)) do out[#out + 1] = strip(r.left._text) .. " | " .. strip(r.lvl._text) .. " | " .. strip(r.mid._text) .. " | " .. strip(r.right._text) end return out end
+local function rowText(r) return strip(r.left._text) .. " | " .. strip(r.lvl._text) .. " | " .. strip(r.mid._text) .. " | " .. strip(r.right._text) end
+local function rowTexts() local out = {} for _, r in ipairs(visibleRows(F.sources)) do out[#out + 1] = rowText(r) end return out end
+-- a tall list so every section is on screen
+F.sourcesPanel._h = 1600
+F.sourcesPanel._scripts.OnSizeChanged(F.sourcesPanel)
+-- { [sectionKey] = { header = row, rows = { row, ... } } }
+local function details()
+  local out, cur = {}, nil
+  for _, r in ipairs(visibleRows(F.sources)) do
+    if r.entry.isSection then cur = r.entry.section out[cur] = { header = r, rows = {} }
+    elseif cur then table.insert(out[cur].rows, r) end
+  end
+  return out
+end
+local function texts(sec) local out = {} for _, r in ipairs(sec and sec.rows or {}) do out[#out + 1] = rowText(r) end return out end
 UI.OpenQuests("176")
 if strip(F.header.name._text) ~= 'WANTED: "Hogger"' then fail("quest header " .. strip(F.header.name._text)) end
 local info = strip(F.header.info._text)
 if not info:find("Level 11") or not info:find("Alliance") or not info:find("Elwynn Forest") then fail("quest info " .. info) end
-if not tab("qobj") or not tab("qgiv") or not tab("qrew") then fail("quest tabs missing") end
-if tab("drops") or tab("used") then fail("item tabs must not show in the Quests view") end
-local t = rowTexts()
+for _, t in ipairs(F.tabs) do if t._shown then fail("no tabs in the Quests view, got " .. t.kind) end end
+for _, h in ipairs(F.columns) do if h._shown then fail("no column headers in quest Details, got " .. h.key) end end
+if F.nameFilter._shown then fail("no name filter in quest Details") end
+if not F.questText._shown or not strip(F.questText._text):find("Hogger") then fail("quest text under the header: " .. strip(F.questText._text)) end
+local d = details()
+local t = texts(d.obj)
 if #t ~= 1 or not t[1]:find("Huge Gnoll Claw") or not t[1]:find("x1$") or not t[1]:find("dropped by 1 mob") then fail("objectives: " .. table.concat(t, " / ")) end
-if strip(F.columns[1].text._text) ~= "Need" then fail("objective column label " .. strip(F.columns[1].text._text)) end
-clickTab("qgiv")
-t = rowTexts()
+if not rowText(d.obj.header):find("OBJECTIVES | Lvl | Where | Need") then fail("objectives section labels: " .. rowText(d.obj.header)) end
+t = texts(d.giv)
 if #t ~= 3 or not t[1]:find("Wanted Poster | Start") or not t[3]:find("Marshal Dughan | End") then fail("givers: " .. table.concat(t, " / ")) end
-clickTab("qrew")
-t = rowTexts()
+t = texts(d.rew)
 if #t ~= 4 or not t[1]:find("Footman Tunic | Choice") or not t[4]:find("Stormwind | Reputation |  | %+250") then fail("rewards: " .. table.concat(t, " / ")) end
+if not strip(d.rew.header.left._text):find("Classic data") then fail("reward section notes Classic data") end
+if d.chain then fail("Hogger is not in a chain") end
+-- sections fold and stay folded
+click(d.giv.header)
+d = details()
+if #d.giv.rows ~= 0 or not strip(d.giv.header.left._text):find("%[%+%] GIVERS %(3%)") or not WoogleDB.ui.questCollapsed.giv then fail("folding Givers") end
+hover(d.giv.header)
+UI.OpenQuests("2")
+if #details().giv.rows ~= 0 then fail("a folded section stays folded on the next quest") end
+UI.OpenQuests("176")
+click(details().giv.header)
+if #details().giv.rows ~= 3 or WoogleDB.ui.questCollapsed.giv then fail("unfolding Givers") end
 
 -- 10. reward -> Items view and back; objective item -> its Quests tab -> back to the quest
-click(visibleRows(F.sources)[1])
+click(details().rew.rows[1])
 if strip(F.header.name._text) ~= "Footman Tunic" then fail("reward click should open the item, got " .. strip(F.header.name._text)) end
+if F.questText._shown then fail("quest text hidden in the Items view") end
+for _, h in ipairs(F.columns) do if h.key ~= "req" and not h._shown then fail("column headers back in the Items view: " .. h.key) end end
 F.back._scripts.OnClick(F.back)
 if strip(F.header.name._text) ~= 'WANTED: "Hogger"' then fail("back should return to Hogger") end
-clickTab("qobj")
-click(visibleRows(F.sources)[1])
+click(details().obj.rows[1])
 if strip(F.header.name._text) ~= "Huge Gnoll Claw" then fail("objective item click") end
 clickTab("quests")
 t = rowTexts()
@@ -247,12 +275,19 @@ if strip(F.header.name._text) ~= 'WANTED: "Hogger"' then fail("item quests row s
 F.back._scripts.OnClick(F.back)
 if strip(F.header.name._text) ~= "Huge Gnoll Claw" then fail("back to the claw") end
 
--- 11. chain tab navigation
+-- 11. chain links: everything the old Chain tab listed is still reachable
 UI.OpenQuests("2")
-clickTab("qchain")
-t = rowTexts()
-if #t ~= 2 or not t[1]:find("The Ashenvale Hunt") or not t[1]:find("before: requires") or not t[2]:find("after: unlocks") then fail("chain: " .. table.concat(t, " / ")) end
-click(visibleRows(F.sources)[2])
+d = details()
+local hunt, ashen
+for _, key in ipairs({ "chain", "links", "before" }) do
+  for _, r in ipairs(d[key] and d[key].rows or {}) do
+    local txt = strip(r.left._text)
+    if txt:find("The Hunt Completed") then hunt = r end
+    if txt:find("The Ashenvale Hunt") then ashen = r end
+  end
+end
+if not hunt or not ashen then fail("Sharptalon's Claw should link The Ashenvale Hunt and The Hunt Completed") end
+click(hunt)
 if strip(F.header.name._text) ~= "The Hunt Completed" then fail("chain click, got " .. strip(F.header.name._text)) end
 F.back._scripts.OnClick(F.back)
 if strip(F.header.name._text) ~= "Sharptalon's Claw" then fail("back from chain") end
@@ -260,8 +295,10 @@ if strip(F.header.name._text) ~= "Sharptalon's Claw" then fail("back from chain"
 -- 12. Forever-new quest: tag and reward note; search ranks your faction first
 UI.OpenQuests("an ancient grudge")
 if not strip(F.header.name._text):find("An Ancient Grudge") or not strip(F.header.name._text):find("New in Forever") then fail("forever quest header") end
-clickTab("qrew")
-if not strip(F.sourceNote._text):find("not in any open data") then fail("forever reward note: " .. strip(F.sourceNote._text)) end
+t = texts(details().rew)
+if #t ~= 1 or not t[1]:find("Not in any open data yet") then fail("forever reward note: " .. table.concat(t, " / ")) end
+click(details().rew.rows[1]) -- info rows do nothing
+if not strip(F.header.name._text):find("An Ancient Grudge") then fail("info row click must not navigate") end
 UI.OpenQuests("defias")
 res = visibleRows(F.results)
 if #res < 2 then fail("defias quest search") end
@@ -399,64 +436,52 @@ for _, l in ipairs(labels) do if l == "none" then fail("every Defias Brotherhood
 UI.OpenQuests("132")
 if not strip(F.header.info._text):find("2nd of %d+ in chain") then fail("quest header chain position: " .. strip(F.header.info._text)) end
 
--- 20. Full Chain tab: every step of the Defias chain, the open quest highlighted, side quests indented
+-- 20. Chain section: every step of the Defias chain, the open quest highlighted, side quests indented
 UI.OpenQuests("135")
-if not tab("qfull") or strip(tab("qfull")._text) ~= "Full Chain" then fail("Full Chain tab missing") end
-clickTab("qfull")
-if colLabel("chance") ~= "Step" then fail("Full Chain column label") end
+d = details()
+if not d.chain or not strip(d.chain.header.left._text):find("CHAIN %(7 steps%)") then fail("chain section header") end
 local steps, current, side = {}, nil, 0
-for _, r in ipairs(visibleRows(F.sources)) do
+for _, r in ipairs(d.chain.rows) do
   local name, step = strip(r.left._text), strip(r.right._text)
   if step:match("^%d+%a%a$") then steps[#steps + 1] = step end
-  if name:find("^> ") then current = name .. " | " .. step end
+  if name:find("^  > ") then current = name .. " | " .. step end
   if step == "side" then side = side + 1 end
 end
-if table.concat(steps, ",") ~= "1st,2nd,3rd,4th,5th,6th,7th" then fail("Full Chain steps: " .. table.concat(steps, ",")) end
-if current ~= "> The Defias Brotherhood | 3rd" then fail("current step highlight: " .. tostring(current)) end
+if table.concat(steps, ",") ~= "1st,2nd,3rd,4th,5th,6th,7th" then fail("chain steps: " .. table.concat(steps, ",")) end
+if current ~= "  > The Defias Brotherhood | 3rd" then fail("current step highlight: " .. tostring(current)) end
 if side < 1 then fail("Red Silk Bandanas should show as a side quest") end
-if not strip(F.sourceNote._text):find("Step 3 of 7") then fail("Full Chain note: " .. strip(F.sourceNote._text)) end
--- clicking a step opens it and keeps the Full Chain tab
 local seventh
-for _, r in ipairs(visibleRows(F.sources)) do if strip(r.right._text) == "7th" then seventh = r end end
+for _, r in ipairs(d.chain.rows) do if strip(r.right._text) == "7th" then seventh = r end end
 click(seventh)
-if F.header.name._text == "" or not strip(F.header.info._text):find("7th of 7") then fail("clicking 7th should open it: " .. strip(F.header.info._text)) end
-if not tab("qfull") then fail("Full Chain tab should stay") end
+if not strip(F.header.info._text):find("7th of 7") then fail("clicking 7th should open it: " .. strip(F.header.info._text)) end
 local cur7
-for _, r in ipairs(visibleRows(F.sources)) do if strip(r.left._text):find("^> ") then cur7 = strip(r.right._text) end end
+for _, r in ipairs(details().chain.rows) do if strip(r.left._text):find("^  > ") then cur7 = strip(r.right._text) end end
 if cur7 ~= "7th" then fail("highlight should move to 7th, got " .. tostring(cur7)) end
 F.back._scripts.OnClick(F.back)
 if not strip(F.header.info._text):find("3rd of 7") then fail("back to the 3rd step") end
-UI.OpenQuests("176")
-if tab("qfull") then fail("Hogger is not in a chain: no Full Chain tab") end
+click(details().chain.header)
+if details().chain and #details().chain.rows ~= 0 then fail("folding the chain") end
+click(details().chain.header)
 
--- 21. Req column on Chain / Full Chain; completed and in-log quests are marked
+-- 21. Req column in quest Details; completed and in-log quests are marked
 C_QuestLog = {
   IsQuestFlaggedCompleted = function(id) return id == 65 end,
   IsOnQuest = function(id) return id == 132 end,
 }
 UnitLevel = function() return 12 end
 UI.OpenQuests("135")
-clickTab("qfull")
-if colLabel("req") ~= "Req" then fail("Req column label on Full Chain") end
-local reqHeader
-for _, h in ipairs(F.columns) do if h.key == "req" then reqHeader = h end end
-if not reqHeader._shown then fail("Req header should show on Full Chain") end
+d = details()
+if strip(d.chain.header.req._text) ~= "Req" then fail("chain section labels the Req column") end
 local byStep = {}
-for _, r in ipairs(visibleRows(F.sources)) do byStep[strip(r.right._text)] = r end
+for _, r in ipairs(d.chain.rows) do byStep[strip(r.right._text)] = r end
 local first, second, third = byStep["1st"], byStep["2nd"], byStep["3rd"]
 if not first or not first.left._text:find("ReadyCheck%-Ready") then fail("completed step should carry the check mark: " .. tostring(first and first.left._text)) end
 if not second or not second.left._text:find("ReadyCheck%-Waiting") then fail("in-log step should carry the waiting mark") end
 if third.left._text:find("ReadyCheck") then fail("a step you have not started has no mark") end
 if strip(first.req._text) ~= "14" or not first.req._text:find("ff5555") or not first.req._shown then fail("Req 14 in red for a level 12 character: " .. first.req._text) end
 UnitLevel = function() return 20 end
-clickTab("qfull")
-for _, r in ipairs(visibleRows(F.sources)) do if strip(r.right._text) == "1st" and r.req._text ~= "14" then fail("Req not red at level 20: " .. r.req._text) end end
-local reqCol
-for _, h in ipairs(F.columns) do if h.key == "req" then reqCol = h end end
-reqCol._scripts.OnClick(reqCol)
-clickTab("qchain")
-if colLabel("req") ~= "Req" then fail("Req column on Chain") end
-if not strip(visibleRows(F.sources)[1].left._text):find("ReadyCheck") then fail("Chain rows carry status marks") end
+UI.OpenQuests("135")
+for _, r in ipairs(details().chain.rows) do if strip(r.right._text) == "1st" and r.req._text ~= "14" then fail("Req not red at level 20: " .. r.req._text) end end
 UI.OpenQuests("65")
 if not strip(F.header.info._text):find("completed") then fail("header shows completed: " .. strip(F.header.info._text)) end
 UI.OpenQuests("132")
@@ -464,9 +489,13 @@ if not strip(F.header.info._text):find("in your log") then fail("header shows in
 hover(visibleRows(F.results)[1])
 UI.Open("coarse thread")
 clickTab("vend")
-if reqHeader._shown then fail("Req header hidden outside quest chains") end
-if visibleRows(F.sources)[1].req._shown then fail("Req cells hidden outside quest chains") end
+local reqHeader
+for _, h in ipairs(F.columns) do if h.key == "req" then reqHeader = h end end
+if reqHeader._shown then fail("Req header hidden outside quest Details") end
+if visibleRows(F.sources)[1].req._shown then fail("Req cells hidden outside quest Details") end
 C_QuestLog, UnitLevel = nil, nil
+F.sourcesPanel._h = 286
+F.sourcesPanel._scripts.OnSizeChanged(F.sourcesPanel)
 
 -- 8. empty recorder message
 R.Reset()
