@@ -24,7 +24,7 @@ local BOTTOM_RESERVE = 54 -- note + credit under the source list
 local COL = { chance = 56, zone = 150, level = 44, req = 36 } -- fixed column widths; name takes the rest
 local QUALITY_HEX = { [0] = "9d9d9d", "ffffff", "1eff00", "0070dd", "a335ee", "ff8000", "e6cc80", "00ccff" }
 -- Tabs per view: `label` in Items, `mobLabel` in My Loot (nil = not shown there). The Quests view
--- has no tabs: one Details list with sections (questDetailRows).
+-- has no tabs: a grid of panels (renderQuestGrid) replaces the list while a quest is shown.
 local KINDS = {
   { key = "drops", label = "Dropped by", mobLabel = "Loot" },
   { key = "objs", label = "Contained in", mobLabel = "Gathered" },
@@ -406,14 +406,7 @@ local function questGiverRows(q)
   return rows
 end
 
-local function questChainRows(q)
-  local rows, chain = {}, DB.GetQuestChain(q.id)
-  for i, e in ipairs(chain.before) do rows[#rows + 1] = enrichQuestRef(e.id, "|cff888888before:|r " .. e.rel, i) end
-  for i, e in ipairs(chain.after) do rows[#rows + 1] = enrichQuestRef(e.id, "|cff888888after:|r " .. e.rel, 100 + i) end
-  return rows
-end
-
--- Full Chain tab: every step in order, the selected quest highlighted; quests that lead into
+-- Chain panel: every step in order, the selected quest highlighted; quests that lead into
 -- the chain come first and side quests a step unlocks are indented under it.
 local function questFullChainRows(q)
   local rows = {}
@@ -468,71 +461,221 @@ local function questRewardRows(q)
   return rows
 end
 
--- Quest Details: one list in sections. Each section starts with a title row that labels its own
--- columns and folds the section when clicked (remembered in WoogleDB.ui.questCollapsed).
-local SECTIONS = {
-  obj = { title = "Objectives", level = "Lvl", zone = "Where", right = "Need" },
-  giv = { title = "Givers", level = "Role", zone = "Where", right = "" },
-  rew = { title = "Rewards", level = "Type", zone = "", right = "Count" },
-  chain = { title = "Chain", level = "Lvl", req = "Req", zone = "Zone", right = "Step" },
-  links = { title = "Also linked", level = "Lvl", req = "Req", zone = "Relation", right = "Side" },
-  before = { title = "Before and after", level = "Lvl", req = "Req", zone = "Relation", right = "Side" },
+---------------------------------------------------------------- quest grid (Quests view)
+-- Four fixed panels so each kind of information has its own place: Objectives, Givers and
+-- Rewards stacked on the left (sized to their content), Chain on the right at full height.
+-- Each panel has its own title, column labels and scrolling; rows reuse the list's row models
+-- and click/tooltip handlers.
+local GRID_ROW_H, GRID_TITLE_H, GRID_GAP, GRID_SCROLL_W = 18, 24, 8, 20
+local QUEST_PANELS = {
+  obj = { title = "Objectives", empty = "No objectives listed",
+          cols = { { key = "zone", label = "Where", w = 100 }, { key = "right", label = "Need", w = 32 } } },
+  giv = { title = "Givers", empty = "Unknown",
+          cols = { { key = "zone", label = "Where", w = 100 }, { key = "lvl", label = "Role", w = 34 } } },
+  rew = { title = "Rewards", empty = "None known",
+          cols = { { key = "lvl", label = "Type", w = 62 }, { key = "right", label = "Count", w = 36 } } },
+  chain = { title = "Chain", empty = "Not part of a chain",
+            cols = { { key = "lvl", label = "Lvl", w = 24 }, { key = "req", label = "Req", w = 26 }, { key = "right", label = "Step", w = 58 } } },
 }
-local SECTION_COLOR = "|cff8a8a8a"
-local function collapsedSections()
-  local ui = db().ui
-  ui.questCollapsed = ui.questCollapsed or {}
-  return ui.questCollapsed
+local LEFT_PANELS = { "obj", "giv", "rew" }
+
+local function cellText(e, key)
+  if key == "zone" then return e.zone or "" end
+  if key == "lvl" then return e.levelText or "" end
+  if key == "req" then return e.reqText or "" end
+  return e.rightText or ""
 end
 
-local function questDetailRows(q)
-  local rows, collapsed = {}, collapsedSections()
-  local function section(key, list, note)
-    if #list == 0 then return end
-    local s = SECTIONS[key]
-    local folded = collapsed[key] == true
-    local label = function(t) return (t and t ~= "") and (SECTION_COLOR .. t .. "|r") or "" end
-    rows[#rows + 1] = {
-      isSection = true, section = key, id = 0, order = #rows + 1, zones = {}, located = true, rankName = "",
-      name = SECTION_COLOR .. (folded and "[+] " or "[-] ") .. "|r|cffffd100" .. string.upper(s.title) .. "|r"
-        .. (note and (" " .. SECTION_COLOR .. note .. "|r") or "")
-        .. (folded and (" " .. SECTION_COLOR .. "(" .. #list .. ")|r") or ""),
-      lname = "", level = 0, levelText = label(s.level), reqText = label(s.req), zone = label(s.zone), chance = 0,
-      rightText = label(s.right),
-    }
-    if folded then return end
-    for _, e in ipairs(list) do
-      e.order = #rows + 1
-      e.name = "  " .. e.name
-      rows[#rows + 1] = e
+-- right-edge offset of each column inside a row (columns are right-aligned, name takes the rest)
+local function panelColumnOffsets(spec)
+  local offs, off = {}, 2
+  for i = #spec.cols, 1, -1 do offs[i] = off off = off + spec.cols[i].w + 4 end
+  return offs, off
+end
+
+local function infoRow(text)
+  return { isInfo = true, id = 0, zones = {}, located = true, rankName = "", lname = "", level = 0, levelText = "",
+           zone = "", chance = 0, rightText = "", name = "|cff888888" .. text .. "|r" }
+end
+
+local function refreshPanel(p)
+  local total = #p.data
+  FauxScrollFrame_Update(p.scroll, total, p.visible, GRID_ROW_H)
+  local offset = FauxScrollFrame_GetOffset(p.scroll)
+  for i = 1, p.visible do
+    local row, e = p.rows[i], p.data[i + offset]
+    row.entry = e
+    if e then
+      row.left:SetText(e.name or "")
+      for ci, c in ipairs(p.spec.cols) do row.cells[ci]:SetText(cellText(e, c.key)) end
+      row:Show()
+    else
+      row:Hide()
     end
   end
-  section("obj", questObjectiveRows(q))
-  section("giv", questGiverRows(q))
-  local rew = questRewardRows(q)
-  local rewNote
-  if #rew == 0 then
-    rew = { { isInfo = true, id = 0, zones = {}, located = true, rankName = "", lname = "", level = 0, levelText = "", zone = "",
-              chance = 0, rightText = "",
-              name = "|cff888888" .. (q.isNewInForever and "Not in any open data yet (new in Forever)" or "None known") .. "|r" } }
-  elseif not q.isNewInForever then
-    rewNote = "(Classic data)"
+  p.empty:SetShown(total == 0)
+end
+
+local function ensurePanelRows(p, n)
+  local offs, nameOff = panelColumnOffsets(p.spec)
+  for i = #p.rows + 1, n do
+    local b = CreateFrame("Button", nil, p.body)
+    b:SetHeight(GRID_ROW_H)
+    b:SetPoint("TOPLEFT", p.body, "TOPLEFT", 0, -(i - 1) * GRID_ROW_H)
+    b:SetPoint("TOPRIGHT", p.body, "TOPRIGHT", -GRID_SCROLL_W, -(i - 1) * GRID_ROW_H)
+    b:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+    b.left = b:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    b.left:SetPoint("LEFT", 4, 0)
+    b.left:SetPoint("RIGHT", b, "RIGHT", -nameOff, 0)
+    b.left:SetJustifyH("LEFT")
+    if b.left.SetWordWrap then b.left:SetWordWrap(false) end
+    b.cells = {}
+    for ci, c in ipairs(p.spec.cols) do
+      local fs = b:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+      fs:SetPoint("RIGHT", b, "RIGHT", -offs[ci], 0)
+      fs:SetWidth(c.w)
+      fs:SetJustifyH("LEFT")
+      if fs.SetWordWrap then fs:SetWordWrap(false) end
+      fs:SetTextColor(0.8, 0.8, 0.8)
+      b.cells[ci] = fs
+    end
+    b:SetScript("OnClick", function(self) if p.onClick then p.onClick(self) end end)
+    b:SetScript("OnEnter", function(self) if p.onEnter then p.onEnter(self) end end)
+    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    p.rows[i] = b
   end
-  section("rew", rew, rewNote)
-  local c = DB.GetQuestChainSteps(q.id)
-  local links = questChainRows(q)
-  if c then
-    local full = questFullChainRows(q)
-    section("chain", full, "(" .. #c.steps .. " steps)")
-    local inChain = {}
-    for _, e in ipairs(full) do inChain[e.id] = true end
-    local extra = {}
-    for _, e in ipairs(links) do if not inChain[e.id] then extra[#extra + 1] = e end end
-    section("links", extra)
+  for i = n + 1, #p.rows do p.rows[i]:Hide() end
+  p.visible = n
+end
+
+local function makeQuestPanel(parent, key)
+  local spec = QUEST_PANELS[key]
+  local p = CreateFrame("Frame", nil, parent, "BackdropTemplate")
+  if p.SetBackdrop then
+    p:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+                    tile = true, tileSize = 16, edgeSize = 12, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
+    p:SetBackdropColor(0.05, 0.05, 0.05, 0.85)
+    p:SetBackdropBorderColor(0.5, 0.44, 0.3, 0.9)
+  end
+  p.key, p.spec, p.data, p.rows, p.visible = key, spec, {}, {}, 0
+  p.title = p:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+  p.title:SetPoint("TOPLEFT", 9, -7)
+  p.title:SetText(spec.title)
+  p.labels = {}
+  local offs = panelColumnOffsets(spec)
+  for ci, c in ipairs(spec.cols) do
+    local fs = p:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+    fs:SetPoint("TOPRIGHT", p, "TOPRIGHT", -(4 + GRID_SCROLL_W + offs[ci]), -9)
+    fs:SetWidth(c.w)
+    fs:SetJustifyH("LEFT")
+    fs:SetText(c.label)
+    p.labels[ci] = fs
+  end
+  p.body = CreateFrame("Frame", nil, p)
+  p.body:SetPoint("TOPLEFT", 4, -GRID_TITLE_H)
+  p.body:SetPoint("BOTTOMRIGHT", -4, 4)
+  p.scroll = CreateFrame("ScrollFrame", "WoogleQuestPanel_" .. key, p.body, "FauxScrollFrameTemplate")
+  p.scroll:SetPoint("TOPLEFT", 0, 0)
+  p.scroll:SetPoint("BOTTOMRIGHT", -GRID_SCROLL_W, 0)
+  p.scroll:SetScript("OnVerticalScroll", function(self, offset)
+    FauxScrollFrame_OnVerticalScroll(self, offset, GRID_ROW_H, function() refreshPanel(p) end)
+  end)
+  p.empty = p.body:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+  p.empty:SetPoint("TOPLEFT", 6, -3)
+  p.empty:SetText(spec.empty)
+  p.empty:Hide()
+  return p
+end
+
+-- Left panels get heights for their rows (shrunk to fit, Rewards takes what is left);
+-- Chain fills the right column.
+local function layoutQuestGrid()
+  local g = frame.questGrid
+  local P = g.panels
+  local w, h = g:GetWidth(), g:GetHeight()
+  if type(w) ~= "number" or w <= 0 then w = 560 end
+  if type(h) ~= "number" or h <= 0 then h = 400 end
+  local leftW = math.floor((w - GRID_GAP) / 2)
+  P.chain:ClearAllPoints()
+  P.chain:SetPoint("TOPRIGHT", g, "TOPRIGHT", 0, 0)
+  P.chain:SetPoint("BOTTOMRIGHT", g, "BOTTOMRIGHT", 0, 0)
+  P.chain:SetWidth(w - leftW - GRID_GAP)
+  local want, total = {}, 0
+  for _, k in ipairs(LEFT_PANELS) do
+    want[k] = GRID_TITLE_H + 8 + math.max(1, #P[k].data) * GRID_ROW_H
+    total = total + want[k]
+  end
+  local avail = h - GRID_GAP * (#LEFT_PANELS - 1)
+  local scale = total > avail and avail / total or 1
+  local minH = GRID_TITLE_H + 8 + GRID_ROW_H
+  local y = 0
+  for i, k in ipairs(LEFT_PANELS) do
+    local ph = math.max(minH, math.floor(want[k] * scale))
+    if i == #LEFT_PANELS then ph = math.max(minH, h - y) end
+    P[k]:ClearAllPoints()
+    P[k]:SetPoint("TOPLEFT", g, "TOPLEFT", 0, -y)
+    P[k]:SetSize(leftW, ph)
+    P[k].height = ph
+    y = y + ph + GRID_GAP
+  end
+  P.chain.height = h
+  for _, p in pairs(P) do
+    ensurePanelRows(p, math.max(1, math.floor((p.height - GRID_TITLE_H - 6) / GRID_ROW_H)))
+    refreshPanel(p)
+  end
+end
+
+local SHORT_REL = { requires = "requires", ["requires one"] = "requires one", ["requires all"] = "requires all",
+                    previous = "previous", breadcrumb = "breadcrumb", next = "next", unlocks = "unlocks", ["leads to"] = "leads to" }
+local function linkRow(id, rel, before, order)
+  local e = enrichQuestRef(id, nil, order)
+  e.rightText = (before and "|cff9a9a9a" or "|cff7fc97f") .. (SHORT_REL[rel] or rel) .. "|r"
+  return e
+end
+
+local function renderQuestGrid(q)
+  local g = frame.questGrid
+  local P = g.panels
+  g:ClearAllPoints()
+  if frame.questText:IsShown() then
+    g:SetPoint("TOPLEFT", frame.questText, "BOTTOMLEFT", -4, -8)
   else
-    section("before", links)
+    g:SetPoint("TOPLEFT", frame.header, "BOTTOMLEFT", 0, -8)
   end
-  return rows
+  g:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -PAD_R, BOTTOM_RESERVE)
+  P.obj.data = questObjectiveRows(q)
+  P.giv.data = questGiverRows(q)
+  local rew = questRewardRows(q)
+  if #rew == 0 then
+    rew = q.isNewInForever and { infoRow("Not in any open data yet (new in Forever)") } or {}
+    P.rew.title:SetText("Rewards")
+  else
+    P.rew.title:SetText("Rewards" .. (q.isNewInForever and "" or " |cff888888(Classic data)|r"))
+  end
+  P.rew.data = rew
+  local chain = DB.GetQuestChain(q.id)
+  local c = DB.GetQuestChainSteps(q.id)
+  local data = {}
+  if c then
+    data = questFullChainRows(q)
+    P.chain.title:SetText("Chain |cff888888(" .. #c.steps .. " steps)|r")
+    local inChain = {}
+    for _, e in ipairs(data) do inChain[e.id] = true end
+    local extra = {}
+    for i, e in ipairs(chain.before) do if not inChain[e.id] then extra[#extra + 1] = linkRow(e.id, e.rel, true, 1000 + i) end end
+    for i, e in ipairs(chain.after) do if not inChain[e.id] then extra[#extra + 1] = linkRow(e.id, e.rel, false, 2000 + i) end end
+    if #extra > 0 then
+      data[#data + 1] = infoRow("Also linked:")
+      for _, e in ipairs(extra) do data[#data + 1] = e end
+    end
+  else
+    P.chain.title:SetText((#chain.before + #chain.after > 0) and "Before and after" or "Chain")
+    for i, e in ipairs(chain.before) do data[#data + 1] = linkRow(e.id, e.rel, true, i) end
+    for i, e in ipairs(chain.after) do data[#data + 1] = linkRow(e.id, e.rel, false, 100 + i) end
+  end
+  P.chain.data = data
+  for _, p in pairs(P) do FauxScrollFrame_SetOffset(p.scroll, 0) end
+  layoutQuestGrid()
 end
 
 local function buildSources()
@@ -540,8 +683,7 @@ local function buildSources()
   if state.view == "quests" then
     local q = state.quest
     if not q then return end
-    state.all = questDetailRows(q)
-    return
+    return -- shown in the quest grid (renderQuestGrid)
   end
   if state.view == "items" and state.kind == "quests" then
     if not state.item then return end
@@ -842,7 +984,7 @@ local function refreshSources()
   if state.view == "quests" then
     local q = state.quest
     if q then
-      note = "Click a mob or object to pin it, an item to look it up, a quest to open it. Click a section title to fold it."
+      note = "Click a mob or object to pin it, an item to look it up, a quest to open it."
     end
   elseif state.view == "mobs" then
     if state.mob then
@@ -927,8 +1069,11 @@ local function updateFilterControls()
     cb.label:SetText("Hide friendly")
     cb:SetChecked(state.filter.hideFriendly)
   end
-  frame.nameFilter:SetShown(state.view ~= "quests")
-  frame.questText:SetShown(state.view == "quests" and state.quest ~= nil and state.quest.text ~= nil)
+  local questsView = state.view == "quests"
+  frame.nameFilter:SetShown(not questsView)
+  frame.questText:SetShown(questsView and state.quest ~= nil and state.quest.text ~= nil)
+  frame.sourcesPanel:SetShown(not questsView)
+  frame.questGrid:SetShown(questsView and state.quest ~= nil)
   frame.nameFilter:ClearAllPoints()
   if itemsView then
     frame.nameFilter:SetPoint("LEFT", frame.zoneDropdown, "RIGHT", 14, 0)
@@ -996,17 +1141,6 @@ local function layoutTabs(has, preferred)
   end
   frame.tabRows, frame.tabHas = rows, has
   local fy = -36 - (rows - 1) * (TAB_H + TAB_GAP)
-  if state.view == "quests" then
-    -- no tabs, filters or column headers: the list starts under the quest text (the empty filter
-    -- and header rows overlap the space above it). The list begins 50 px below the filter row's top.
-    local gap = 6
-    if frame.questText:IsShown() then
-      local h = frame.questText:GetStringHeight()
-      if type(h) ~= "number" or h <= 0 then h = 12 end
-      gap = 6 + math.min(h, 40) + 6
-    end
-    fy = 50 - gap
-  end
   frame.filterRow:ClearAllPoints()
   frame.filterRow:SetPoint("TOPLEFT", frame.header, "BOTTOMLEFT", 0, fy)
   frame.filterRow:SetPoint("TOPRIGHT", frame.header, "BOTTOMRIGHT", 0, fy)
@@ -1135,6 +1269,7 @@ local function selectQuest(id, restoring)
   frame.questText:SetShown(q.text ~= nil)
   layoutTabs(function() return false end)
   selectKind("qdetail")
+  renderQuestGrid(q)
   refreshResults()
 end
 
@@ -1893,13 +2028,6 @@ local function build()
     function(row)
       local e = row.entry
       if not e then return end
-      if e.isSection then
-        local c = collapsedSections()
-        c[e.section] = not c[e.section] or nil
-        buildSources()
-        rebuildSourceView(false)
-        return
-      end
       if e.isInfo then return end
       if e.isLoot or e.isReward or e.isSold then
         if IsModifiedClick("CHATLINK") and e.item then ChatEdit_InsertLink(itemLink(e.item)) return end
@@ -1941,9 +2069,7 @@ local function build()
       local e = row.entry
       if not e then return end
       GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
-      if e.isSection then
-        GameTooltip:SetText(collapsedSections()[e.section] and "Click to show this section" or "Click to fold this section", 1, 1, 1)
-      elseif e.isInfo then GameTooltip:SetText(e.name, 1, 1, 1)
+      if e.isInfo then GameTooltip:SetText(e.name, 1, 1, 1)
       elseif e.isLoot then lootTooltip(e)
       elseif e.isVendor then vendorTooltip(e)
       elseif e.isSold then
@@ -1975,6 +2101,20 @@ local function build()
   frame.sources.scroll:SetScript("OnVerticalScroll", function(self, offset) FauxScrollFrame_OnVerticalScroll(self, offset, SOURCE_H, refreshSources) end)
   sourcesPanel:SetScript("OnSizeChanged", relayoutSources)
   resultsPanel:SetScript("OnSizeChanged", relayoutResults)
+
+  -- quest grid (Quests view): replaces the list while a quest is shown
+  local grid = CreateFrame("Frame", nil, frame)
+  grid:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -8)
+  grid:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -PAD_R, BOTTOM_RESERVE)
+  grid.panels = {}
+  for key in pairs(QUEST_PANELS) do
+    local p = makeQuestPanel(grid, key)
+    p.onClick, p.onEnter = frame.sources.onClick, frame.sources.onEnter
+    grid.panels[key] = p
+  end
+  grid:SetScript("OnSizeChanged", function() if grid:IsShown() then layoutQuestGrid() end end)
+  grid:Hide()
+  frame.questGrid = grid
   frame:SetScript("OnSizeChanged", applySidebarWidth) -- a narrower window can squeeze the sidebar
 
   frame.sourceNote = frame:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
