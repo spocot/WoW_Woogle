@@ -21,7 +21,7 @@ local HISTORY_MAX = 50
 local RESULT_H = 20
 local SOURCE_H = 22
 local BOTTOM_RESERVE = 54 -- note + credit under the source list
-local COL = { chance = 56, zone = 150, level = 44 } -- fixed column widths; name takes the rest
+local COL = { chance = 56, zone = 150, level = 44, req = 36 } -- fixed column widths; name takes the rest
 local QUALITY_HEX = { [0] = "9d9d9d", "ffffff", "1eff00", "0070dd", "a335ee", "ff8000", "e6cc80", "00ccff" }
 -- Tabs per view: `label` in Items, `mobLabel` in My Loot, `questLabel` in Quests (nil = not shown there).
 local KINDS = {
@@ -50,8 +50,8 @@ local COLUMN_LABELS = {
   quests = { name = "Quest", level = "Lvl", zone = "Zone", chance = "Role" },
   qobj = { name = "Objective", level = "Lvl", zone = "Where", chance = "Need" },
   qgiv = { name = "Giver", level = "Role", zone = "Where", chance = "" },
-  qchain = { name = "Quest", level = "Lvl", zone = "Relation", chance = "Side" },
-  qfull = { name = "Quest", level = "Lvl", zone = "Zone", chance = "Step" },
+  qchain = { name = "Quest", level = "Lvl", req = "Req", zone = "Relation", chance = "Side" },
+  qfull = { name = "Quest", level = "Lvl", req = "Req", zone = "Zone", chance = "Step" },
   qrew = { name = "Reward", level = "Type", zone = "", chance = "Count" },
 }
 local QUEST_ICON = "Interface\\GossipFrame\\AvailableQuestIcon"
@@ -125,6 +125,37 @@ local function sourceEntity(kind, id)
   if kind == "obj" then ent = DB.GetObject(id) else ent = DB.GetNpc(id) end
   -- a recorded mob we never saw a name or position for still needs to be selectable
   return ent or { id = id, name = (kind == "obj" and "Object #" or "Unknown mob #") .. id, minLevel = 0, maxLevel = 0 }
+end
+
+-- Your progress on a quest: "done" (completed on this character), "active" (in your quest log) or nil.
+local function questStatus(id)
+  local QL = C_QuestLog
+  if not QL then return nil end
+  local function ask(fn)
+    if type(fn) ~= "function" then return nil end
+    local ok, v = pcall(fn, id)
+    if not ok or (type(issecretvalue) == "function" and issecretvalue(v)) then return nil end
+    return v
+  end
+  if ask(QL.IsQuestFlaggedCompleted) == true then return "done" end
+  if ask(QL.IsOnQuest) == true then return "active" end
+  local idx = ask(QL.GetLogIndexForQuestID)
+  if type(idx) == "number" and idx > 0 then return "active" end
+  return nil
+end
+local STATUS_ICON = {
+  done = "|TInterface\\RaidFrame\\ReadyCheck-Ready:13:13|t ",
+  active = "|TInterface\\RaidFrame\\ReadyCheck-Waiting:13:13|t ",
+}
+local STATUS_TEXT = { done = "You have completed this quest", active = "In your quest log" }
+
+-- Required level as a column value; red when you are below it.
+local function reqText(req)
+  if not req or req <= 0 then return "" end
+  local lvl = UnitLevel and UnitLevel("player")
+  if type(issecretvalue) == "function" and issecretvalue(lvl) then lvl = nil end
+  if type(lvl) == "number" and lvl < req then return "|cffff5555" .. req .. "|r" end
+  return tostring(req)
 end
 
 ---------------------------------------------------------------- row models
@@ -299,7 +330,10 @@ local function enrichQuestRef(qid, relText, order, roleKey)
   end
   entry.quest = q
   local chain = DB.ChainLabel(qid)
-  entry.name = q.name .. (chain and (" |cffd0b070(" .. chain .. ")|r") or "") .. (q.isNewInForever and " |cff33ff99New|r" or "")
+  entry.status = questStatus(qid)
+  entry.name = (STATUS_ICON[entry.status] or "") .. q.name .. (chain and (" |cffd0b070(" .. chain .. ")|r") or "")
+    .. (q.isNewInForever and " |cff33ff99New|r" or "")
+  entry.req, entry.reqText = q.reqLevel, reqText(q.reqLevel)
   entry.lname = string.lower(q.name)
   entry.level, entry.levelText = q.level, tostring(q.level)
   if roleKey then
@@ -399,12 +433,13 @@ local function questFullChainRows(q)
     local e = enrichQuestRef(qid, nil, order)
     local qq = e.quest
     local name = qq and qq.name or ("quest " .. qid)
+    local icon = STATUS_ICON[e.status] or ""
     if current then
-      e.name = "|cff33ccff> " .. name .. "|r"
+      e.name = "|cff33ccff> |r" .. icon .. "|cff33ccff" .. name .. "|r"
     elseif indent then
-      e.name = "    |cffaaaaaa" .. name .. "|r"
+      e.name = "    " .. icon .. "|cffaaaaaa" .. name .. "|r"
     else
-      e.name = name
+      e.name = icon .. name
     end
     if qq and qq.isNewInForever then e.name = e.name .. " |cff33ff99New|r" end
     e.zone = qq and qq.zoneName or ""
@@ -497,6 +532,7 @@ end
 local comparators = {
   name = function(a, b) return a.lname < b.lname end,
   level = function(a, b) return a.level < b.level end,
+  req = function(a, b) return (a.req or 0) < (b.req or 0) end,
   zone = function(a, b) return (a.zoneSort or a.zone) < (b.zoneSort or b.zone) end,
   chance = function(a, b) return a.chance < b.chance end,
   order = function(a, b) return (a.order or 0) < (b.order or 0) end, -- the data's own order
@@ -556,6 +592,10 @@ local function makeRow(parent, height, onClick, onEnter)
   b.lvl = b:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
   b.lvl:SetJustifyH("LEFT")
   b.lvl:SetTextColor(0.8, 0.8, 0.8)
+  b.req = b:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+  b.req:SetJustifyH("LEFT")
+  b.req:SetTextColor(0.8, 0.8, 0.8)
+  b.req:Hide()
   b.mid = b:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
   b.mid:SetJustifyH("LEFT")
   b.mid:SetTextColor(0.7, 0.7, 0.7)
@@ -568,15 +608,30 @@ local function makeRow(parent, height, onClick, onEnter)
   return b
 end
 
+-- Right-edge offsets of the columns; the Req column (quest chains) sits between Lvl and Zone.
+local reqColumnShown = false
+local function columnOffsets()
+  local r = reqColumnShown and (COL.req + 4) or 0
+  return { zone = COL.chance + 8, req = COL.chance + COL.zone + 12,
+           level = COL.chance + COL.zone + 12 + r, name = COL.chance + COL.zone + COL.level + 16 + r }
+end
+
 local function layoutSourceColumns(row)
+  local o = columnOffsets()
   row.right:SetWidth(COL.chance)
   row.mid:ClearAllPoints()
-  row.mid:SetPoint("RIGHT", row, "RIGHT", -(COL.chance + 8), 0)
+  row.mid:SetPoint("RIGHT", row, "RIGHT", -o.zone, 0)
   row.mid:SetWidth(COL.zone)
+  row.req:ClearAllPoints()
+  row.req:SetPoint("RIGHT", row, "RIGHT", -o.req, 0)
+  row.req:SetWidth(COL.req)
+  row.req:SetShown(reqColumnShown)
   row.lvl:ClearAllPoints()
-  row.lvl:SetPoint("RIGHT", row, "RIGHT", -(COL.chance + COL.zone + 12), 0)
+  row.lvl:SetPoint("RIGHT", row, "RIGHT", -o.level, 0)
   row.lvl:SetWidth(COL.level)
-  row.left:SetPoint("RIGHT", row, "RIGHT", -(COL.chance + COL.zone + COL.level + 16), 0)
+  row.left:ClearAllPoints()
+  row.left:SetPoint("LEFT", 4, 0)
+  row.left:SetPoint("RIGHT", row, "RIGHT", -o.name, 0)
 end
 
 local function makeList(parent, rowHeight, name, onClick, onEnter, columns)
@@ -619,7 +674,7 @@ local function refreshResults()
       local q = DB.GetQuest(r.id)
       row.questId = r.id
       local chain = DB.ChainLabel(r.id)
-      row.left:SetText((q and q.name or r.name) .. " |cff888888[" .. (q and q.level or "?") .. "]|r"
+      row.left:SetText((STATUS_ICON[questStatus(r.id)] or "") .. (q and q.name or r.name) .. " |cff888888[" .. (q and q.level or "?") .. "]|r"
         .. (chain and (" |cffd0b070(" .. chain .. ")|r") or "") .. (q and q.isNewInForever and " |cff33ff99New|r" or ""))
       row.right:SetText((q and SIDE_TAG[q.side] or "") .. " |cff888888" .. (q and q.zoneName or "") .. "|r")
       if state.quest and state.quest.id == r.id then row:LockHighlight() else row:UnlockHighlight() end
@@ -671,11 +726,20 @@ local function refreshResults()
   end
 end
 
+local function setReqColumn(show)
+  if show == reqColumnShown then return end
+  reqColumnShown = show
+  for _, row in ipairs(frame.sources.rows) do layoutSourceColumns(row) end
+  if frame.layoutHeaders then frame.layoutHeaders() end
+end
+
 local function updateSortArrows()
   local sort = currentSort()
   local labels = COLUMN_LABELS[mode()]
+  setReqColumn(labels.req ~= nil)
   for _, h in ipairs(frame.columns) do
-    h.text:SetText(labels[h.key])
+    h.text:SetText(labels[h.key] or "")
+    if h.key == "req" then h:SetShown(labels.req ~= nil) end
     if h.key == sort.key then
       h.arrow:Show()
       if sort.desc then h.arrow:SetTexCoord(0, 0.5625, 0, 1) else h.arrow:SetTexCoord(0, 0.5625, 1, 0) end
@@ -699,6 +763,7 @@ local function refreshSources()
       local friendly = e.farmable == false and " |cff888888(friendly)|r" or ""
       row.left:SetText(e.name .. rank .. friendly)
       row.lvl:SetText(e.levelText)
+      row.req:SetText(e.reqText or "")
       row.mid:SetText(e.zone ~= "" and e.zone or (e.showUnknown and "|cff666666unknown|r" or ""))
       if e.rightText then
         row.right:SetText(e.rightText)
@@ -1014,6 +1079,9 @@ local function selectQuest(id, restoring)
   if #q.classNames > 0 then parts[#parts + 1] = table.concat(q.classNames, "/") end
   if q.skill then parts[#parts + 1] = q.skill.name .. " " .. q.skill.value end
   if q.repeatable then parts[#parts + 1] = "repeatable" end
+  local status = questStatus(q.id)
+  if status == "done" then parts[#parts + 1] = "|cff33ff99completed|r"
+  elseif status == "active" then parts[#parts + 1] = "|cffffd100in your log|r" end
   local chain = DB.ChainLabel(q.id)
   if chain then parts[#parts + 1] = "|cffd0b070" .. chain .. " in chain|r" end
   local hasGiver = #q.starts.npcs + #q.starts.objects > 0
@@ -1374,6 +1442,8 @@ local function questTooltip(questId)
   GameTooltip:AddLine(string.format("Level %d%s  ·  %s%s", q.level, q.reqLevel > 0 and (" (req " .. q.reqLevel .. ")") or "",
     q.sideName, q.zoneName and ("  ·  " .. q.zoneName) or ""), 0.8, 0.8, 0.8)
   if q.isNewInForever then GameTooltip:AddLine("New in WoW: Forever", 0.2, 1, 0.6) end
+  local status = questStatus(questId)
+  if status then GameTooltip:AddLine(STATUS_TEXT[status], status == "done" and 0.2 or 1, status == "done" and 1 or 0.82, status == "done" and 0.6 or 0) end
   if q.text then GameTooltip:AddLine(q.text, 1, 1, 1, true) end
   GameTooltip:AddLine("Click to open the quest", 0.5, 0.8, 1)
 end
@@ -1739,9 +1809,22 @@ local function build()
     return h
   end
   colHeader("chance", "Chance", function(h) h:SetPoint("RIGHT", colRow, "RIGHT", 0, 0) h:SetWidth(COL.chance + 4) h.text:ClearAllPoints() h.text:SetPoint("RIGHT", -4, 0) h.arrow:ClearAllPoints() h.arrow:SetPoint("RIGHT", h.text, "LEFT", -2, 0) end)
-  colHeader("zone", "Zone", function(h) h:SetPoint("RIGHT", colRow, "RIGHT", -(COL.chance + 8), 0) h:SetWidth(COL.zone) end)
-  colHeader("level", "Lvl", function(h) h:SetPoint("RIGHT", colRow, "RIGHT", -(COL.chance + COL.zone + 12), 0) h:SetWidth(COL.level) end)
-  colHeader("name", "Source", function(h) h:SetPoint("LEFT", colRow, "LEFT", 0, 0) h:SetPoint("RIGHT", colRow, "RIGHT", -(COL.chance + COL.zone + COL.level + 16), 0) end)
+  local headers = {}
+  headers.zone = colHeader("zone", "Zone", function(h) h:SetWidth(COL.zone) end)
+  headers.req = colHeader("req", "Req", function(h) h:SetWidth(COL.req) h:Hide() end)
+  headers.level = colHeader("level", "Lvl", function(h) h:SetWidth(COL.level) end)
+  headers.name = colHeader("name", "Source", function() end)
+  function frame.layoutHeaders()
+    local o = columnOffsets()
+    for _, key in ipairs({ "zone", "req", "level" }) do
+      headers[key]:ClearAllPoints()
+      headers[key]:SetPoint("RIGHT", colRow, "RIGHT", -o[key], 0)
+    end
+    headers.name:ClearAllPoints()
+    headers.name:SetPoint("LEFT", colRow, "LEFT", 0, 0)
+    headers.name:SetPoint("RIGHT", colRow, "RIGHT", -o.name, 0)
+  end
+  frame.layoutHeaders()
 
   -- lower list: fills the remaining height
   local sourcesPanel = CreateFrame("Frame", nil, frame)

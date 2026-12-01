@@ -429,6 +429,45 @@ if not strip(F.header.info._text):find("3rd of 7") then fail("back to the 3rd st
 UI.OpenQuests("176")
 if tab("qfull") then fail("Hogger is not in a chain: no Full Chain tab") end
 
+-- 21. Req column on Chain / Full Chain; completed and in-log quests are marked
+C_QuestLog = {
+  IsQuestFlaggedCompleted = function(id) return id == 65 end,
+  IsOnQuest = function(id) return id == 132 end,
+}
+UnitLevel = function() return 12 end
+UI.OpenQuests("135")
+clickTab("qfull")
+if colLabel("req") ~= "Req" then fail("Req column label on Full Chain") end
+local reqHeader
+for _, h in ipairs(F.columns) do if h.key == "req" then reqHeader = h end end
+if not reqHeader._shown then fail("Req header should show on Full Chain") end
+local byStep = {}
+for _, r in ipairs(visibleRows(F.sources)) do byStep[strip(r.right._text)] = r end
+local first, second, third = byStep["1st"], byStep["2nd"], byStep["3rd"]
+if not first or not first.left._text:find("ReadyCheck%-Ready") then fail("completed step should carry the check mark: " .. tostring(first and first.left._text)) end
+if not second or not second.left._text:find("ReadyCheck%-Waiting") then fail("in-log step should carry the waiting mark") end
+if third.left._text:find("ReadyCheck") then fail("a step you have not started has no mark") end
+if strip(first.req._text) ~= "14" or not first.req._text:find("ff5555") or not first.req._shown then fail("Req 14 in red for a level 12 character: " .. first.req._text) end
+UnitLevel = function() return 20 end
+clickTab("qfull")
+for _, r in ipairs(visibleRows(F.sources)) do if strip(r.right._text) == "1st" and r.req._text ~= "14" then fail("Req not red at level 20: " .. r.req._text) end end
+local reqCol
+for _, h in ipairs(F.columns) do if h.key == "req" then reqCol = h end end
+reqCol._scripts.OnClick(reqCol)
+clickTab("qchain")
+if colLabel("req") ~= "Req" then fail("Req column on Chain") end
+if not strip(visibleRows(F.sources)[1].left._text):find("ReadyCheck") then fail("Chain rows carry status marks") end
+UI.OpenQuests("65")
+if not strip(F.header.info._text):find("completed") then fail("header shows completed: " .. strip(F.header.info._text)) end
+UI.OpenQuests("132")
+if not strip(F.header.info._text):find("in your log") then fail("header shows in your log") end
+hover(visibleRows(F.results)[1])
+UI.Open("coarse thread")
+clickTab("vend")
+if reqHeader._shown then fail("Req header hidden outside quest chains") end
+if visibleRows(F.sources)[1].req._shown then fail("Req cells hidden outside quest chains") end
+C_QuestLog, UnitLevel = nil, nil
+
 -- 8. empty recorder message
 R.Reset()
 UI.OpenLoot("")
