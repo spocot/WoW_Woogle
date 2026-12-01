@@ -20,4 +20,5 @@ UI\MapPins.xml
 UI\MapPins.lua
 UI\Window.lua
 UI\Tooltip.lua
+UI\MinimapButton.lua
 Core\Slash.lua

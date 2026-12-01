@@ -79,8 +79,8 @@ TooltipDataProcessor = { AddTooltipPostCall = NOOP }
 C_Map = { GetMapInfo = function(id) return { name = "map" .. id } end }
 UnitFactionGroup = function() return "Alliance" end
 GetTime = function() return 0 end
-__cursorX = 0
-GetCursorPosition = function() return __cursorX, 0 end
+__cursorX, __cursorY = 0, 0
+GetCursorPosition = function() return __cursorX, __cursorY end
 `;
 const check = (code, name) => {
   if (lauxlib.luaL_loadbuffer(L, to_luastring(code), code.length, to_luastring(name)) !== lua.LUA_OK) throw new Error("syntax " + name + ": " + to_jsstring(lua.lua_tostring(L, -1)));
@@ -484,6 +484,35 @@ for _, h in ipairs(F.columns) do if h.key == "req" then reqHeader = h end end
 if reqHeader._shown then fail("Req header hidden in the Items view") end
 if visibleRows(F.sources)[1].req._shown then fail("Req cells hidden in the Items view") end
 C_QuestLog, UnitLevel = nil, nil
+
+-- 22. minimap button: toggles the window, right-click opens My Loot, drag moves it, /woogle minimap hides it
+Minimap = CreateFrame("Frame", "Minimap")
+Minimap._w = 140
+Minimap.GetCenter = function() return 500, 400 end
+local MB = Woogle.MinimapButton
+if not MB then fail("minimap button module not loaded") end
+local btn = MB.Create()
+if not btn or not btn._shown then fail("minimap button created and shown") end
+if WoogleDB.minimap.angle ~= 200 then fail("default angle") end
+local wasShown = F._shown
+btn._scripts.OnClick(btn, "LeftButton")
+if F._shown == wasShown then fail("left-click toggles the window") end
+btn._scripts.OnClick(btn, "LeftButton")
+btn._scripts.OnClick(btn, "RightButton")
+if not F._shown or strip(F.search.Instructions._text) ~= "Mob or node you looted" then fail("right-click opens My Loot") end
+btn._scripts.OnEnter(btn)
+btn._scripts.OnDragStart(btn)
+__cursorX, __cursorY = 500, 470 -- straight above the minimap's center
+btn._scripts.OnUpdate(btn)
+btn._scripts.OnDragStop(btn)
+if math.abs(WoogleDB.minimap.angle - 90) > 0.01 then fail("dragging sets the angle: " .. tostring(WoogleDB.minimap.angle)) end
+if btn._scripts.OnUpdate then fail("drag stops updating") end
+SlashCmdList.WOOGLE("minimap")
+if btn._shown or not WoogleDB.minimap.hide then fail("/woogle minimap hides the button") end
+SlashCmdList.WOOGLE("minimap")
+if not btn._shown or WoogleDB.minimap.hide then fail("/woogle minimap shows it again") end
+if MB.Create() ~= btn then fail("Create is idempotent") end
+__cursorX, __cursorY = 0, 0
 
 -- 8. empty recorder message
 R.Reset()

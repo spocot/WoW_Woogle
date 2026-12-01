@@ -213,7 +213,13 @@ end
 local function handler(input)
   input = (input or ""):gsub("^%s+", ""):gsub("%s+$", "")
   if input == "help" then
-    msg("usage: /woogle [item name|link|id] opens the window  |  /woogle loot [mob] opens My Loot  |  /woogle quest <name> opens Quests  |  /woogle chat <query> or chat quest <name> prints to chat  |  /woogle stats  |  /woogle recorder")
+    msg("usage: /woogle [item name|link|id] opens the window  |  /woogle loot [mob] opens My Loot  |  /woogle quest <name> opens Quests  |  /woogle chat <query> or chat quest <name> prints to chat  |  /woogle stats  |  /woogle recorder  |  /woogle minimap shows or hides the minimap button")
+    return
+  end
+  if input == "minimap" then
+    if not ns.MinimapButton then msg("the minimap button is not available") return end
+    local shown = ns.MinimapButton.Toggle()
+    msg(shown and "minimap button shown" or "minimap button hidden (/woogle minimap shows it again)")
     return
   end
   local lootQuery = input:match("^loot%s*(.*)$")
