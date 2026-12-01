@@ -13,13 +13,20 @@ const toc = fs.readFileSync(path.join(root, "Woogle.toc"), "utf8");
 const version = (toc.match(/^## Version:\s*(\S+)/m) || [])[1];
 if (!version) throw new Error("Woogle.toc has no ## Version line");
 
-const INCLUDE = ["Woogle.toc", "LICENSE", "CREDITS.md", "Core", "Data", "Recorder", "UI"];
+const INCLUDE = ["Woogle.toc", "LICENSE", "CREDITS.md", "Core", "Data", "Recorder", "UI", "media"];
 
 // Every file the TOC loads (directly or through Data.xml) must be in the package.
 const tocFiles = toc.split(/\r?\n/).filter((l) => l.trim() && !l.startsWith("#")).map((l) => l.trim().replace(/\\/g, "/"));
 for (const f of tocFiles) {
   if (!fs.existsSync(path.join(root, f))) throw new Error(`TOC lists missing file ${f}`);
   if (!INCLUDE.includes(f.split("/")[0])) throw new Error(`TOC file ${f} is outside the packaged folders`);
+}
+// The addon's own icon (## IconTexture: Interface\AddOns\Woogle\...) must be in the package too.
+const icon = (toc.match(/^## IconTexture:\s*Interface[\\/]AddOns[\\/]Woogle[\\/](\S+)/m) || [])[1];
+if (icon) {
+  const rel = icon.replace(/\\/g, "/");
+  if (![".tga", ".blp"].some((ext) => fs.existsSync(path.join(root, rel + ext)))) throw new Error(`IconTexture ${rel} has no .tga/.blp file`);
+  if (!INCLUDE.includes(rel.split("/")[0])) throw new Error(`IconTexture ${rel} is outside the packaged folders`);
 }
 const dataXml = fs.readFileSync(path.join(root, "Data", "Data.xml"), "utf8");
 for (const m of dataXml.matchAll(/<Script file="([^"]+)"\/>/g)) {

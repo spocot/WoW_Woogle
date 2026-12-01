@@ -7,7 +7,9 @@ if not CreateFrame then return end -- headless test VM
 local MB = {}
 ns.MinimapButton = MB
 
-local ICON = "Interface\\Icons\\INV_Misc_Spyglass_02"
+-- Woogle's own icon (drawn by tools/icon.mjs): a "W" in a magnifying glass
+local ICON = "Interface\\AddOns\\Woogle\\media\\woogle-icon"
+MB.ICON = ICON
 local DEFAULT_ANGLE = 200 -- degrees, counter-clockwise from the right edge (lower left)
 
 local button
@@ -72,9 +74,8 @@ function MB.Create()
   bg:SetPoint("TOPLEFT", 7, -5)
   local icon = button:CreateTexture(nil, "ARTWORK")
   icon:SetTexture(ICON)
-  icon:SetSize(17, 17)
-  icon:SetPoint("TOPLEFT", 7, -6)
-  icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+  icon:SetSize(21, 21) -- the round icon covers the dark background disc
+  icon:SetPoint("TOPLEFT", 6, -5)
   button.icon = icon
   local border = button:CreateTexture(nil, "OVERLAY")
   border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
