@@ -1,0 +1,90 @@
+# Improvement ideas
+
+A backlog of features, lookups and data Woogle could add. Brainstormed 2026-12-01, after 0.12.0.
+Nothing here is built yet.
+
+Effort: **S** = a few hours, **M** = about one session, **L** = several sessions.
+
+## Data already available
+
+The CMaNGOS classic-db dump that `tools/fetch.mjs` downloads has tables Woogle does not use yet:
+
+| Table | Rows (approx.) | Used for |
+| --- | --- | --- |
+| `fishing_loot_template` | 1,350 | Fishing loot by zone (ideas 1) |
+| `item_loot_template` | 4,000 | Contents of clams, lockboxes, sacks (2) |
+| `disenchant_loot_template` | 80 | Disenchanting results (3) |
+| `mail_loot_template` | 75 | Items sent by mail (quest/event mail) |
+| `game_event`, `game_event_creature` | 67 events, 3,200 NPC rows | World event NPCs, vendors and drops (4) |
+| `npc_trainer` | 27,000 | Trainers and what they teach (7) |
+| `creature_onkill_reputation` | 470 | Reputation per kill (9) |
+| `creature_template_spells` | 2,350 | Mob abilities (possible mob detail) |
+
+`item_template` also has `RequiredReputationFaction`, `startquest`, `Material`, `BagFamily` and
+`DisenchantID`. Flight paths would come from wago.tools (`TaxiNodes`, `TaxiPath`) for the
+Forever build.
+
+## New ways to get items
+
+1. **Fished in** (S–M). A tab listing the zones where an item can be fished, with chances.
+   The recorder could log your own catches per zone; it ignores fishing loot today.
+2. **Contained in items / Contents** (S). What is inside a Thick-shelled Clam, a lockbox or a
+   sack, and in reverse, which containers an item comes from (pearls from clams).
+3. **Disenchants into / Disenchanted from** (S). The enchanting materials each item gives, and
+   which items give a given material.
+4. **World event items** (S). Mark items, vendors and NPCs that only appear during an event,
+   e.g. "Hallow's End only".
+
+## Places and NPCs
+
+5. **Sort by distance** (S, high value). We know the player's position and every spawn. "Dropped
+   by" and "Sold by" could put the closest sources first, with a "300 yd" column (same uiMap
+   only).
+6. **NPC view** (M). Search any of the ~15,000 NPCs, not just ones you have looted: what they
+   drop, sell, train and offer as quests, and where they stand. Most of the data is loaded;
+   only the reverse indexes are missing.
+7. **Trainers** (M). Which trainer teaches a recipe, and where. "Learned from a trainer" in
+   Created By would pin the trainers on the map.
+8. **Zone guide** (M–L). For a zone: mobs by level, rares, vendors, trainers, quests and
+   herb/ore nodes.
+9. **Reputation grinding** (S). "+5 Timbermaw" on mob tooltips, and a "where to grind this
+   faction" lookup.
+10. **Flight masters** (M). Flight points per zone and the nearest one to a source.
+
+## Quests
+
+11. **Available to me** (M, high value). Quests you can pick up now, filtered by level, faction
+    and completed prerequisites (the completion check from 0.12.0), sorted by your zone.
+12. **Pin a whole quest** (S). One click pins the start, every objective and the turn-in.
+13. **Record rewards and givers for Forever-new quests** (M). These are missing from all open
+    data; the recorder would capture them on QUEST_DETAIL / QUEST_COMPLETE. The only fix for
+    the "not in any open data" note.
+
+## Professions
+
+14. **Shopping list** (M). Pick a recipe and get every reagent, intermediates broken down, with
+    where to get each, vendor cost, and how many you already have (`GetItemCount`).
+15. **Leveling path** (L). The cheapest recipes to craft from skill X to Y, using the
+    yellow/grey skill ranges already in the recipe data.
+16. **Recipe sources in tooltips** (S). Where to get the pattern itself (vendors with limited
+    stock, drops) in the Created By tab and tooltip.
+
+## Convenience
+
+17. **Alt-click lookup** (S). Alt-click an item in bags or a chat link to open it in Woogle.
+18. **Farm tracker** (M). Star an item and see a live "3 in 41 kills (7%)" counter while
+    farming, plus a tooltip reminder in zones where it drops.
+19. **TomTom waypoints** (S). If TomTom is installed, an arrow to the nearest source. TomTom is
+    already in the TOC's `OptionalDeps` but unused.
+20. **Minimap pins** (M). Show pinned sources on the minimap as well as the world map.
+21. **Shared drop rates** (L). Export recorded rates as a text string so a future build can
+    merge many players' Forever-specific rates into the bundled data.
+22. **Localization** (M). Item, NPC and quest names in other client locales from the
+    corresponding wago.tools DB2 columns.
+
+## Suggested order
+
+1. Sort by distance (5): small, and used on every lookup.
+2. Fishing and containers (1, 2): cheap, data already downloaded, fills obvious gaps.
+3. Available to me (11): the biggest new reason to open the Quests view.
+4. NPC view (6): makes Woogle a lookup for any mob, not only items.
