@@ -6,9 +6,10 @@ The lookup tables in `Data/` are generated from the projects below by the pipeli
 
 ## CMaNGOS classic-db
 
-- What Woogle uses: creature, gameobject, skinning, pickpocketing and reference loot tables;
-  vendor inventories and their conditions; creature, item and quest templates; trainer
-  data; spawn positions.
+- What Woogle uses: creature, gameobject, skinning, pickpocketing, fishing, item (container),
+  disenchant and reference loot tables; vendor inventories and their conditions; world events
+  and their creatures, objects and quests; creature, item and quest templates; trainer data;
+  spawn positions.
 - Source: <https://github.com/cmangos/classic-db>
 - Licence: GNU GPL version 3 (`LICENSE.md` in that repository).
 

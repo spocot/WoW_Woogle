@@ -37,7 +37,7 @@ to check every file.
 
 | Input | Source | Used for |
 | --- | --- | --- |
-| `classic-world-db.zip` | github.com/cmangos/classic-db releases (GPLv3) | creature/reference/gameobject/skinning/pickpocket loot templates, creature & item templates, spawns |
+| `classic-world-db.zip` | github.com/cmangos/classic-db releases (GPLv3) | creature/reference/gameobject/skinning/pickpocket/fishing/item/disenchant loot templates, creature & item templates, spawns |
 | `foreverNpcDB.lua`, `foreverObjectDB.lua` | github.com/Questie/QuestieDB `data/Forever` (GPLv3) | NPC/object spawn coordinates already converted to Forever map frames, Forever name corrections |
 | `areaIdToUiMapId.lua`, `dungeons.lua` | QuestieDB `support/Forever/Zones` | AreaID -> UiMapID, instance names/entrances |
 | `classicItemDrops.lua` | QuestieDB `support/DropTables` | Wowhead-derived rates for quest items (off unless `WOOGLE_USE_WOWHEAD=1`) |
@@ -51,6 +51,9 @@ to check every file.
 | `AreaTable`, `QuestSort`, `Faction`, `QuestV2` CSV | wago.tools, `wowf` build | quest zone/category names, reputation faction names, quest id list |
 | `npc_vendor`, `npc_vendor_template`, `conditions` | CMaNGOS dump | vendor inventories (limited stock, restock time) and item requirements (reputation, quest, event) |
 | `ItemSparse` BuyPrice / VendorStackCount | wago.tools, `wowf` build | vendor prices (CMaNGOS `BuyPrice`/`BuyCount` for items missing there) |
+| `fishing_loot_template`, `item_loot_template`, `disenchant_loot_template`, `item_template.DisenchantID` | CMaNGOS dump | fishing by area, container contents (clams, lockboxes, sacks), disenchanting results |
+| `game_event`, `game_event_creature`, `game_event_gameobject`, `game_event_quest` | CMaNGOS dump | world events and the NPCs, objects, quests and items that exist only during one |
+| `AreaTable` CSV `ParentAreaID` | wago.tools, `wowf` build | fishing subzone -> zone |
 
 Set `FOREVER_BUILD=1.60.1.xxxxx` to target another client build; `--force` re-downloads.
 
@@ -80,6 +83,15 @@ Each `Data/*.lua` file is a list of assignments into `WoogleData.*` (created by
 - Vendors: item field 16 soldBy `"npcId[:maxcount:restockSeconds][~conditionId];..."`, 17 buy
   price in copper, 18 vendor stack size (when > 1). `VendorConds.lua`: `VC[conditionId]=text`.
   GM/test vendors ("TEST ...", "McWeaksauce") are skipped.
+- Fishing: item field 19 `"areaId:chance[q];...;+N"`; `Areas.lua`: `A[areaId]={name, zoneName (subzones), uiMap}`.
+- Containers: item field 20 foundIn (containers that hold it) and 21 contents (what it holds), both
+  `"itemId:chance[q][xMin[-Max]];...;+N"` (`x2-8` = stack of 2 to 8).
+- Disenchanting: item field 22 disenchantId; 23 disenchantedFrom `"disenchantId:chance[xMin[-Max]];..."`;
+  `Disenchant.lua`: `DE[disenchantId]={"Uncommon armor, item level 16-20", "itemId:chance[xMin[-Max]];..."}`.
+- World events: `Events.lua`: `E[eventId]=name` (ambient timers such as day/night and fishing
+  seasons are left out); item field 24, NPC field 11, object field 5 and quest field 24 hold the
+  event id. An NPC or object is an event one when every CMaNGOS spawn of it belongs to the event;
+  an item when every drop, object, vendor (or event-condition vendor row) and quest-reward source is.
 
 ## Loot resolution
 
@@ -87,6 +99,7 @@ Follows CMaNGOS LootMgr: ungrouped rows roll independently; each loot group yiel
 item (explicit chances first, equal-chanced rows share the remainder); references
 (`mincountOrRef < 0`) are gated by the row's chance, rolled `maxcount` times, and restricted
 to the row's `groupid` inside the referenced template. Negative chances are quest-only.
+Stack sizes (`mincountOrRef`..`maxcount`) are carried through for the container and disenchant lists.
 
 Pruning (see `build.mjs`): keep sources >= 0.05%, always the top 20, at most 120 per item.
 Without pruning the shared world-drop reference tables produce 1.3M pairs.

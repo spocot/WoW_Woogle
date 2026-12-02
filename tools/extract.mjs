@@ -29,6 +29,15 @@ const WANTED = new Set([
   "npc_vendor",
   "npc_vendor_template",
   "conditions", // vendor item requirements (reputation rank, quest done, world event)
+  // more ways to get items: fishing by zone, contents of clams/lockboxes/sacks, disenchanting
+  "fishing_loot_template",
+  "item_loot_template",
+  "disenchant_loot_template",
+  // world events and the creatures, objects and quests that exist only while one runs
+  "game_event",
+  "game_event_creature",
+  "game_event_gameobject",
+  "game_event_quest",
 ]);
 
 const outDir = path.join(CACHE, "extract");
@@ -45,7 +54,8 @@ for (const t of WANTED) {
   // Keep only columns we use for the big tables to shrink the JSON.
   let keep = cols;
   if (t === "creature_template") keep = cols.filter((c) => /^(Entry|Name|SubName|MinLevel|MaxLevel|Rank|CreatureType|LootId|PickpocketLootId|SkinningLootId|NpcFlags|Faction|VendorTemplateId)$/i.test(c));
-  if (t === "item_template") keep = cols.filter((c) => /^(entry|class|subclass|name|Quality|ItemLevel|RequiredLevel|InventoryType|RequiredSkill|RequiredSkillRank|spellid_[12]|BuyPrice|BuyCount)$/i.test(c));
+  if (t === "item_template") keep = cols.filter((c) => /^(entry|class|subclass|name|Quality|ItemLevel|RequiredLevel|InventoryType|RequiredSkill|RequiredSkillRank|spellid_[12]|BuyPrice|BuyCount|DisenchantID|Flags)$/i.test(c));
+  if (t === "game_event") keep = cols.filter((c) => /^(entry|schedule_type|occurence|length|holiday|linkedTo|description)$/i.test(c));
   if (t === "spell_template") keep = cols.filter((c) => /^(Id|Effect[123]|EffectTriggerSpell[123])$/.test(c));
   if (/^npc_vendor/.test(t)) keep = cols.filter((c) => /^(entry|item|maxcount|incrtime|condition_id)$/i.test(c));
   if (t === "conditions") keep = cols.filter((c) => /^(condition_entry|type|value1|value2)$/.test(c));

@@ -33,6 +33,9 @@ const lootTables = {
   gameobject: table("gameobject_loot_template"),
   skinning: table("skinning_loot_template"),
   pickpocketing: table("pickpocketing_loot_template"),
+  fishing: table("fishing_loot_template"),       // entry = area id (zone or subzone)
+  item: table("item_loot_template"),             // entry = container item id (clams, lockboxes, sacks)
+  disenchant: table("disenchant_loot_template"), // entry = item_template.DisenchantID
 };
 const creatureTemplate = table("creature_template");
 const itemTemplate = table("item_template");
@@ -114,15 +117,16 @@ const loot = Object.fromEntries(Object.entries(lootTables).map(([k, t]) => [k, i
 
 const refCache = new Map(); // key "id:group" -> Map(item -> {p, quest})
 
-// Returns Map(itemId -> { p: probability 0..1, quest: bool })
+// Returns Map(itemId -> { p: probability 0..1, quest: bool, min, max: stack size per roll })
 function resolve(store, entryId, onlyGroup = 0, depth = 0) {
   const rows = store.get(entryId);
   const out = new Map();
   if (!rows || depth > 8) return out;
-  const add = (item, p, quest) => {
+  const add = (item, p, quest, min = 1, max = 1) => {
+    min = Math.max(1, min || 1); max = Math.max(min, max || 1);
     const cur = out.get(item);
-    if (cur) { cur.p = 1 - (1 - cur.p) * (1 - p); cur.quest = cur.quest && quest; }
-    else out.set(item, { p, quest });
+    if (cur) { cur.p = 1 - (1 - cur.p) * (1 - p); cur.quest = cur.quest && quest; cur.min = Math.min(cur.min, min); cur.max = Math.max(cur.max, max); }
+    else out.set(item, { p, quest, min, max });
   };
   // entries (ungrouped items and all references) vs groups (grouped plain items)
   const entries = [];
@@ -138,9 +142,9 @@ function resolve(store, entryId, onlyGroup = 0, depth = 0) {
     const explicit = g.filter((r) => r.chance !== 0);
     const equal = g.filter((r) => r.chance === 0);
     let sum = 0;
-    for (const r of explicit) { const c = Math.min(Math.abs(r.chance), 100); sum += c; add(r.item, scale * c / 100, r.chance < 0); }
+    for (const r of explicit) { const c = Math.min(Math.abs(r.chance), 100); sum += c; add(r.item, scale * c / 100, r.chance < 0, r.minOrRef, r.maxcount); }
     const rest = Math.max(0, 100 - sum);
-    for (const r of equal) add(r.item, scale * (rest / equal.length) / 100, false);
+    for (const r of equal) add(r.item, scale * (rest / equal.length) / 100, false, r.minOrRef, r.maxcount);
   };
   if (onlyGroup > 0) {
     const g = groups.get(onlyGroup);
@@ -155,9 +159,9 @@ function resolve(store, entryId, onlyGroup = 0, depth = 0) {
       let inner = refCache.get(key);
       if (!inner) { inner = resolve(loot.reference, -r.minOrRef, r.group, depth + 1); refCache.set(key, inner); }
       const rolls = Math.max(1, r.maxcount || 1);
-      for (const [item, v] of inner) add(item, gate * (1 - Math.pow(1 - v.p, rolls)), v.quest || r.chance < 0);
+      for (const [item, v] of inner) add(item, gate * (1 - Math.pow(1 - v.p, rolls)), v.quest || r.chance < 0, v.min, v.max);
     } else {
-      add(r.item, gate, r.chance < 0);
+      add(r.item, gate, r.chance < 0, r.minOrRef, r.maxcount);
     }
   }
   for (const g of groups.values()) processGroup(g, 1);
@@ -554,6 +558,66 @@ let questStats = {};
   questStats = { quests: quests.size, questsForeverNew: foreverNew, questsWithObjectives: withObjectives, questsWithRewards: withRewards };
 }
 
+// ---------------------------------------------------------------- world events
+// CMaNGOS game_event: holidays, the Darkmoon Faire, invasions. Creatures and objects whose every
+// spawn belongs to an event (game_event_creature/_gameobject, positive event) exist only while it
+// runs; game_event_quest does the same for quests. Ambient timers (day/night, bells, fishing
+// seasons) and post-Classic events are not world events to a player and are left out.
+const eventNames = new Map(); // eventId -> display name
+const npcEvent = new Map();   // npcId -> eventId
+const objEvent = new Map();   // objectId -> eventId
+const questEvent = new Map(); // questId -> eventId
+let eventStats = {};
+{
+  const ev = table("game_event");
+  const AMBIENT = /^DayTime|^Nights$|^Hourly Bells|Season Fishing|\(TBC\+\)|Before the Storm|Expansion Launch/;
+  const raw = new Map(ev.rows.map((r) => [ev.col(r, "entry"), { name: (ev.col(r, "description") || "").trim(), linked: ev.col(r, "linkedTo") || 0 }]));
+  const clean = (d) => d
+    .replace(/^Darkmoon Faire.*/, "Darkmoon Faire")
+    .replace(/^Scourge Invasion.*/, "Scourge Invasion")
+    .replace(/^AQ War Effort.*/, "AQ War Effort")
+    .replace(/^Fishing Extravaganza.*/, "Stranglethorn Fishing Extravaganza")
+    .replace(/^Edge of Madness, (.+)/, "Edge of Madness ($1)")
+    .replace(/^Winter Veil: Gifts$/, "Feast of Winter Veil");
+  for (const [id, e] of raw) {
+    if (!e.name || AMBIENT.test(e.name)) continue;
+    const base = e.linked && raw.get(e.linked) ? raw.get(e.linked).name : e.name; // "Hallow's End - Banshee Queen" -> "Hallow's End"
+    eventNames.set(id, clean(base));
+  }
+  // spawn guid -> entity id
+  const tagEntities = (spawnTable, eventTable, idsOf, out) => {
+    const total = new Map(), inEvent = new Map(); // entity -> count, entity -> Map(event -> count)
+    const guidEvent = new Map();
+    for (const r of eventTable.rows) {
+      const e = eventTable.col(r, "event");
+      if (e > 0 && eventNames.has(e)) guidEvent.set(eventTable.col(r, "guid"), e);
+    }
+    for (const r of spawnTable.rows) {
+      const guid = spawnTable.col(r, "guid");
+      for (const id of idsOf(r, guid)) {
+        total.set(id, (total.get(id) || 0) + 1);
+        const e = guidEvent.get(guid);
+        if (!e) continue;
+        let m = inEvent.get(id);
+        if (!m) inEvent.set(id, (m = new Map()));
+        m.set(e, (m.get(e) || 0) + 1);
+      }
+    }
+    for (const [id, m] of inEvent) {
+      let n = 0, best = 0, bestN = 0;
+      for (const [e, c] of m) { n += c; if (c > bestN) { best = e; bestN = c; } }
+      if (n === total.get(id)) out.set(id, best); // every spawn is an event spawn
+    }
+  };
+  tagEntities(creatureSpawns, table("game_event_creature"),
+    (r, guid) => (creatureSpawns.col(r, "id") ? [creatureSpawns.col(r, "id")] : spawnEntry.get(guid) || []), npcEvent);
+  const goSpawns = table("gameobject");
+  tagEntities(goSpawns, table("game_event_gameobject"), (r) => [goSpawns.col(r, "id")], objEvent);
+  const gq = table("game_event_quest");
+  for (const r of gq.rows) { const e = gq.col(r, "event"); if (eventNames.has(e)) questEvent.set(gq.col(r, "quest"), e); }
+  eventStats = { events: new Set(eventNames.values()).size, eventNpcs: npcEvent.size, eventObjects: objEvent.size, eventQuests: questEvent.size };
+}
+
 // ---------------------------------------------------------------- vendors
 // CMaNGOS npc_vendor rows plus shared npc_vendor_template inventories (creature_template.VendorTemplateId).
 // Prices: Forever client ItemSparse BuyPrice/VendorStackCount, else CMaNGOS item_template.
@@ -591,7 +655,7 @@ let vendorStats = {};
     if (!c || depth > 6) return null;
     if (c.type === 5) return `${RANKS[c.v2] || "rank " + c.v2} with ${facName.get(c.v1) || "faction " + c.v1}`;
     if (c.type === 8) { const q = quests.get(c.v1); return `after "${q ? q.name : "quest " + c.v1}"`; }
-    if (c.type === 12) return "during a world event";
+    if (c.type === 12) return eventNames.has(c.v1) ? `during ${eventNames.get(c.v1)}` : "during a world event";
     if (c.type === -1 || c.type === -2) {
       const a = condText(c.v1, depth + 1), b = condText(c.v2, depth + 1);
       if (!a || !b) return a || b;
@@ -599,6 +663,14 @@ let vendorStats = {};
       return [...new Set(`${a}${word}${b}`.split(word))].join(word); // the same quest under several ids reads once
     }
     return null;
+  };
+  // the world event a condition requires (alone or as part of an AND), else 0
+  const condEvent = (id, depth = 0) => {
+    const c = conds.get(id);
+    if (!c || depth > 6) return 0;
+    if (c.type === 12) return eventNames.has(c.v1) ? c.v1 : 0;
+    if (c.type === -1) return condEvent(c.v1, depth + 1) || condEvent(c.v2, depth + 1);
+    return 0;
   };
   let pairs = 0, limited = 0, conditional = 0;
   const vendorsKept = new Set();
@@ -614,7 +686,7 @@ let vendorStats = {};
         conditional++;
       }
       if (x.max) limited++;
-      (itemVendors.get(x.item) || itemVendors.set(x.item, []).get(x.item)).push({ npc, max: x.max, incr: x.incr, cond: condId });
+      (itemVendors.get(x.item) || itemVendors.set(x.item, []).get(x.item)).push({ npc, max: x.max, incr: x.incr, cond: condId, ev: x.cond ? condEvent(x.cond) : 0 });
       pairs++;
     }
   }
@@ -636,6 +708,101 @@ function encodeVendors(itemId) {
   if (!list) return null;
   list.sort((a, b) => a.npc - b.npc);
   return list.map((x) => `${x.npc}${x.max ? `:${x.max}:${x.incr}` : ""}${x.cond ? `~${x.cond}` : ""}`).join(";");
+}
+
+// ---------------------------------------------------------------- fishing, containers, disenchanting
+const fishAreas = new Map();     // areaId -> { name, zoneName, uiMap }
+const itemFished = new Map();    // itemId -> [{ id: areaId, p, quest }]
+const itemFromItems = new Map(); // itemId -> [{ id: containerId, p, quest, min, max }]
+const itemContents = new Map();  // containerId -> [{ id: itemId, p, quest, min, max }]
+const itemDeId = new Map();      // itemId -> DisenchantID
+const deLoot = new Map();        // DisenchantID -> [{ id: itemId, p, min, max }]
+const deFrom = new Map();        // material itemId -> [{ id: DisenchantID, p, min, max }]
+const deDesc = new Map();        // DisenchantID -> "Uncommon armor, item level 16-20"
+const push = (map, key, v) => (map.get(key) || map.set(key, []).get(key)).push(v);
+let sourceStats = {};
+{
+  // fishing: entry = AreaTable id; a subzone rolls up to its zone for the Zone column and the map
+  const at = parseCsv(fs.readFileSync(inputPath("areaTable"), "utf8"));
+  const ix = (n) => csvIndex(at.header, n);
+  const areas = new Map(at.rows.map((r) => [Number(r[ix("ID")]), { name: r[ix("AreaName_lang")], parent: Number(r[ix("ParentAreaID")]) || 0 }]));
+  for (const entry of loot.fishing.keys()) {
+    if (!entry) continue; // 0 = junk caught when the cast fails
+    const a = areas.get(entry);
+    const zoneArea = a && a.parent ? a.parent : entry;
+    const zone = areas.get(zoneArea);
+    const name = dungeons[entry] ? dungeons[entry].name : a ? a.name : `area ${entry}`;
+    fishAreas.set(entry, { name, zoneName: zoneArea !== entry && zone ? zone.name : null, uiMap: areaToUiMap[entry] || areaToUiMap[zoneArea] || null });
+    for (const [item, v] of resolve(loot.fishing, entry)) push(itemFished, item, { id: entry, p: v.p, quest: v.quest });
+  }
+  // containers: opening item `entry` yields these items
+  for (const entry of loot.item.keys()) {
+    if (!items.has(entry)) continue;
+    for (const [item, v] of resolve(loot.item, entry)) {
+      push(itemContents, entry, { id: item, p: v.p, quest: v.quest, min: v.min, max: v.max });
+      push(itemFromItems, item, { id: entry, p: v.p, quest: v.quest, min: v.min, max: v.max });
+    }
+  }
+  // disenchanting: item_template.DisenchantID picks a loot entry; each entry gets a description
+  // of the items that use it (quality, weapon/armor, item level range) for "Disenchanted from"
+  const QUALITY = ["Poor", "Common", "Uncommon", "Rare", "Epic", "Legendary"];
+  const groups = new Map(); // deId -> { q:Set, cls:Set, lo, hi, n }
+  for (const r of itemTemplate.rows) {
+    const de = itemTemplate.col(r, "DisenchantID");
+    if (!de || !loot.disenchant.has(de)) continue;
+    const id = itemTemplate.col(r, "entry");
+    if (!items.has(id)) continue;
+    itemDeId.set(id, de);
+    let g = groups.get(de);
+    if (!g) groups.set(de, (g = { q: new Set(), cls: new Set(), lo: Infinity, hi: 0, n: 0 }));
+    g.q.add(itemTemplate.col(r, "Quality")); g.cls.add(itemTemplate.col(r, "class"));
+    const il = itemTemplate.col(r, "ItemLevel");
+    g.lo = Math.min(g.lo, il); g.hi = Math.max(g.hi, il); g.n++;
+  }
+  for (const [de, g] of groups) {
+    const list = [...resolve(loot.disenchant, de)].map(([item, v]) => ({ id: item, p: v.p, min: v.min, max: v.max }));
+    deLoot.set(de, list);
+    for (const x of list) push(deFrom, x.id, { id: de, p: x.p, min: x.min, max: x.max });
+    const q = [...g.q].sort().map((x) => QUALITY[x] || "quality " + x).join(" or ");
+    const kinds = [...g.cls].sort().map((c) => (c === 2 ? "weapons" : c === 4 ? "armor" : "items"));
+    const range = g.lo === g.hi ? `item level ${g.lo}` : `item level ${g.lo}-${g.hi}`;
+    deDesc.set(de, `${q} ${[...new Set(kinds)].join(" and ")}, ${range}`);
+  }
+  sourceStats = { fishingAreas: fishAreas.size, itemsFished: itemFished.size, containers: itemContents.size, itemsInContainers: itemFromItems.size,
+                  disenchantGroups: deLoot.size, itemsDisenchantable: itemDeId.size, disenchantMaterials: deFrom.size };
+}
+// Items you can get only during a world event: at least one source, and every drop, object,
+// skinning, pickpocket and vendor source (and quest reward) belongs to an event.
+const itemEvent = new Map(); // itemId -> eventId
+{
+  const candidates = new Set([...itemSources.keys(), ...itemVendors.keys()]);
+  for (const id of candidates) {
+    if (createdBy.has(id) || itemFished.has(id) || itemFromItems.has(id)) continue;
+    const s = itemSources.get(id);
+    const tags = [];
+    if (s) {
+      for (const x of [...s.drops, ...s.skin, ...s.pick]) tags.push(npcEvent.get(x.id) || 0);
+      for (const x of s.objs) tags.push(objEvent.get(x.id) || 0);
+    }
+    for (const v of itemVendors.get(id) || []) tags.push(v.ev || npcEvent.get(v.npc) || 0);
+    const iq = itemQuests.get(id);
+    if (iq) for (const q of iq.reward) tags.push(questEvent.get(q) || 0);
+    if (!tags.length || tags.includes(0)) continue;
+    const count = new Map();
+    for (const e of tags) count.set(eventNames.get(e), (count.get(eventNames.get(e)) || 0) + 1);
+    const best = [...count].sort((a, b) => b[1] - a[1])[0][0];
+    itemEvent.set(id, tags.find((e) => eventNames.get(e) === best));
+  }
+  eventStats.eventItems = itemEvent.size;
+}
+
+// "id:chance[q][xmin-max];..." for container and disenchant lists (pruned like drop sources)
+function encodeCounted(list) {
+  if (!list || !list.length) return null;
+  const parts = list.map((s) => ({ id: s.id, chance: pct(s.p), q: s.quest ? "q" : "", n: s.min === s.max ? (s.min > 1 ? `x${s.min}` : "") : `x${s.min}-${s.max}` }))
+    .sort((a, b) => b.chance - a.chance || a.id - b.id);
+  const kept = parts.filter((p, i) => i < KEEP_TOP || p.chance >= MIN_CHANCE).slice(0, MAX_SOURCES);
+  return kept.map((p) => `${p.id}:${luaNumber(p.chance)}${p.q}${p.n}`).join(";") + (parts.length > kept.length ? `;+${parts.length - kept.length}` : "");
 }
 
 // ---------------------------------------------------------------- emit
@@ -717,8 +884,12 @@ for (const [b, ids] of bucketed) {
     const sold = encodeVendors(id);
     const price = sold ? itemPrice.get(id) : null;
     if (sold) itemsSold++;
+    const fished = itemFished.has(id) ? encodeSources(itemFished.get(id), id, false) : null;
+    const de = deFrom.get(id);
     lines.push(`I[${id}]=${luaRow([it.name, it.q, it.cls, it.sub, it.ilvl, it.rlvl, drops, objs, skin, pick, used, made,
-      iq && qlist(iq.reward), iq && qlist(iq.needed), iq && qlist(iq.starts), sold, price ? price.price : null, price && price.stack > 1 ? price.stack : null])}`);
+      iq && qlist(iq.reward), iq && qlist(iq.needed), iq && qlist(iq.starts), sold, price ? price.price : null, price && price.stack > 1 ? price.stack : null,
+      fished, encodeCounted(itemFromItems.get(id)), encodeCounted(itemContents.get(id)), itemDeId.get(id) || null,
+      de ? encodeCounted(de) : null, itemEvent.get(id) || null])}`);
   }
   writeData(`Items_${String(b).padStart(2, "0")}`, lines.join("\n") + "\n");
 }
@@ -733,25 +904,25 @@ const orphanItems = [...itemSources.keys()].filter((id) => !items.has(id));
     const nq = npcQuests.get(id);
     const qlist = (set) => (set && set.size ? [...set].sort((a, b) => a - b).join(";") : null);
     lines.push(`N[${id}]=${luaRow([n.name, n.min, n.max, n.rank, encodeSpawns(n), zoneUi, n.sub || null, n.flags || null,
-      nq && qlist(nq.starts), nq && qlist(nq.ends)])}`);
+      nq && qlist(nq.starts), nq && qlist(nq.ends), npcEvent.get(id) || null])}`);
   }
   writeData("Npcs", lines.join("\n") + "\n");
 }
 {
-  // O[id]={name, spawns, startsQuests, endsQuests}; objects with neither loot nor quests carry a name only
+  // O[id]={name, spawns, startsQuests, endsQuests, event}; objects with neither loot nor quests carry a name only
   const lines = ["local O = WoogleData.objects"];
   const qlist = (set) => (set && set.size ? [...set].sort((a, b) => a - b).join(";") : null);
   const allIds = new Set([...objects.keys(), ...objectNames.keys()]);
   for (const id of [...allIds].sort((a, b) => a - b)) {
     const o = objects.get(id);
     const oq = objQuests.get(id);
-    lines.push(`O[${id}]=${luaRow([o ? o.name : objectNames.get(id), o ? encodeSpawns(o) : null, oq && qlist(oq.starts), oq && qlist(oq.ends)])}`);
+    lines.push(`O[${id}]=${luaRow([o ? o.name : objectNames.get(id), o ? encodeSpawns(o) : null, oq && qlist(oq.starts), oq && qlist(oq.ends), objEvent.get(id) || null])}`);
   }
   writeData("Objects", lines.join("\n") + "\n");
 }
 {
   // Q[id]={name, level, reqLevel, side, classes, zoneName, zoneUiMap, starts, ends, objectives, objectiveText,
-  //        pre, preAll, next, rewards, money, rep, origin, flags, sourceItem, skill, breadcrumbFor, spell}
+  //        pre, preAll, next, rewards, money, rep, origin, flags, sourceItem, skill, breadcrumbFor, spell, event}
   const byBucket = new Map();
   for (const id of [...quests.keys()].sort((a, b) => a - b)) {
     const b = Math.floor(id / 10000);
@@ -763,7 +934,7 @@ const orphanItems = [...itemSources.keys()].filter((id) => !items.has(id));
       const q = quests.get(id);
       lines.push(`Q[${id}]=${luaRow([q.name, q.level, q.req, q.side, q.classes, q.zoneName, q.zoneUi, q.starts, q.ends, q.objectives, q.text,
         q.pre, q.preAll, q.next || null, q.rewards, q.money || null, q.rep, q.origin || null, q.flags || null, q.sourceItem || null,
-        q.skill, q.breadcrumbFor || null, q.spell || null])}`);
+        q.skill, q.breadcrumbFor || null, q.spell || null, questEvent.get(id) || null])}`);
     }
     writeData(`Quests_${String(b).padStart(2, "0")}`, lines.join("\n") + "\n");
   }
@@ -773,6 +944,18 @@ const orphanItems = [...itemSources.keys()].filter((id) => !items.has(id));
   const lines = ["local F = WoogleData.factions"];
   for (const [id, name] of [...factionNames].sort((a, b) => a[0] - b[0])) lines.push(`F[${id}]=${luaString(name)}`);
   writeData("Factions", lines.join("\n") + "\n");
+}
+{
+  // E[eventId]=name; A[areaId]={name, zoneName, uiMap} (fishing areas); DE[disenchantId]={description, "item:chance[xn];..."}
+  const ev = ["local E = WoogleData.events"];
+  for (const [id, name] of [...eventNames].sort((a, b) => a[0] - b[0])) ev.push(`E[${id}]=${luaString(name)}`);
+  writeData("Events", ev.join("\n") + "\n");
+  const ar = ["local A = WoogleData.areas"];
+  for (const [id, a] of [...fishAreas].sort((x, y) => x[0] - y[0])) ar.push(`A[${id}]=${luaRow([a.name, a.zoneName, a.uiMap])}`);
+  writeData("Areas", ar.join("\n") + "\n");
+  const de = ["local DE = WoogleData.disenchant"];
+  for (const [id, list] of [...deLoot].sort((a, b) => a[0] - b[0])) de.push(`DE[${id}]=${luaRow([deDesc.get(id), encodeCounted(list)])}`);
+  writeData("Disenchant", de.join("\n") + "\n");
 }
 {
   // Instance areas: name + parent zone UiMap + entrance coords, so "inside <dungeon>" can be shown and pinned.
@@ -809,7 +992,7 @@ const meta = {
   foreverBuild: FOREVER_BUILD,
   sources: ["cmangos/classic-db (GPLv3)", "Questie/QuestieDB data/Forever (GPLv3)", "wago.tools ItemSparse/Item/UiMap/Spell*/SkillLine* " + FOREVER_BUILD],
   pruning: { minChance: MIN_CHANCE, keepTop: KEEP_TOP, maxSources: MAX_SOURCES, prunedPairs },
-  counts: { items: items.size, itemsWithAnySource, dropPairs, npcs: npcs.size, npcWithSpawns, npcQuestieOnly, objects: objects.size, classicOnlyItems, orphanLootItems: orphanItems.length, itemsUsedInRecipes, itemsCrafted, npcForeverNew, objectNames: objectNames.size, ...recipeStats, ...questStats, ...vendorStats, itemsSoldEmitted: itemsSold },
+  counts: { items: items.size, itemsWithAnySource, dropPairs, npcs: npcs.size, npcWithSpawns, npcQuestieOnly, objects: objects.size, classicOnlyItems, orphanLootItems: orphanItems.length, itemsUsedInRecipes, itemsCrafted, npcForeverNew, objectNames: objectNames.size, ...recipeStats, ...questStats, ...vendorStats, itemsSoldEmitted: itemsSold, ...sourceStats, ...eventStats },
 };
 writeData("Meta", `WoogleData.meta=${JSON.stringify(meta).replace(/"(\w+)":/g, "$1=").replace(/\[/g, "{").replace(/\]/g, "}")}\n`);
 

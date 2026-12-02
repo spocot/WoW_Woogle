@@ -1,7 +1,7 @@
 local VC = WoogleData.vendorConds
 VC[156]="after \"Mantles of the Dawn\""
 VC[161]="after \"Chromatic Mantle of the Dawn\""
-VC[500]="during a world event"
+VC[500]="during Love is in the Air"
 VC[1368]="after \"Hallow's End Treats for Jesper!\""
 VC[1369]="after \"Hallow's End Treats for Spoops!\""
 VC[1535]="Friendly with Warsong Outriders or Friendly with Silverwing Sentinels"
