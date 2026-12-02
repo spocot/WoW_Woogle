@@ -219,6 +219,49 @@ check(instances.get(1581) && instances.get(1581)[0] === "The Deadmines", "Deadmi
   console.log("vendors:", vendorPairs, "pairs,", conds.size, "conditions");
 }
 
+// Fishing (19), containers (20 found in, 21 contents), disenchanting (22 id, 23 from), events (24; npcs 11, objects 5, quests 24)
+{
+  const areas = loadTable("Areas.lua", "A");
+  const des = loadTable("Disenchant.lua", "DE");
+  const events = loadTable("Events.lua", "E");
+  const counted = /^\d+:\d+(\.\d+)?q?(x\d+(-\d+)?)?$|^\+\d+$/;
+  let badTok = 0, unknownArea = 0, unknownItem = 0, unknownDe = 0, unknownEvent = 0, fishedItems = 0, containerPairs = 0, deItems = 0;
+  for (const [id, row] of items) {
+    for (const tok of (row[18] || "").split(";").filter(Boolean)) {
+      if (!/^\d+:\d+(\.\d+)?q?$|^\+\d+$/.test(tok)) { badTok++; continue; }
+      if (!tok.startsWith("+") && !areas.has(+tok.split(":")[0])) unknownArea++;
+    }
+    if (row[18]) fishedItems++;
+    for (const f of [19, 20]) for (const tok of (row[f] || "").split(";").filter(Boolean)) {
+      if (!counted.test(tok)) { badTok++; continue; }
+      containerPairs++;
+      if (!tok.startsWith("+") && !items.has(+tok.split(":")[0])) unknownItem++;
+    }
+    if (row[21] != null) { deItems++; if (!des.has(row[21])) unknownDe++; }
+    for (const tok of (row[22] || "").split(";").filter(Boolean)) {
+      if (!counted.test(tok)) { badTok++; continue; }
+      if (!des.has(+tok.split(":")[0])) unknownDe++;
+    }
+    if (row[23] != null && !events.has(row[23])) unknownEvent++;
+  }
+  for (const [id, row] of npcs) if (row[10] != null && !events.has(row[10])) unknownEvent++;
+  check(badTok === 0, `${badTok} malformed fishing/container/disenchant tokens`);
+  check(unknownArea === 0, `${unknownArea} fishing areas missing from Areas.lua`);
+  check(unknownItem === 0, `${unknownItem} container items missing from Items`);
+  check(unknownDe === 0, `${unknownDe} disenchant ids missing from Disenchant.lua`);
+  check(unknownEvent === 0, `${unknownEvent} event ids missing from Events.lua`);
+  check(fishedItems > 80 && containerPairs > 2000 && deItems > 5000, `coverage: ${fishedItems} fished items, ${containerPairs} container pairs, ${deItems} disenchantable items`);
+  check(areas.get(14)?.[0] === "Durotar" && /(^|;)14:98(;|$)/.test(items.get(6303)?.[18] || ""), "Raw Slitherskin Mackerel is fished in Durotar at 98%");
+  check(/(^|;)7971:4(;|$)/.test(items.get(7973)?.[20] || ""), "Big-mouth Clam holds a Black Pearl 4% of the time");
+  check(/(^|;)7973:4(;|$)/.test(items.get(7971)?.[19] || ""), "Black Pearl is found in Big-mouth Clams");
+  check(des.get(1)?.[0] === "Uncommon armor, item level 5-15" && /^10940:80x1-2;/.test(des.get(1)?.[1] || ""), "disenchant group 1: Strange Dust 80% x1-2");
+  check(/(^|;)1:80x1-2(;|$)/.test(items.get(10940)?.[22] || ""), "Strange Dust is disenchanted from group 1");
+  check(events.get(12) === "Hallow's End" && !events.has(400) && !events.has(1024), "event names, ambient timers left out");
+  check(items.get(19223)?.[23] != null && events.get(items.get(19223)[23]) === "Darkmoon Faire", "Darkmoon Dog is a Darkmoon Faire item");
+  check(items.get(2589)?.[23] == null, "Linen Cloth is no event item");
+  console.log("sources:", fishedItems, "fished items,", containerPairs, "container pairs,", deItems, "disenchantable,", events.size, "events");
+}
+
 console.log({ items: items.size, itemsWithDrops: [...items.values()].filter((r) => r[6]).length, pairs, npcs: npcs.size, npcsWithSpawns, spawnPts, badUiMap, objects: objects.size, instances: instances.size, uiMaps: uiMaps.size, recipes: recipes.size, professions: professions.size, usedPairs, madePairs });
 if (failures.length) { console.error("FAILED:\n - " + failures.slice(0, 30).join("\n - ")); process.exit(1); }
 console.log("validate: OK");

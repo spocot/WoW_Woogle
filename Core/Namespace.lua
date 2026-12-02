@@ -18,6 +18,12 @@ WoogleData.vendorConds = WoogleData.vendorConds or {} -- [conditionId] = require
 -- items gain fields 13 rewardedBy, 14 neededFor, 15 startsQuest; npcs 9 startsQuests, 10 endsQuests;
 -- objects 3 startsQuests, 4 endsQuests (all "id;id;...")
 -- items 16 soldBy "npc[:maxcount:restockSeconds][~conditionId];...", 17 buy price (copper), 18 vendor stack size
+-- items 19 fished "areaId:chance[q];...", 20 foundIn (containers) and 21 contents "itemId:chance[q][xmin[-max]];...",
+--       22 disenchantId (-> disenchant), 23 disenchantedFrom "disenchantId:chance[xmin[-max]];...", 24 eventId
+-- npcs 11 and objects 5 eventId (every spawn belongs to that world event); quests 24 eventId
+WoogleData.events = WoogleData.events or {}         -- [eventId] = name
+WoogleData.areas = WoogleData.areas or {}           -- [areaId] = {name, zoneName, uiMap} (fishing areas)
+WoogleData.disenchant = WoogleData.disenchant or {} -- [disenchantId] = {description, "itemId:chance[xmin[-max]];..."}
 
 ns.name = ADDON
 ns.data = WoogleData

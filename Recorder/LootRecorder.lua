@@ -9,7 +9,8 @@ Recorder.MIN_SAMPLES = 10   -- corpses before your own rate replaces the Classic
 local MAX_POINTS = 40       -- recorded positions kept per NPC/object per map
 local POINT_SPACING = 1.0   -- percent of map; closer points are treated as the same spot
 local SEEN_LIMIT = 1000     -- GUIDs remembered this session (skinning / reopen detection)
-local KINDS = { "drops", "skin", "pick", "objs" }
+local KINDS = { "drops", "skin", "pick", "objs", "fish" } -- fish is keyed by the zone map (uiMap), not a mob
+local FISHING_BOBBER = 35591 -- the object fishing loot comes from
 
 local rec            -- WoogleDB.rec
 local index          -- index[kind][itemId] = { [sourceId] = true }; index.vend[itemId] = { [npcId] = true }
@@ -103,15 +104,41 @@ end
 ---------------------------------------------------------------- core (pure; testable without the client)
 -- snapshot = {
 --   slots = { { itemId = n|nil, name =, quality =, sources = { { guid =, qty = }, ... } }, ... },
---   pickpocket = bool, pos = { uiMap =, x =, y = } | nil }
+--   pickpocket = bool, fishing = bool, time = GetTime() | nil, pos = { uiMap =, x =, y = } | nil }
 -- Money slots have itemId nil; they still count the corpse as looted.
+-- A catch counts once per zone map: rate = catches that held the item / catches there.
 function Recorder.Record(snapshot)
   if not rec or not rec.enabled then return 0 end
+  -- fishing: every slot comes from one catch (the bobber), filed under the zone you fished in
+  local fishing = snapshot.fishing
+  if not fishing then
+    for _, slot in ipairs(snapshot.slots or {}) do
+      local kind, id = Recorder.ParseGUID(slot.sources and slot.sources[1] and slot.sources[1].guid)
+      if kind == "obj" and id == FISHING_BOBBER then fishing = true break end
+    end
+  end
+  if fishing then
+    local uiMap = snapshot.pos and snapshot.pos.uiMap
+    if not uiMap then return 0 end
+    local key
+    for _, slot in ipairs(snapshot.slots or {}) do
+      if slot.sources and slot.sources[1] then key = slot.sources[1].guid break end
+    end
+    key = key or ("fish:" .. tostring(snapshot.time or (time and time()) or 0))
+    local slots = {}
+    for _, slot in ipairs(snapshot.slots or {}) do
+      local qty = 0
+      for _, src in ipairs(slot.sources or {}) do qty = qty + (src.qty or 1) end
+      slots[#slots + 1] = { itemId = slot.itemId, name = slot.name, quality = slot.quality, sources = { { guid = key, qty = math.max(1, qty) } } }
+    end
+    snapshot = { slots = slots, fishUiMap = uiMap }
+  end
   -- group slots by source GUID: guid -> { items = { [itemId] = qty }, kind, id }
   local bySource = {}
   for _, slot in ipairs(snapshot.slots or {}) do
     for _, src in ipairs(slot.sources or {}) do
       local kind, id = Recorder.ParseGUID(src.guid)
+      if snapshot.fishUiMap then kind, id = "fish", snapshot.fishUiMap end
       if kind then
         local g = bySource[src.guid]
         if not g then g = { kind = kind, id = id, items = {} }; bySource[src.guid] = g end
@@ -137,7 +164,9 @@ function Recorder.Record(snapshot)
     end
     -- classify this opening
     local bucket
-    if g.kind == "obj" then
+    if g.kind == "fish" then
+      bucket = "fish"
+    elseif g.kind == "obj" then
       bucket = "objs"
     elseif snapshot.pickpocket then
       bucket = "pick"
@@ -170,6 +199,7 @@ function Recorder.Record(snapshot)
           if not it then it = { 0, 0 }; src.i[itemId] = it end
           it[1] = it[1] + 1
           it[2] = it[2] + qty
+          it[3] = time and time() or 0 -- when you last got it (recorded since 0.13)
           local idx = index[bucket][itemId]
           if not idx then idx = {}; index[bucket][itemId] = idx end
           idx[g.id] = true
@@ -332,38 +362,59 @@ function Recorder.HasSources(itemId, kind)
   return rec ~= nil and index[kind] ~= nil and index[kind][itemId] ~= nil
 end
 
--- Every mob and object with recorded loot:
--- { { kind = "npc"|"obj", id =, looted = corpses/opens, skinned =, picked =, items = distinct items, sells = vendor items }, ... }
+-- Every mob, object, vendor and fishing zone with recorded loot:
+-- { { kind = "npc"|"obj"|"fish", id =, looted = corpses/opens/catches, skinned =, picked =, items = distinct items,
+--     sells = vendor items, t = when last updated (0 = unknown) }, ... }
 function Recorder.ListSources()
   local out = {}
   if not rec then return out end
   local function count(t) local n = 0 for _ in pairs(t) do n = n + 1 end return n end
   local npcs = {}
+  local function npc(id)
+    local e = npcs[id]
+    if not e then e = { kind = "npc", id = id, looted = 0, skinned = 0, picked = 0, items = 0, sells = 0, t = 0 }; npcs[id] = e; out[#out + 1] = e end
+    return e
+  end
   for _, bucket in ipairs({ "drops", "skin", "pick" }) do
     for id, src in pairs(rec[bucket]) do
-      local e = npcs[id]
-      if not e then e = { kind = "npc", id = id, looted = 0, skinned = 0, picked = 0, items = 0, sells = 0 }; npcs[id] = e; out[#out + 1] = e end
+      local e = npc(id)
       if bucket == "drops" then e.looted = src.n elseif bucket == "skin" then e.skinned = src.n else e.picked = src.n end
       e.items = e.items + count(src.i)
+      e.t = math.max(e.t, src.t or 0)
     end
   end
   for id, v in pairs(rec.vend) do
-    local e = npcs[id]
-    if not e then e = { kind = "npc", id = id, looted = 0, skinned = 0, picked = 0, items = 0, sells = 0 }; npcs[id] = e; out[#out + 1] = e end
+    local e = npc(id)
     e.sells = count(v.i)
+    e.t = math.max(e.t, v.t or 0)
   end
   for id, src in pairs(rec.objs) do
-    out[#out + 1] = { kind = "obj", id = id, looted = src.n, skinned = 0, picked = 0, items = count(src.i), sells = 0 }
+    out[#out + 1] = { kind = "obj", id = id, looted = src.n, skinned = 0, picked = 0, items = count(src.i), sells = 0, t = src.t or 0 }
+  end
+  for uiMap, src in pairs(rec.fish) do
+    out[#out + 1] = { kind = "fish", id = uiMap, looted = src.n, skinned = 0, picked = 0, items = count(src.i), sells = 0, t = src.t or 0 }
   end
   return out
 end
 
--- Items recorded from one source: { { itemId =, seen =, qty =, looted = }, ... }
+-- When a source was last updated (looted, skinned, opened, caught or visited), 0 if unknown.
+function Recorder.LastUpdated(kind, id)
+  if not rec then return 0 end
+  if kind == "fish" then return rec.fish[id] and rec.fish[id].t or 0 end
+  if kind == "obj" then return rec.objs[id] and rec.objs[id].t or 0 end
+  local t = 0
+  for _, bucket in ipairs({ "drops", "skin", "pick" }) do local s = rec[bucket][id] if s then t = math.max(t, s.t or 0) end end
+  local v = rec.vend[id]
+  if v then t = math.max(t, v.t or 0) end
+  return t
+end
+
+-- Items recorded from one source: { { itemId =, seen =, qty =, looted =, t = last got (nil before 0.13) }, ... }
 function Recorder.GetSourceItems(bucket, id)
   local src = rec and rec[bucket] and rec[bucket][id]
   if not src then return nil end
   local out = {}
-  for itemId, it in pairs(src.i) do out[#out + 1] = { itemId = itemId, seen = it[1], qty = it[2], looted = src.n } end
+  for itemId, it in pairs(src.i) do out[#out + 1] = { itemId = itemId, seen = it[1], qty = it[2], looted = src.n, t = it[3] } end
   return out
 end
 
@@ -385,7 +436,9 @@ function Recorder.AllItems() return rec and rec.items or {} end
 
 function Recorder.Stats()
   if not rec then return {} end
-  local s = { corpses = rec.corpses, enabled = rec.enabled, npcs = 0, objects = 0, items = 0, newNpcs = 0, newItems = 0, vendors = 0, vendorItems = 0 }
+  local s = { corpses = rec.corpses, enabled = rec.enabled, npcs = 0, objects = 0, items = 0, newNpcs = 0, newItems = 0, vendors = 0, vendorItems = 0,
+              catches = 0, fishingZones = 0 }
+  for _, f in pairs(rec.fish) do s.fishingZones, s.catches = s.fishingZones + 1, s.catches + f.n end
   for _, v in pairs(rec.vend) do
     s.vendors = s.vendors + 1
     for _ in pairs(v.i) do s.vendorItems = s.vendorItems + 1 end
@@ -431,7 +484,8 @@ end
 local function snapshotLoot()
   local n = safe(GetNumLootItems)
   if type(n) ~= "number" or n == 0 then return nil end
-  local snap = { slots = {}, pickpocket = (GetTime() - lastPickpocket) < 3, pos = playerPos() }
+  local snap = { slots = {}, pickpocket = (GetTime() - lastPickpocket) < 3, pos = playerPos(), time = GetTime(),
+                 fishing = safe(IsFishingLoot) == true }
   for slot = 1, n do
     local s = { sources = {} }
     local link = safe(GetLootSlotLink, slot)
@@ -543,8 +597,7 @@ f:SetScript("OnEvent", function(_, event, arg1, _, arg3)
     end
   elseif event == "LOOT_READY" then
     if not Recorder.IsEnabled() then return end
-    if safe(IsFishingLoot) then return end
-    local snap = snapshotLoot()
+    local snap = snapshotLoot() -- fishing too: Record files catches under the zone (snap.fishing)
     if snap then pcall(Recorder.Record, snap) end
   elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
     local spellId = plain(arg3)

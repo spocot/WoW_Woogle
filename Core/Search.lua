@@ -75,6 +75,12 @@ function Search.Find(query, limit)
   if not index then build() end
   limit = limit or 20
   local results = {}
+  -- "de:<group>": every item in a disenchant group (Disenchanted from rows), unlimited
+  local deGroup = query:match("^%s*de:(%d+)%s*$")
+  if deGroup then
+    for i, id in ipairs(ns.DB.ItemsInDisenchantGroup(tonumber(deGroup))) do results[i] = { id = id, name = nameOf(id), score = 1 } end
+    return results
+  end
   local linkId = query:match("|Hitem:(%d+)")
   local numId = linkId or query:match("^%s*(%d+)%s*$")
   if numId then

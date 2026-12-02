@@ -33,6 +33,9 @@
   <Script file="Quests_09.lua"/>
   <Script file="VendorConds.lua"/>
   <Script file="Factions.lua"/>
+  <Script file="Events.lua"/>
+  <Script file="Areas.lua"/>
+  <Script file="Disenchant.lua"/>
   <Script file="Instances.lua"/>
   <Script file="Recipes.lua"/>
   <Script file="UiMaps.lua"/>

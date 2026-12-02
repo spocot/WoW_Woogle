@@ -62,6 +62,7 @@ local function recorderCommand(args)
   msg(string.format("  %d mobs and %d items not in the bundled data. Your rate replaces the Classic one after %d corpses.",
     s.newNpcs or 0, s.newItems or 0, R.MIN_SAMPLES))
   msg(string.format("  %d vendors visited, %d items on sale recorded.", s.vendors or 0, s.vendorItems or 0))
+  if (s.catches or 0) > 0 then msg(string.format("  %d fishing catches in %d zones.", s.catches, s.fishingZones or 0)) end
   local disc = {}
   for reaction, k in pairs(R.Discounts and R.Discounts() or {}) do
     disc[#disc + 1] = { reaction, (DB.STANDING[reaction] or reaction) .. " " .. math.floor((1 - k) * 100 + 0.5) .. "%" }
@@ -143,6 +144,43 @@ local function showItem(id, maxRows)
     end
     if #used > maxRows then msg(string.format("    ... %d more (/woogle %d opens the full list)", #used - maxRows, id)) end
   end
+  local fished = DB.GetFished(id)
+  if #fished > 0 then
+    shown = true
+    msg(string.format("  |cffffd100Fished|r (%d places):", #fished))
+    for i = 1, math.min(maxRows, #fished) do
+      local f = fished[i]
+      msg(string.format("    %s%s %s", f.name, f.zoneName and f.zoneName ~= f.name and (" (" .. f.zoneName .. ")") or "", chanceText(f)))
+    end
+    if #fished > maxRows then msg(string.format("    ... %d more (/woogle %d opens the full list)", #fished - maxRows, id)) end
+  end
+  local function itemList(title, list, more)
+    if not list or #list == 0 then return end
+    shown = true
+    msg(string.format("  |cffffd100%s|r (%d%s):", title, #list, (more or 0) > 0 and (", +" .. more .. " rarer") or ""))
+    for i = 1, math.min(maxRows, #list) do
+      local x = list[i]
+      local it = DB.GetItem(x.id)
+      local count = DB.FormatCount(x.min, x.max)
+      msg(string.format("    %s%s %s", it and colorName(it.name, it.quality) or ("item " .. x.id), count ~= "" and (" x" .. count) or "", fmtChance(x.chance)))
+    end
+    if #list > maxRows then msg(string.format("    ... %d more (/woogle %d opens the full list)", #list - maxRows, id)) end
+  end
+  itemList("Found in", DB.GetFoundIn(id))
+  itemList("Contents", DB.GetContents(id))
+  local de, deDesc = DB.GetDisenchant(id)
+  itemList("Disenchants into" .. (deDesc and (" |cff888888(" .. deDesc .. ")|r") or ""), de)
+  local deFrom = DB.GetDisenchantedFrom(id)
+  if deFrom and #deFrom > 0 then
+    shown = true
+    msg(string.format("  |cffffd100Disenchanted from|r (%d groups):", #deFrom))
+    for i = 1, math.min(maxRows, #deFrom) do
+      local g = deFrom[i]
+      local count = DB.FormatCount(g.min, g.max)
+      msg(string.format("    %s%s %s", g.description, count ~= "" and (" x" .. count) or "", fmtChance(g.chance)))
+    end
+  end
+  if item.eventName then msg("  |cffff9933Only during " .. item.eventName .. "|r") end
   local quests = DB.QuestsForItem(id)
   if #quests > 0 then
     shown = true
@@ -153,7 +191,7 @@ local function showItem(id, maxRows)
       if q then msg(string.format("    %s |cff888888[%d]%s (%s)|r %s", q.name, q.level, chain and (" " .. chain) or "", q.zoneName or "?", quests[i].rel)) end
     end
   end
-  if not shown then msg("  no known source (drop, container, vendor, recipe or quest)") end
+  if not shown then msg("  no known source (drop, container, fishing, vendor, recipe or quest)") end
 end
 
 local function giverNames(g)
@@ -213,7 +251,13 @@ end
 local function handler(input)
   input = (input or ""):gsub("^%s+", ""):gsub("%s+$", "")
   if input == "help" then
-    msg("usage: /woogle [item name|link|id] opens the window  |  /woogle loot [mob] opens My Loot  |  /woogle quest <name> opens Quests  |  /woogle chat <query> or chat quest <name> prints to chat  |  /woogle stats  |  /woogle recorder  |  /woogle minimap shows or hides the minimap button")
+    msg("usage: /woogle [item name|link|id] opens the window  |  /woogle loot [mob] opens My Loot  |  /woogle quest <name> opens Quests  |  /woogle chat <query> or chat quest <name> prints to chat  |  /woogle stats  |  /woogle recorder  |  /woogle minimap shows or hides the minimap button  |  /woogle reset restores the window's default size and position")
+    return
+  end
+  if input == "reset" then
+    if not (ns.UI and ns.UI.ResetLayout) then msg("the window is not available") return end
+    ns.UI.ResetLayout()
+    msg("window size, position and sidebar width reset")
     return
   end
   if input == "minimap" then
