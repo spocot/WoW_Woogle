@@ -316,6 +316,38 @@ check(dogVendor.eventName == "Darkmoon Faire", "its vendor is only there during 
 check(DB.GetQuest(8356).eventName ~= nil and not DB.GetItem(2589).event, "event quest; Linen Cloth is no event item")
 check(WoogleData.vendorConds[500] == "during Love is in the Air", "event vendor requirement names the event")
 
+-- ---- NPCs: trainers, who teaches a spell, reverse lookups, search
+local khelden = DB.GetTrainer(198)
+check(khelden and khelden.kind == "class" and khelden.classId == 8 and khelden.label == "Mage trainer", "Khelden Bremen is a mage trainer")
+local fireball
+for _, s in ipairs(khelden.spells) do if s.id == 143 then fireball = s end end
+check(fireball and fireball.name == "Fireball" and fireball.rank == "Rank 2" and fireball.level == 6 and fireball.cost == 100, "Fireball (Rank 2) at level 6 for 1s")
+local tailor = DB.GetTrainer(DB.TrainersOf(3839)[1])
+check(tailor and tailor.kind == "profession" and tailor.label == "Tailoring trainer", "Bolt of Silk Cloth is taught by tailoring trainers")
+local silkSpell
+for _, s in ipairs(tailor.spells) do if s.id == 3839 then silkSpell = s end end
+check(silkSpell and silkSpell.recipe and silkSpell.recipe.createdItem == 4305 and silkSpell.skillName == "Tailoring" and silkSpell.skillValue == 125, "trainer recipe links to the recipe and needs Tailoring 125")
+check(#DB.TrainersOf(3839) >= 3 and DB.GetTrainer(66) == nil and DB.IsTrainer(198) and not DB.IsTrainer(66), "several tailoring trainers; vendors are not trainers")
+local barbFrom
+for _, x in ipairs(DB.GetNpcLoot(639, "drops")) do if x.id == 5191 then barbFrom = x end end
+check(barbFrom and barbFrom.classicChance == 20 and barbFrom.fromRecord, "Edwin VanCleef drops Cruel Barb (Classic 20%, your own rate)")
+local thread, testThread
+for _, w in ipairs(DB.GetNpcWares(66)) do if w.id == 2320 then thread = w end if w.id == 299998 then testThread = w end end
+check(thread and thread.vendor.classicPrice == 10 and thread.vendor.price == 12 and testThread and testThread.vendor.recordedOnly,
+  "Tharynn Bouden sells Coarse Thread (Classic 10c, 12c seen) and the thread only you saw")
+check(DB.IsVendor(66) and not DB.IsVendor(198), "vendor flag")
+check(DB.IsQuestGiver(197) and DB.IsEliteOrRare(639) and not DB.IsEliteOrRare(6), "quest giver and elite flags")
+local hog = Woogle.Search.FindNpcs("hogger", 10)
+check(hog[1] and hog[1].name == "Hogger" and hog[1].score == 3, "NPC search finds Hogger first")
+local byTitle = Woogle.Search.FindNpcs("mage trainer", 50)
+local titled = false
+for _, r in ipairs(byTitle) do if r.id == 198 and r.score == 0.25 then titled = true end end
+check(titled, "searching a title finds trainers by <Mage Trainer>")
+local allTrainers = Woogle.Search.FindNpcs("", nil, DB.IsTrainer)
+check(#allTrainers > 400 and #Woogle.Search.FindNpcs("", nil) == 0, "an empty search lists a filter's NPCs only: " .. #allTrainers)
+check(#Woogle.Search.FindNpcs("trains:3839") == #DB.TrainersOf(3839) and Woogle.Search.FindNpcs("198")[1].name == "Khelden Bremen", "trains: and id searches")
+for _, r in ipairs(Woogle.Search.FindNpcs("waypoint", 50)) do check(not r.name:find("Only GM"), "GM/test NPCs are left out") end
+
 -- ---- fishing recorder: catches are filed under the zone map, with or without IsFishingLoot
 local function catch(n, item, fishingFlag)
   return { fishing = fishingFlag, pos = { uiMap = 1411, x = 50, y = 50 },

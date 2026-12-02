@@ -1,7 +1,7 @@
 # Improvement ideas
 
 A backlog of features, lookups and data Woogle could add. Brainstormed 2026-12-01, after 0.12.0.
-Done: 1-5 (for 0.13.0), marked **Done** below.
+Done: 1-7 (for 0.13.0), marked **Done** below.
 
 Effort: **S** = a few hours, **M** = about one session, **L** = several sessions.
 
@@ -36,10 +36,10 @@ Forever build.
 5. **Done: Sort by distance** (S, high value). We know the player's position and every spawn. "Dropped
    by" and "Sold by" could put the closest sources first, with a "300 yd" column (same uiMap
    only).
-6. **NPC view** (M). Search any of the ~15,000 NPCs, not just ones you have looted: what they
+6. **Done: NPC view** (M). Search any of the ~15,000 NPCs, not just ones you have looted: what they
    drop, sell, train and offer as quests, and where they stand. Most of the data is loaded;
    only the reverse indexes are missing.
-7. **Trainers** (M). Which trainer teaches a recipe, and where. "Learned from a trainer" in
+7. **Done: Trainers** (M). Which trainer teaches a recipe, and where. "Learned from a trainer" in
    Created By would pin the trainers on the map.
 8. **Zone guide** (M–L). For a zone: mobs by level, rares, vendors, trainers, quests and
    herb/ore nodes.
