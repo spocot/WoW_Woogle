@@ -24,14 +24,14 @@ Click a mob, object or vendor to pin it on the world map. Item tooltips also sho
 
 ### Quests
 
-Search quests by name or id. Each quest shows level, side, zone and requirements, with tabs for:
+Search quests by name or id. Each quest shows its level, required level, side, zone and text, and lays everything else out in one grid:
 
 - **Objectives**: mobs to kill, objects to use and items to collect (click to pin or look up).
 - **Givers**: who starts and who ends the quest.
-- **Chain** and **Full Chain**: the quests before and after it, or the whole chain at once with your step highlighted ("2nd of 7").
 - **Rewards**: items, choices, money and reputation.
+- **Chain**: every step of the quest's chain in order, with level and required level, your step highlighted ("2nd of 7") and side quests indented. Quests outside a chain show what comes before and after them.
 
-Quests added in WoW: Forever are marked **New**.
+Quests you have completed get a check mark and quests in your log a waiting mark. Quests added in WoW: Forever are marked **New**.
 
 ### My Loot
 
@@ -45,8 +45,9 @@ Woogle records what you loot, from which mob or node, and where. The My Loot vie
 - `/woogle loot [mob]`: open My Loot
 - `/woogle chat <item>` and `/woogle chat quest <name>`: print to chat
 - `/woogle recorder [on|off]`: loot and vendor recorder status
+- `/woogle minimap`: hide or show the minimap button
 
-You can also open Woogle from the addon compartment on the minimap.
+The minimap button opens Woogle (left-click) or My Loot (right-click) and can be dragged around the minimap. Woogle is also in the addon compartment.
 
 ### Data sources
 
