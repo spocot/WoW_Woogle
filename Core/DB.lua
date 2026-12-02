@@ -85,7 +85,133 @@ function DB.GetItem(id)
            -- quest item: Quest class, starts a quest, or a quest objective that only drops while on the quest
            isQuestItem = row[3] == 12 or row[15] ~= nil or (row[14] ~= nil and questOnlyDrops(row[7])), isQuestReward = row[13] ~= nil,
            hasVendors = row[16] ~= nil or (rec() ~= nil and rec().HasVendorsOf(id)),
-           buyPrice = row[17], buyStack = row[18] }
+           buyPrice = row[17], buyStack = row[18],
+           hasFished = row[19] ~= nil or recHas(id, "fish"), hasFoundIn = row[20] ~= nil, hasContents = row[21] ~= nil,
+           hasDisenchant = row[22] ~= nil and data.disenchant[row[22]] ~= nil, hasDisenchantedFrom = row[23] ~= nil,
+           event = row[24], eventName = row[24] and DB.GetEventName(row[24]) or nil }
+end
+
+-- A world event's name ("Hallow's End"), or nil.
+function DB.GetEventName(id) return id and data.events[id] or nil end
+
+---------------------------------------------------------------- fishing, containers, disenchanting
+-- "id:chance[q][xmin[-max]];...;+N" -> { {id=, chance=, quest=, min=, max=}, ... }, more
+local countedCache = {}
+local function decodeCounted(str)
+  if not str then return nil, 0 end
+  local cached = countedCache[str]
+  if cached then return cached[1], cached[2] end
+  local list, more = {}, 0
+  for token in gmatch(str, "[^;]+") do
+    local id, chance, flags, lo, hi = token:match("^(%d+):([%d%.]+)(q?)x?(%d*)%-?(%d*)$")
+    if id then
+      lo = tonumber(lo) or 1
+      list[#list + 1] = { id = tonumber(id), chance = tonumber(chance), quest = flags == "q", min = lo, max = tonumber(hi) or lo }
+    else
+      local n = token:match("^%+(%d+)$")
+      if n then more = tonumber(n) end
+    end
+  end
+  countedCache[str] = { list, more }
+  return list, more
+end
+
+-- "2-8", "3" or "" for a stack size range
+function DB.FormatCount(min, max)
+  if not min or (min <= 1 and (max or 1) <= 1) then return "" end
+  if not max or max == min then return tostring(min) end
+  return min .. "-" .. max
+end
+
+-- Where an item is fished, bundled (Classic, per area) merged with your own catches (per zone map):
+-- { { id = areaId | nil, uiMap =, name =, zoneName =, chance =, quest =, classicChance =, seen =, looted =,
+--     fromRecord =, recordedOnly = }, ... }, more
+-- Your rate replaces the Classic one for the zone itself (not its subzones) after MIN_SAMPLES catches.
+function DB.GetFished(itemId)
+  local row = data.items[itemId]
+  local static, more = decodeSources(row and row[19])
+  local out, zoneRow = {}, {}
+  for i, s in ipairs(static or {}) do
+    local a = data.areas[s.id]
+    local e = { id = s.id, uiMap = a and a[3], name = a and a[1] or ("area " .. s.id), zoneName = a and a[2],
+                chance = s.chance, quest = s.quest, classicChance = s.chance }
+    if not e.zoneName and e.uiMap then e.zoneName = DB.GetMapName(e.uiMap) end
+    out[i] = e
+    if a and not a[2] and a[3] and not zoneRow[a[3]] then zoneRow[a[3]] = e end -- the zone's own row
+  end
+  local r = rec()
+  for _, rs in ipairs(r and r.GetSources(itemId, "fish") or {}) do
+    local e = zoneRow[rs.id]
+    if not e then
+      e = { uiMap = rs.id, name = DB.GetMapName(rs.id), recordedOnly = true }
+      out[#out + 1] = e
+    end
+    e.seen, e.looted = rs.seen, rs.looted
+    if e.recordedOnly or rs.looted >= r.MIN_SAMPLES then
+      e.chance, e.fromRecord = rs.looted > 0 and (rs.seen / rs.looted * 100) or 0, true
+    end
+  end
+  table.sort(out, function(a, b) if a.chance ~= b.chance then return a.chance > b.chance end return (a.id or 0) < (b.id or 0) end)
+  return out, more or 0
+end
+
+-- Containers (clams, lockboxes, sacks) that can hold the item: { {id = containerItemId, chance, quest, min, max}, ... }, more
+function DB.GetFoundIn(itemId)
+  local row = data.items[itemId]
+  return decodeCounted(row and row[20])
+end
+
+-- What opening the item can give: { {id = itemId, chance, quest, min, max}, ... }, more
+function DB.GetContents(itemId)
+  local row = data.items[itemId]
+  return decodeCounted(row and row[21])
+end
+
+-- What disenchanting the item gives: { {id = itemId, chance, min, max}, ... }, description of its group
+function DB.GetDisenchant(itemId)
+  local row = data.items[itemId]
+  local de = row and row[22] and data.disenchant[row[22]]
+  if not de then return nil end
+  return (decodeCounted(de[2])), de[1]
+end
+
+-- Items whose disenchanting uses a group, by item level then name (built once on first use)
+local deMembers
+function DB.ItemsInDisenchantGroup(disenchantId)
+  if not deMembers then
+    deMembers = {}
+    for id, row in pairs(data.items) do
+      local de = row[22]
+      if de then
+        local list = deMembers[de]
+        if not list then list = {}; deMembers[de] = list end
+        list[#list + 1] = id
+      end
+    end
+    for _, list in pairs(deMembers) do
+      table.sort(list, function(a, b)
+        local ra, rb = data.items[a], data.items[b]
+        if (ra[5] or 0) ~= (rb[5] or 0) then return (ra[5] or 0) < (rb[5] or 0) end
+        if ra[1] ~= rb[1] then return ra[1] < rb[1] end
+        return a < b
+      end)
+    end
+  end
+  return deMembers[disenchantId] or {}
+end
+
+-- Which items disenchant into this material, as groups:
+-- { {id = disenchantId, description = "Uncommon armor, item level 16-20", chance, min, max}, ... }
+function DB.GetDisenchantedFrom(itemId)
+  local row = data.items[itemId]
+  local list = decodeCounted(row and row[23])
+  if not list then return nil end
+  local out = {}
+  for i, x in ipairs(list) do
+    local de = data.disenchant[x.id]
+    out[i] = { id = x.id, description = de and de[1] or ("disenchant group " .. x.id), chance = x.chance, min = x.min, max = x.max }
+  end
+  return out
 end
 
 ---------------------------------------------------------------- vendors
@@ -235,7 +361,7 @@ function DB.GetQuest(id)
               starts = decodeGivers(row[8]), ends = decodeGivers(row[9]),
               pre = idList(row[12]), preAll = idList(row[13]), next = row[14],
               money = row[16] or 0, origin = row[18] or 0, repeatable = row[19] == 1,
-              sourceItem = row[20], breadcrumbFor = row[22], spell = row[23] }
+              sourceItem = row[20], breadcrumbFor = row[22], spell = row[23], event = row[24], eventName = DB.GetEventName(row[24]) }
   q.sideName = DB.SIDE_NAMES[q.side]
   q.isNewInForever = q.origin == 2
   -- objectives: { kind = "npc"|"object"|"item"|"rep", id =, count =, killCredit = bool }
@@ -552,7 +678,8 @@ function DB.GetNpc(id)
   local flags = row[8] or 0
   return { id = id, name = row[1], minLevel = row[2], maxLevel = row[3], rank = row[4], rankName = DB.RANK[row[4]] or "",
            spawns = spawns, recordedSpawns = recordedOnlySpawns, instances = instances, zoneUiMap = row[6], subName = row[7], flags = flags,
-           friendlyAlliance = flags % 2 == 1, friendlyHorde = math.floor(flags / 2) % 2 == 1, hasNpcFunction = math.floor(flags / 4) % 2 == 1 }
+           friendlyAlliance = flags % 2 == 1, friendlyHorde = math.floor(flags / 2) % 2 == 1, hasNpcFunction = math.floor(flags / 4) % 2 == 1,
+           event = row[11], eventName = DB.GetEventName(row[11]) }
 end
 
 -- True when the player can reasonably farm this NPC (hostile to them, no vendor/trainer role).
@@ -662,7 +789,8 @@ function DB.GetObject(id)
     local rs = recordedSpawns(id, true)
     if rs then spawns, recordedOnlySpawns = rs, true end
   end
-  return { id = id, name = row[1], spawns = spawns, recordedSpawns = recordedOnlySpawns, instances = instances }
+  return { id = id, name = row[1], spawns = spawns, recordedSpawns = recordedOnlySpawns, instances = instances,
+           event = row[5], eventName = DB.GetEventName(row[5]) }
 end
 
 function DB.GetInstance(areaId)

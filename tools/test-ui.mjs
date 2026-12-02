@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import fengari from "fengari";
+import { lua51Problems } from "./lib/upvalues.mjs";
 
 const { lua, lauxlib, lualib, to_luastring, to_jsstring } = fengari;
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -44,6 +45,8 @@ end
 Methods.GetHeight = function(self) return self._h end
 Methods.GetWidth = function(self) return self._w end
 Methods.SetWidth = function(self, w) self._w = w end
+Methods.SetSize = function(self, w, h) self._setW, self._setH = w, h end -- recorded only: layout tests set _w/_h themselves
+Methods.SetResizeBounds = function(self, ...) self._bounds = { ... } end
 Methods.IsMouseOver = function() return false end
 Methods.GetPoint = function() return "CENTER", UIParent, "CENTER", 0, 0 end
 Methods.SetChecked = function(self, v) self._checked = v and true or false end
@@ -79,6 +82,7 @@ TooltipDataProcessor = { AddTooltipPostCall = NOOP }
 C_Map = { GetMapInfo = function(id) return { name = "map" .. id } end }
 UnitFactionGroup = function() return "Alliance" end
 GetTime = function() return 0 end
+time, date = os.time, os.date
 __cursorX, __cursorY = 0, 0
 GetCursorPosition = function() return __cursorX, __cursorY end
 `;
@@ -109,6 +113,13 @@ for (const f of files) {
   if (lua.lua_pcall(L, 2, 0, 0) !== lua.LUA_OK) throw new Error(`runtime in ${path.relative(root, f)}: ` + to_jsstring(lua.lua_tostring(L, -1)));
 }
 console.log(`loaded ${files.length} files with mock frames`);
+
+// The client runs Lua 5.1 (60 upvalues per function, 200 active locals); this VM is 5.3 and
+// would accept more, so check the addon's own code against 5.1's limits. Data files are tables only.
+{
+  const problems = files.filter((f) => !f.includes(path.sep + "Data" + path.sep)).flatMap(lua51Problems);
+  if (problems.length) throw new Error("Lua 5.1 limits:\n  " + problems.join("\n  "));
+}
 
 const scenario = `
 local R, UI = Woogle.Recorder, Woogle.UI
@@ -141,7 +152,7 @@ F = WoogleFrame
 local res = visibleRows(F.results)
 if #res ~= 2 then fail("expected 2 looted sources, got " .. #res) end
 if not strip(res[1].left._text):find("Test Murloc") then fail("most-looted first, got " .. strip(res[1].left._text)) end
-if strip(res[1].right._text) ~= "12 looted" then fail("corpse count text: " .. strip(res[1].right._text)) end
+if not strip(res[1].left._text):find("12 looted") or strip(res[1].right._text) ~= "now" then fail("count and time: " .. strip(res[1].left._text) .. " | " .. strip(res[1].right._text)) end
 hover(res[1])
 
 -- 2. select the murloc: header, tabs, loot rows sorted by drop %
@@ -337,7 +348,7 @@ R.RecordMerchant({ npcId = 66, name = "Tharynn Bouden", full = true, items = {
   { itemId = 2320, price = 12, numAvailable = -1 }, { itemId = 6270, price = 200, numAvailable = 1 } } })
 UI.OpenLoot("tharynn")
 res = visibleRows(F.results)
-if #res ~= 1 or strip(res[1].right._text) ~= "sells 2" then fail("vendor in My Loot results: " .. (res[1] and strip(res[1].right._text) or "none")) end
+if #res ~= 1 or not strip(res[1].left._text):find("sells 2$") then fail("vendor in My Loot results: " .. (res[1] and strip(res[1].left._text) or "none")) end
 if strip(F.header.name._text) ~= "Tharynn Bouden" or not strip(F.header.info._text):find("sells 2 items") then fail("vendor header " .. strip(F.header.info._text)) end
 if not tab("vend") or strip(tab("vend")._text) ~= "Sells" then fail("Sells tab") end
 if tab("drops") then fail("no Loot tab for a vendor you never looted") end
@@ -499,7 +510,7 @@ btn._scripts.OnClick(btn, "LeftButton")
 if F._shown == wasShown then fail("left-click toggles the window") end
 btn._scripts.OnClick(btn, "LeftButton")
 btn._scripts.OnClick(btn, "RightButton")
-if not F._shown or strip(F.search.Instructions._text) ~= "Mob or node you looted" then fail("right-click opens My Loot") end
+if not F._shown or strip(F.search.Instructions._text) ~= "Mob, node, vendor or zone" then fail("right-click opens My Loot") end
 btn._scripts.OnEnter(btn)
 btn._scripts.OnDragStart(btn)
 __cursorX, __cursorY = 500, 470 -- straight above the minimap's center
@@ -573,6 +584,179 @@ UI.OpenLoot("tharynn")
 clickTab("vend")
 if colShown("dist") or visibleRows(F.sources)[1].dist._shown then fail("no Dist column in Sells") end
 CreateVector2D, C_Map.GetWorldPosFromMapPos, C_Map.GetBestMapForUnit, C_Map.GetPlayerMapPosition = nil, nil, nil, nil
+
+-- 24. the window can't outgrow the screen; /woogle reset and double-clicking the grip restore it
+UIParent._w, UIParent._h = 1600, 900
+F._w, F._h = 900, 2000 -- saved taller than the screen, so the grip was off screen
+F._scripts.OnShow(F)
+if F._setW ~= 900 or F._setH ~= 884 then fail("oversized window shrinks to the screen: " .. tostring(F._setW) .. "x" .. tostring(F._setH)) end
+if not F._bounds or F._bounds[3] ~= 1584 or F._bounds[4] ~= 884 then fail("resize bounds stop at the screen") end
+F._setW, F._setH = false, false
+F._w, F._h = 900, 600
+F._scripts.OnShow(F)
+if F._setW then fail("a window that fits is left alone") end
+WoogleDB.window.sidebar = 400
+WoogleDB.window.x = 300
+SlashCmdList.WOOGLE("reset")
+if F._setW ~= 900 or F._setH ~= 600 or WoogleDB.window.sidebar ~= nil or WoogleDB.window.point ~= "CENTER" or WoogleDB.window.x ~= 0 then
+  fail("/woogle reset: " .. tostring(F._setW) .. "x" .. tostring(F._setH) .. " sidebar " .. tostring(WoogleDB.window.sidebar))
+end
+WoogleDB.window.sidebar = 400
+F._setW = false
+F.resizeGrip._scripts.OnEnter(F.resizeGrip)
+F.resizeGrip._scripts.OnDoubleClick(F.resizeGrip)
+if F._setW ~= 900 or WoogleDB.window.sidebar ~= nil then fail("double-clicking the grip resets the window") end
+UIParent._w, UIParent._h = 560, 286
+
+-- 25. new item tabs: Fished, Contents, Found in, Disenchants, Disenchanted from; event and source tags
+UI.Open("7973") -- Big-mouth Clam
+if not tab("fish") or strip(tab("fish")._text) ~= "Fished" or not tab("contents") then fail("clam tabs: Fished and Contents") end
+clickTab("contents")
+if colLabel("name") ~= "Item" or colLabel("level") ~= "Count" or F.zoneDropdown._shown or F.hideFriendly._shown then fail("Contents columns and filters") end
+t = rowTexts()
+if not t[1]:find("^Zesty Clam Meat |") or not t[1]:find("100%%$") or not t[2]:find("^Black Pearl") or not t[2]:find("4%.0%%$") then fail("clam contents: " .. table.concat(t, " / ")) end
+hover(visibleRows(F.sources)[2])
+click(visibleRows(F.sources)[2])
+if strip(F.header.name._text) ~= "Black Pearl" then fail("contents row opens the item, got " .. strip(F.header.name._text)) end
+clickTab("found")
+t = rowTexts()
+local clamRow
+for _, line in ipairs(t) do if line:find("^Big%-mouth Clam") then clamRow = line end end
+if not clamRow or not clamRow:find("4%.0%%$") then fail("Black Pearl found in Big-mouth Clam: " .. table.concat(t, " / ")) end
+F.back._scripts.OnClick(F.back)
+if strip(F.header.name._text) ~= "Big-mouth Clam" then fail("back to the clam") end
+local mapOpened
+OpenWorldMap = function(id) mapOpened = id end
+clickTab("fish")
+if colLabel("name") ~= "Where" or colLabel("zone") ~= "Zone" or not F.zoneDropdown._shown or F.hideFriendly._shown then fail("Fished columns and filters") end
+t = rowTexts()
+if not t[1]:find("Azshara | 10%%$") then fail("first fishing spot: " .. t[1]) end
+hover(visibleRows(F.sources)[1])
+click(visibleRows(F.sources)[1])
+if not mapOpened then fail("clicking a fishing spot opens its map") end
+OpenWorldMap = nil
+UI.Open("strange dust")
+clickTab("defrom")
+t = rowTexts()
+if not t[1]:find("^Uncommon armor, item level 5%-15 | 1%-2 |  | 80%%$") then fail("disenchanted from: " .. t[1]) end
+hover(visibleRows(F.sources)[1])
+click(visibleRows(F.sources)[1]) -- a group lists its items in the results; the selection stays
+if strip(F.header.name._text) ~= "Strange Dust" or F.search:GetText() ~= "de:1" then fail("group click: " .. F.search:GetText()) end
+res = visibleRows(F.results)
+if #res < 10 then fail("disenchant group 1 should list its items, got " .. #res) end
+
+for _, r in ipairs(res) do
+  local it = r.item
+  if not it or it.quality ~= 2 or (it.itemLevel or 0) < 5 or (it.itemLevel or 0) > 15 then fail("group 1 lists uncommon items of level 5-15, got " .. strip(r.left._text)) end
+end
+click(res[1])
+clickTab("de")
+if not rowTexts()[1]:find("^Strange Dust | 1%-2 |") then fail("a listed item disenchants into Strange Dust: " .. rowTexts()[1]) end
+F.back._scripts.OnClick(F.back)
+F.back._scripts.OnClick(F.back)
+if strip(F.header.name._text) ~= "Strange Dust" or F.search:GetText() ~= "strange dust" then fail("back returns to the Strange Dust search: " .. F.search:GetText()) end
+local deItem
+for id, row in pairs(WoogleData.items) do if row[22] == 1 then deItem = id break end end
+UI.Open(tostring(deItem))
+clickTab("de")
+t = rowTexts()
+if not t[1]:find("^Strange Dust | 1%-2 |") or not strip(F.sourceNote._text):find("Uncommon armor, item level 5%-15") then fail("disenchants into: " .. t[1] .. " / " .. strip(F.sourceNote._text)) end
+UI.Open("darkmoon dog")
+if not strip(F.header.info._text):find("Darkmoon Faire only") then fail("event item header: " .. strip(F.header.info._text)) end
+local dogTag
+for _, r in ipairs(visibleRows(F.results)) do if strip(r.left._text) == "Darkmoon Dog" then dogTag = strip(r.right._text) end end
+if dogTag ~= "event" then fail("Darkmoon Dog tagged event, got " .. tostring(dogTag)) end
+clickTab("vend")
+if not rowTexts()[1]:find("Darkmoon Faire") then fail("event vendor carries the event name: " .. rowTexts()[1]) end
+UI.Open("oily blackmouth")
+local fishTag
+for _, r in ipairs(visibleRows(F.results)) do if strip(r.left._text) == "Oily Blackmouth" then fishTag = strip(r.right._text) end end
+if fishTag ~= "fished" then fail("Oily Blackmouth tagged fished, got " .. tostring(fishTag)) end
+-- My Loot: your catches per zone
+for i = 1, 3 do
+  R.Record({ fishing = true, pos = { uiMap = 1429, x = 40, y = 60 },
+             slots = { { itemId = 6303, name = "Raw Slitherskin Mackerel", quality = 1, sources = { { guid = "GameObject-0-1-2-3-35591-" .. i } } } } })
+end
+UI.OpenLoot("fishing")
+res = visibleRows(F.results)
+if #res ~= 1 or not strip(res[1].left._text):find("Fishing: Elwynn Forest") or not strip(res[1].left._text):find("3 caught") then fail("fishing zone in My Loot: " .. (res[1] and strip(res[1].left._text) or "none")) end
+hover(res[1])
+if strip(F.header.name._text) ~= "Fishing: Elwynn Forest" or not strip(F.header.info._text):find("3 catches") then fail("fishing header: " .. strip(F.header.info._text)) end
+if not tab("fish") or strip(tab("fish")._text) ~= "Caught" then fail("Caught tab") end
+t = rowTexts()
+if #t ~= 1 or not t[1]:find("^Raw Slitherskin Mackerel") or not t[1]:find("100%%$") then fail("caught rows: " .. table.concat(t, " / ")) end
+hover(visibleRows(F.sources)[1])
+if not strip(F.sourceNote._text):find("from 3 catches") then fail("caught note: " .. strip(F.sourceNote._text)) end
+-- a new catch while the window is closed shows when it opens again, on the same selection
+F._shown = false
+R.Record({ fishing = true, pos = { uiMap = 1429, x = 40, y = 60 },
+           slots = { { itemId = 6358, name = "Oily Blackmouth", quality = 1, sources = { { guid = "GameObject-0-1-2-3-35591-4" } } } } })
+F._shown = true
+F._scripts.OnShow(F)
+t = rowTexts()
+if strip(F.header.name._text) ~= "Fishing: Elwynn Forest" or not strip(F.header.info._text):find("4 catches") or #t ~= 2 then
+  fail("reopening refreshes the selected source: " .. strip(F.header.info._text) .. " / " .. table.concat(t, " / "))
+end
+-- and while it is open, closing the loot window refreshes it
+R.Record({ fishing = true, pos = { uiMap = 1429, x = 40, y = 60 },
+           slots = { { itemId = 6358, name = "Oily Blackmouth", quality = 1, sources = { { guid = "GameObject-0-1-2-3-35591-5" } } } } })
+F.lootWatch._scripts.OnEvent(F.lootWatch, "LOOT_CLOSED")
+if not strip(F.header.info._text):find("5 catches") or not strip(visibleRows(F.results)[1].left._text):find("5 caught") then
+  fail("closing the loot window refreshes My Loot: " .. strip(F.header.info._text))
+end
+
+-- 26. My Loot: newest first with last-updated times; type and time filters; sort; saved choices
+local T = os.time()
+WoogleDB.rec.drops[999001].t = T - 2 * 86400 -- Test Murloc: 2 days ago
+WoogleDB.rec.drops[639].t = T - 600           -- Edwin VanCleef: 10 minutes ago
+WoogleDB.rec.vend[66].t = T - 40 * 86400      -- Tharynn Bouden: 40 days ago
+WoogleDB.rec.vend[777].t = T - 3 * 3600       -- Amy Davenport: 3 hours ago
+WoogleDB.rec.fish[1429].t = T                 -- Fishing: Elwynn Forest: now
+local LF = F.lootFilters
+UI.OpenLoot("")
+if not LF._shown then fail("My Loot shows its filters") end
+local function names() local out = {} for _, r in ipairs(visibleRows(F.results)) do out[#out + 1] = strip(r.left._text):match("^(.-) [%d|s]") or strip(r.left._text) end return table.concat(out, ",") end
+local function ages() local out = {} for _, r in ipairs(visibleRows(F.results)) do out[#out + 1] = strip(r.right._text) end return table.concat(out, ",") end
+if names() ~= "Fishing: Elwynn Forest,Edwin VanCleef,Amy Davenport,Test Murloc,Tharynn Bouden" then fail("newest first: " .. names()) end
+if ages() ~= "now,10m ago,3h ago,2d ago,5w ago" then fail("last-updated column: " .. ages()) end
+if strip(LF.count._text) ~= "5 sources" or strip(LF.sort._text) ~= "Sort: Recent" then fail("count and sort: " .. strip(LF.count._text) .. " / " .. strip(LF.sort._text)) end
+hover(visibleRows(F.results)[2])
+click(visibleRows(F.results)[2])
+if not strip(F.header.info._text):find("last 10m ago") then fail("header shows when it was last looted: " .. strip(F.header.info._text)) end
+-- type filter: Mobs, Nodes & chests (none), Vendors, Fishing, back to All
+local function cycle(b) b._scripts.OnClick(b) end
+cycle(LF.kind)
+if strip(LF.kind._text) ~= "Mobs" or names() ~= "Edwin VanCleef,Test Murloc" or strip(LF.count._text) ~= "2 of 5 sources" then fail("Mobs: " .. names() .. " / " .. strip(LF.count._text)) end
+cycle(LF.kind)
+if #visibleRows(F.results) ~= 0 or not F.resultsEmpty._shown or strip(F.resultsEmpty._text) ~= "Nothing recorded matches these filters." then fail("no nodes recorded: " .. strip(F.resultsEmpty._text)) end
+cycle(LF.kind)
+if names() ~= "Amy Davenport,Tharynn Bouden" then fail("Vendors: " .. names()) end
+cycle(LF.kind)
+if names() ~= "Fishing: Elwynn Forest" then fail("Fishing: " .. names()) end
+cycle(LF.kind)
+if strip(LF.kind._text) ~= "All types" then fail("type filter cycles back to All") end
+-- time filter: last hour, then last 24 hours
+cycle(LF.within)
+if strip(LF.within._text) ~= "Last hour" or names() ~= "Fishing: Elwynn Forest,Edwin VanCleef" then fail("Last hour: " .. names()) end
+cycle(LF.within)
+if names() ~= "Fishing: Elwynn Forest,Edwin VanCleef,Amy Davenport" then fail("Last 24 hours: " .. names()) end
+-- the search still narrows within the filters
+F.search:SetText("amy"); F.search._scripts.OnTextChanged(F.search, true)
+if names() ~= "Amy Davenport" or strip(LF.count._text) ~= "1 of 5 sources" then fail("search within filters: " .. names()) end
+F.search:SetText(""); F.search._scripts.OnTextChanged(F.search, true)
+for _ = 1, 3 do cycle(LF.within) end -- back to Any time
+if strip(LF.within._text) ~= "Any time" then fail("time filter cycles back: " .. strip(LF.within._text)) end
+-- sort: Most looted, then Name, then Recent
+cycle(LF.sort)
+if strip(LF.sort._text) ~= "Sort: Most looted" or not names():find("^Test Murloc,Fishing: Elwynn Forest,Edwin VanCleef") then fail("Most looted: " .. names()) end
+cycle(LF.sort)
+if names() ~= "Amy Davenport,Edwin VanCleef,Fishing: Elwynn Forest,Test Murloc,Tharynn Bouden" then fail("Name: " .. names()) end
+if WoogleDB.ui.lootSort ~= "name" or WoogleDB.ui.lootKind ~= "all" or WoogleDB.ui.lootWithin ~= 0 then fail("filter choices are saved") end
+cycle(LF.sort)
+hover(LF.sort)
+-- other views give the results their space back
+UI.Open("coarse thread")
+if LF._shown then fail("filters only in My Loot") end
 
 -- 8. empty recorder message
 R.Reset()

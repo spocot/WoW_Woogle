@@ -287,6 +287,52 @@ R.RecordMerchant({ npcId = 999003, name = "Test Quartermaster", full = true, rea
 local qm = DB.GetVendors(299996)[1]
 check(qm and qm.price == 80 and qm.maybeDiscounted and qm.fromSeen and not qm.discounted, "maybe discounted without a base")
 
+-- ---- fishing, containers, disenchanting, world events (bundled data)
+local fished = DB.GetFished(6303)
+local durotar
+for _, f in ipairs(fished) do if f.id == 14 then durotar = f end end
+check(durotar and durotar.name == "Durotar" and durotar.uiMap == 1411 and durotar.chance == 98 and durotar.zoneName == "Durotar", "Raw Slitherskin Mackerel fished in Durotar 98%")
+check(DB.GetItem(6303).hasFished and not DB.GetItem(2589).hasFished, "hasFished flags")
+local contents = DB.GetContents(7973)
+local meat, pearl
+for _, x in ipairs(contents) do if x.id == 7974 then meat = x end if x.id == 7971 then pearl = x end end
+check(meat and meat.chance == 100 and pearl and pearl.chance == 4, "Big-mouth Clam holds Zesty Clam Meat and a Black Pearl (4%)")
+local inClam = false
+for _, x in ipairs(DB.GetFoundIn(7971)) do if x.id == 7973 then inClam = true end end
+check(inClam and DB.GetItem(7971).hasFoundIn and DB.GetItem(7973).hasContents, "Black Pearl is found in Big-mouth Clams")
+local silk = DB.GetFoundIn(4306)
+check(silk[1] and silk[1].min == 2 and silk[1].max == 8 and DB.FormatCount(silk[1].min, silk[1].max) == "2-8", "container counts: 2-8 Silk Cloth")
+local deItem
+for id, row in pairs(WoogleData.items) do if row[22] == 1 then deItem = id break end end
+local deList, deDesc = DB.GetDisenchant(deItem)
+check(deList and deList[1].id == 10940 and deList[1].chance == 80 and deDesc == "Uncommon armor, item level 5-15", "disenchanting an uncommon armor piece gives Strange Dust")
+local deFrom = DB.GetDisenchantedFrom(10940)
+check(deFrom and #deFrom >= 3 and deFrom[1].description:find("^Uncommon") and DB.GetItem(10940).hasDisenchantedFrom, "Strange Dust disenchanted from uncommon groups")
+check(DB.GetEventName(12) == "Hallow's End" and DB.GetEventName(400) == nil, "event names; ambient timers left out")
+local dog = DB.GetItem(19223)
+check(dog.event and dog.eventName == "Darkmoon Faire", "Darkmoon Dog is a Darkmoon Faire item")
+local dogVendor = DB.GetNpc(DB.GetVendors(19223)[1].id)
+check(dogVendor.eventName == "Darkmoon Faire", "its vendor is only there during the Faire")
+check(DB.GetQuest(8356).eventName ~= nil and not DB.GetItem(2589).event, "event quest; Linen Cloth is no event item")
+check(WoogleData.vendorConds[500] == "during Love is in the Air", "event vendor requirement names the event")
+
+-- ---- fishing recorder: catches are filed under the zone map, with or without IsFishingLoot
+local function catch(n, item, fishingFlag)
+  return { fishing = fishingFlag, pos = { uiMap = 1411, x = 50, y = 50 },
+           slots = { { itemId = item, name = "Fish", quality = 1, sources = { { guid = "GameObject-0-1-2-3-35591-" .. n } } } } }
+end
+for i = 1, 6 do R.Record(catch(i, 6303, true)) end
+for i = 7, 12 do R.Record(catch(i, 6358, false)) end -- bobber GUID alone also counts as fishing
+R.Record(catch(12, 6358, true)) -- the same catch again is not counted twice
+check(R.GetLooted("fish", 1411) == 12, "12 catches in Durotar: " .. R.GetLooted("fish", 1411))
+check(not R.HasSourceData("objs", 35591), "the bobber is not recorded as an object")
+local mine
+for _, f in ipairs(DB.GetFished(6303)) do if f.id == 14 then mine = f end end
+check(mine and mine.fromRecord and mine.seen == 6 and mine.looted == 12 and mine.chance == 50 and mine.classicChance == 98, "your catches replace the Classic rate for the zone")
+local listed = false
+for _, s in ipairs(R.ListSources()) do if s.kind == "fish" and s.id == 1411 and s.looted == 12 then listed = true end end
+check(listed and R.Stats().catches == 12, "fishing zone listed in My Loot")
+
 -- ---- distances: mock world geometry. Elwynn (1429) is 3000x2000 yd with Westfall (1436) right
 -- below it on continent 0; Durotar (1411) is on continent 1. The player stands at Elwynn 50,50.
 check(DB.PlayerPosition() == nil, "no position without the map API")
@@ -314,7 +360,7 @@ check(d and math.abs(d - math.sqrt(ex * ex + ey * ey)) < 0.01 and m == 1436 and 
 check(DB.FormatDistance(84.6) == "85 yd" and DB.FormatDistance(1234) == "1.2k yd" and DB.FormatDistance(23456) == "23k yd", "FormatDistance")
 CreateVector2D, C_Map.GetWorldPosFromMapPos, C_Map.GetBestMapForUnit, C_Map.GetPlayerMapPosition = nil, nil, nil, nil
 `);
-for (const q of ["chat quest the defias brotherhood", "recorder", "chat 299999", "chat cruel barb", "chat coarse thread", "chat 299998", "chat 2321", "chat 299997"]) {
+for (const q of ["chat quest the defias brotherhood", "recorder", "chat 299999", "chat cruel barb", "chat coarse thread", "chat 299998", "chat 2321", "chat 299997", "chat 7973", "chat 10940", "chat 19223"]) {
   const out = slash(q);
   console.log(`\n/woogle ${q}\n  ` + out.join("\n  "));
   if (q === "chat 299999" && !out.some((l) => /Test Murloc \[12\] \(Elwynn Forest\) 25% \(you 3\/12\)/.test(l))) failed = true;
@@ -327,6 +373,9 @@ for (const q of ["chat quest the defias brotherhood", "recorder", "chat 299999",
   if (q === "chat 299997" && !out.some((l) => /Amy Davenport .* ~50c \(Mainchar paid 45c at Honored/.test(l))) failed = true;
   if (q === "chat coarse thread" && !out.some((l) => /Sold by \(\d+/.test(l))) failed = true;
   if (q === "chat 299998" && !out.some((l) => /Tharynn Bouden \(Elwynn Forest\) 50c \(seen\)/.test(l))) failed = true;
+  if (q === "chat 7973" && !(out.some((l) => /Contents/.test(l)) && out.some((l) => /Black Pearl.* 4\.0%/.test(l)) && out.some((l) => /Fished/.test(l)))) failed = true;
+  if (q === "chat 10940" && !out.some((l) => /Uncommon armor, item level 5-15 x1-2 80%/.test(l))) failed = true;
+  if (q === "chat 19223" && !out.some((l) => /Only during Darkmoon Faire/.test(l))) failed = true;
 }
 run(`Woogle.Recorder.Reset()`);
 const afterReset = slash("chat cruel barb");

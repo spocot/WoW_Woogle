@@ -1,43 +1,39 @@
 # Improvement ideas
 
 A backlog of features, lookups and data Woogle could add. Brainstormed 2026-12-01, after 0.12.0.
-Nothing here is built yet.
+Done: 1-5 (for 0.13.0), marked **Done** below.
 
 Effort: **S** = a few hours, **M** = about one session, **L** = several sessions.
 
 ## Data already available
 
-The CMaNGOS classic-db dump that `tools/fetch.mjs` downloads has tables Woogle does not use yet:
+The CMaNGOS classic-db dump that `tools/fetch.mjs` downloads has tables Woogle does not use yet
+(fishing, item, disenchant loot and the `game_event` tables are now used: ideas 1-4):
 
 | Table | Rows (approx.) | Used for |
 | --- | --- | --- |
-| `fishing_loot_template` | 1,350 | Fishing loot by zone (ideas 1) |
-| `item_loot_template` | 4,000 | Contents of clams, lockboxes, sacks (2) |
-| `disenchant_loot_template` | 80 | Disenchanting results (3) |
 | `mail_loot_template` | 75 | Items sent by mail (quest/event mail) |
-| `game_event`, `game_event_creature` | 67 events, 3,200 NPC rows | World event NPCs, vendors and drops (4) |
 | `npc_trainer` | 27,000 | Trainers and what they teach (7) |
 | `creature_onkill_reputation` | 470 | Reputation per kill (9) |
 | `creature_template_spells` | 2,350 | Mob abilities (possible mob detail) |
 
-`item_template` also has `RequiredReputationFaction`, `startquest`, `Material`, `BagFamily` and
-`DisenchantID`. Flight paths would come from wago.tools (`TaxiNodes`, `TaxiPath`) for the
+`item_template` also has `RequiredReputationFaction`, `startquest`, `Material` and `BagFamily`. Flight paths would come from wago.tools (`TaxiNodes`, `TaxiPath`) for the
 Forever build.
 
 ## New ways to get items
 
-1. **Fished in** (S–M). A tab listing the zones where an item can be fished, with chances.
-   The recorder could log your own catches per zone; it ignores fishing loot today.
-2. **Contained in items / Contents** (S). What is inside a Thick-shelled Clam, a lockbox or a
+1. **Done: Fished in** (S–M). A tab listing the zones where an item can be fished, with chances.
+   The recorder logs your own catches per zone (My Loot "Fishing: <zone>").
+2. **Done: Contained in items / Contents** (S). What is inside a Thick-shelled Clam, a lockbox or a
    sack, and in reverse, which containers an item comes from (pearls from clams).
-3. **Disenchants into / Disenchanted from** (S). The enchanting materials each item gives, and
-   which items give a given material.
-4. **World event items** (S). Mark items, vendors and NPCs that only appear during an event,
+3. **Done: Disenchants into / Disenchanted from** (S). The enchanting materials each item gives, and
+   which items give a given material (as item groups: quality, weapon/armor, item level).
+4. **Done: World event items** (S). Mark items, vendors and NPCs that only appear during an event,
    e.g. "Hallow's End only".
 
 ## Places and NPCs
 
-5. **Sort by distance** (S, high value). We know the player's position and every spawn. "Dropped
+5. **Done: Sort by distance** (S, high value). We know the player's position and every spawn. "Dropped
    by" and "Sold by" could put the closest sources first, with a "300 yd" column (same uiMap
    only).
 6. **NPC view** (M). Search any of the ~15,000 NPCs, not just ones you have looted: what they

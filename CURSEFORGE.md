@@ -16,11 +16,14 @@ Search by name, any part of a word (`thick clam` finds *Thick-shelled Clam*), an
 
 - **Dropped by**: every mob with its drop chance, level and zone. Mobs you can farm come first, and the zone filter, name filter and "Hide friendly" narrow the list.
 - **Contained in**, **Skinned**, **Pickpocket**: chests, herbs, ore, skinning and pickpocket sources.
-- **Sold by**: every vendor with price, limited stock and restock time, plus any reputation or quest requirement. Vendors of your faction and in your current zone come first.
+- **Fished**: the zones and subzones where it is fished, with chances. Click one to open its map.
+- **Found in** and **Contents**: which clams, lockboxes and sacks hold an item, and what opening a container gives (with stack sizes).
+- **Disenchants** and **Disenchanted from**: the enchanting materials an item gives, and which groups of items give a material.
+- **Sold by**: every vendor with price, distance, limited stock and restock time, plus any reputation, quest or world event requirement. The nearest vendors of your faction come first.
 - **Created By** and **Used In**: the recipes that make the item and the recipes it is a reagent for, with profession and skill level.
 - **Quests**: quests the item starts, is needed for, or is a reward of.
 
-Click a mob, object or vendor to pin it on the world map. Item tooltips also show the top drop sources and vendors.
+Click a mob, object or vendor to pin it on the world map; the Dist column shows how far away the nearest one is. Items, mobs, vendors and quests that exist only during a world event (Hallow's End, the Darkmoon Faire, invasions) are labelled with it. Item tooltips also show the top drop sources and vendors, or where an item is fished or found.
 
 ### Quests
 
@@ -35,7 +38,7 @@ Quests you have completed get a check mark and quests in your log a waiting mark
 
 ### My Loot
 
-Woogle records what you loot, from which mob or node, and where. The My Loot view lists every mob, node and vendor you have met. You see the items you got from each, how often, and your own drop rate. After 10 corpses your own rate replaces the Classic one. Visiting a vendor records its stock and prices, including mobs, items and vendors that are new in Forever. Reputation discounts are recognised, so lists show the base price and tooltips show what you paid.
+Woogle records what you loot, from which mob or node, and where, and what you catch fishing in each zone. The My Loot view lists every mob, node, vendor and fishing zone you have met, newest first with when you were last there. Search it by name, filter by type (mobs, nodes and chests, vendors, fishing) and by time (last hour to last 30 days), or sort by most looted or name. You see the items you got from each, how often, and your own drop rate. After 10 corpses your own rate replaces the Classic one. Visiting a vendor records its stock and prices, including mobs, items and vendors that are new in Forever. Reputation discounts are recognised, so lists show the base price and tooltips show what you paid.
 
 ### Commands
 
@@ -46,12 +49,13 @@ Woogle records what you loot, from which mob or node, and where. The My Loot vie
 - `/woogle chat <item>` and `/woogle chat quest <name>`: print to chat
 - `/woogle recorder [on|off]`: loot and vendor recorder status
 - `/woogle minimap`: hide or show the minimap button
+- `/woogle reset`: put the window back to its default size and position
 
 The minimap button opens Woogle (left-click) or My Loot (right-click) and can be dragged around the minimap. Woogle is also in the addon compartment.
 
 ### Data sources
 
-Drop rates, vendors and Classic quest data come from [CMaNGOS classic-db](https://github.com/cmangos/classic-db) (GPLv3). Forever spawns, quests and NPCs come from [QuestieDB](https://github.com/Questie/QuestieDB). Item, map and recipe data comes from the WoW: Forever client via [wago.tools](https://wago.tools). Drop chances are Classic server data and may differ in Forever. Your own recorded rates show in blue.
+Drop, fishing, container and disenchanting rates, vendors, world events and Classic quest data come from [CMaNGOS classic-db](https://github.com/cmangos/classic-db) (GPLv3). Forever spawns, quests and NPCs come from [QuestieDB](https://github.com/Questie/QuestieDB). Item, map and recipe data comes from the WoW: Forever client via [wago.tools](https://wago.tools). Drop chances are Classic server data and may differ in Forever. Your own recorded rates show in blue.
 
 Woogle is free software under the GNU GPL v3.
 
