@@ -257,7 +257,7 @@ hover(d.giv.rows[1])
 click(details().rew.rows[1])
 if strip(F.header.name._text) ~= "Footman Tunic" then fail("reward click should open the item, got " .. strip(F.header.name._text)) end
 if F.questText._shown or F.questGrid._shown or not F.sourcesPanel._shown then fail("Items view shows the list, not the quest grid") end
-for _, h in ipairs(F.columns) do if h.key ~= "req" and not h._shown then fail("column headers back in the Items view: " .. h.key) end end
+for _, h in ipairs(F.columns) do if h.key ~= "req" and h.key ~= "dist" and not h._shown then fail("column headers back in the Items view: " .. h.key) end end
 F.back._scripts.OnClick(F.back)
 if strip(F.header.name._text) ~= 'WANTED: "Hogger"' then fail("back should return to Hogger") end
 click(details().obj.rows[1])
@@ -513,6 +513,66 @@ SlashCmdList.WOOGLE("minimap")
 if not btn._shown or WoogleDB.minimap.hide then fail("/woogle minimap shows it again") end
 if MB.Create() ~= btn then fail("Create is idempotent") end
 __cursorX, __cursorY = 0, 0
+
+-- 23. Dist column: nearest vendor first, distances in Dropped by, unknown distances last
+local function colShown(key) for _, h in ipairs(F.columns) do if h.key == key then return h._shown end end end
+local function distHeader() for _, h in ipairs(F.columns) do if h.key == "dist" then return h end end end
+UI.Open("coarse thread")
+clickTab("vend")
+if not colShown("dist") or strip(visibleRows(F.sources)[1].dist._text) ~= "" then fail("Dist column shown, empty without a position") end
+CreateVector2D = function(x, y) return { x = x, y = y } end
+local MAPS = { [1429] = { 0, 0, 0 }, [1436] = { 0, 0, 2000 } } -- Elwynn above Westfall, 3000x2000 yd each
+C_Map.GetWorldPosFromMapPos = function(id, p)
+  local m = MAPS[id]
+  if not m then return nil end
+  return m[1], { x = m[2] + p.x * 3000, y = m[3] + p.y * 2000 }
+end
+C_Map.GetBestMapForUnit = function() return 1429 end
+__px, __py = 0.42, 0.67 -- next to Tharynn Bouden (Elwynn 41.82,67.16)
+C_Map.GetPlayerMapPosition = function() return { x = __px, y = __py } end
+UI.Open("coarse thread")
+clickTab("vend")
+if not colShown("dist") or colLabel("dist") ~= "Dist" then fail("Dist column in Sold by") end
+local vrows = visibleRows(F.sources)
+if not vrows[1].dist._shown then fail("Dist cells shown in Sold by") end
+if not strip(vrows[1].left._text):find("Tharynn Bouden") or strip(vrows[1].dist._text) ~= "6 yd" then
+  fail("nearest vendor first: " .. strip(vrows[1].left._text) .. " | " .. strip(vrows[1].dist._text))
+end
+if vrows[1].dist._text:find("|c") then fail("a vendor in your zone is not greyed") end
+local sawBlank = false
+for _, r in ipairs(vrows) do
+  local txt = strip(r.dist._text)
+  if txt == "" then sawBlank = true
+  elseif sawBlank then fail("vendors without a distance must come last") end
+end
+hover(vrows[1])
+local dh = distHeader()
+dh._scripts.OnClick(dh) -- farthest first; unknown distances stay last
+vrows = visibleRows(F.sources)
+if strip(vrows[1].dist._text) == "" or strip(vrows[1].left._text):find("Tharynn Bouden") then fail("descending distance: " .. strip(vrows[1].left._text)) end
+dh._scripts.OnClick(dh)
+-- walking away and reopening the window updates the distances
+__px, __py = 0.42, 0.97
+F._scripts.OnShow(F)
+vrows = visibleRows(F.sources)
+local tharynnDist
+for _, r in ipairs(vrows) do if strip(r.left._text):find("Tharynn Bouden") then tharynnDist = strip(r.dist._text) end end
+if tharynnDist ~= "597 yd" then fail("distance after moving: " .. tostring(tharynnDist)) end
+-- Dropped by: distances too, and the default sort stays by chance
+UI.Open("2589")
+if not colShown("dist") then fail("Dist column in Dropped by") end
+local anyDist = false
+for _, r in ipairs(visibleRows(F.sources)) do if strip(r.dist._text):find("yd$") then anyDist = true end end
+if not anyDist then fail("Linen Cloth sources in Elwynn have distances") end
+if strip(F.columns[1].text._text) ~= "Chance" then fail("Dropped by keeps the Chance column") end
+local arrowKey
+for _, h in ipairs(F.columns) do if h.arrow._shown then arrowKey = h.key end end
+if arrowKey ~= "chance" then fail("Dropped by still sorts by chance by default, got " .. tostring(arrowKey)) end
+-- My Loot lists items, not places: no Dist column
+UI.OpenLoot("tharynn")
+clickTab("vend")
+if colShown("dist") or visibleRows(F.sources)[1].dist._shown then fail("no Dist column in Sells") end
+CreateVector2D, C_Map.GetWorldPosFromMapPos, C_Map.GetBestMapForUnit, C_Map.GetPlayerMapPosition = nil, nil, nil, nil
 
 -- 8. empty recorder message
 R.Reset()
