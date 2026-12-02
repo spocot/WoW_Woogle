@@ -53,13 +53,13 @@ for (const t of WANTED) {
   if (!cols.length) { console.warn(`WARN table ${t} not found in dump`); continue; }
   // Keep only columns we use for the big tables to shrink the JSON.
   let keep = cols;
-  if (t === "creature_template") keep = cols.filter((c) => /^(Entry|Name|SubName|MinLevel|MaxLevel|Rank|CreatureType|LootId|PickpocketLootId|SkinningLootId|NpcFlags|Faction|VendorTemplateId)$/i.test(c));
+  if (t === "creature_template") keep = cols.filter((c) => /^(Entry|Name|SubName|MinLevel|MaxLevel|Rank|CreatureType|LootId|PickpocketLootId|SkinningLootId|NpcFlags|Faction|VendorTemplateId|TrainerType|TrainerClass|TrainerTemplateId)$/i.test(c));
   if (t === "item_template") keep = cols.filter((c) => /^(entry|class|subclass|name|Quality|ItemLevel|RequiredLevel|InventoryType|RequiredSkill|RequiredSkillRank|spellid_[12]|BuyPrice|BuyCount|DisenchantID|Flags)$/i.test(c));
   if (t === "game_event") keep = cols.filter((c) => /^(entry|schedule_type|occurence|length|holiday|linkedTo|description)$/i.test(c));
   if (t === "spell_template") keep = cols.filter((c) => /^(Id|Effect[123]|EffectTriggerSpell[123])$/.test(c));
   if (/^npc_vendor/.test(t)) keep = cols.filter((c) => /^(entry|item|maxcount|incrtime|condition_id)$/i.test(c));
   if (t === "conditions") keep = cols.filter((c) => /^(condition_entry|type|value1|value2)$/.test(c));
-  if (/^npc_trainer/.test(t)) keep = cols.filter((c) => /^(entry|spell|reqskill|reqskillvalue)$/i.test(c));
+  if (/^npc_trainer/.test(t)) keep = cols.filter((c) => /^(entry|spell|spellcost|reqskill|reqskillvalue|reqlevel)$/i.test(c));
   if (t === "quest_template") keep = cols.filter((c) => /^(entry|Title|RewChoiceItemId\d|RewChoiceItemCount\d|RewItemId\d|RewItemCount\d|RewOrReqMoney|RewSpell|RewSpellCast|ReqItemId\d|ReqItemCount\d|ReqCreatureOrGOId\d|ReqCreatureOrGOCount\d|SrcItemId)$/.test(c));
   if (t === "gameobject_template") keep = cols.filter((c) => /^(entry|type|name|data0|data1)$/i.test(c));
   if (t === "creature" || t === "gameobject") keep = cols.filter((c) => /^(guid|id|map|position_x|position_y)$/i.test(c));

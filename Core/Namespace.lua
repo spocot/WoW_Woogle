@@ -21,6 +21,9 @@ WoogleData.vendorConds = WoogleData.vendorConds or {} -- [conditionId] = require
 -- items 19 fished "areaId:chance[q];...", 20 foundIn (containers) and 21 contents "itemId:chance[q][xmin[-max]];...",
 --       22 disenchantId (-> disenchant), 23 disenchantedFrom "disenchantId:chance[xmin[-max]];...", 24 eventId
 -- npcs 11 and objects 5 eventId (every spawn belongs to that world event); quests 24 eventId
+-- npcs 12 trainer list id (-> trainerLists), 13 trainer kind: "c<classId>" | "t<skillLine>" | "m" (mounts) | "p" (pet skills)
+WoogleData.trainerLists = WoogleData.trainerLists or {} -- [listId] = "spellId:cost:reqLevel[:skillLine:skillValue];..."
+WoogleData.spellNames = WoogleData.spellNames or {}     -- [spellId] = {name, rank} (spells trainers teach)
 WoogleData.events = WoogleData.events or {}         -- [eventId] = name
 WoogleData.areas = WoogleData.areas or {}           -- [areaId] = {name, zoneName, uiMap} (fishing areas)
 WoogleData.disenchant = WoogleData.disenchant or {} -- [disenchantId] = {description, "itemId:chance[xmin[-max]];..."}

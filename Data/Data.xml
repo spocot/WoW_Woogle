@@ -35,6 +35,7 @@
   <Script file="Factions.lua"/>
   <Script file="Events.lua"/>
   <Script file="Areas.lua"/>
+  <Script file="Trainers.lua"/>
   <Script file="Disenchant.lua"/>
   <Script file="Instances.lua"/>
   <Script file="Recipes.lua"/>

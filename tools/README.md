@@ -54,6 +54,8 @@ to check every file.
 | `fishing_loot_template`, `item_loot_template`, `disenchant_loot_template`, `item_template.DisenchantID` | CMaNGOS dump | fishing by area, container contents (clams, lockboxes, sacks), disenchanting results |
 | `game_event`, `game_event_creature`, `game_event_gameobject`, `game_event_quest` | CMaNGOS dump | world events and the NPCs, objects, quests and items that exist only during one |
 | `AreaTable` CSV `ParentAreaID` | wago.tools, `wowf` build | fishing subzone -> zone |
+| `npc_trainer`, `npc_trainer_template`, `creature_template` `TrainerType`/`TrainerClass`/`TrainerTemplateId` | CMaNGOS dump | what each trainer teaches: spell, cost, required level and skill |
+| `Spell` CSV `NameSubtext_lang` | wago.tools, `wowf` build | spell rank text ("Rank 3") for trainer spells |
 
 Set `FOREVER_BUILD=1.60.1.xxxxx` to target another client build; `--force` re-downloads.
 
@@ -88,6 +90,11 @@ Each `Data/*.lua` file is a list of assignments into `WoogleData.*` (created by
   `"itemId:chance[q][xMin[-Max]];...;+N"` (`x2-8` = stack of 2 to 8).
 - Disenchanting: item field 22 disenchantId; 23 disenchantedFrom `"disenchantId:chance[xMin[-Max]];..."`;
   `Disenchant.lua`: `DE[disenchantId]={"Uncommon armor, item level 16-20", "itemId:chance[xMin[-Max]];..."}`.
+- Trainers: NPC field 12 trainer list id, 13 kind (`c<classId>`, `t<skillLine>` profession, `m` riding,
+  `p` pet skills, `x` other). `Trainers.lua`: `TL[listId]="spellId:cost:reqLevel[:skillLine:skillValue];..."`
+  (identical lists stored once; the teach spells CMaNGOS lists are resolved to the spell they teach, and
+  spells missing from the Forever client are left out) and `SN[spellId]={name, rank}`. Trainers without a
+  type or class count as profession trainers when they teach recipes.
 - World events: `Events.lua`: `E[eventId]=name` (ambient timers such as day/night and fishing
   seasons are left out); item field 24, NPC field 11, object field 5 and quest field 24 hold the
   event id. An NPC or object is an event one when every CMaNGOS spawn of it belongs to the event;
