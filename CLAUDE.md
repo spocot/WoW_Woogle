@@ -48,7 +48,7 @@ There is no linter. Tests are single scripts with inline assertions (Lua `check(
 - Modern Forever API: `TooltipDataProcessor`, `C_MerchantFrame`, map canvas data providers, `issecretvalue` (values can be secret; recorder code wraps calls in `safe()` / `plain()`).
 - The client runs Lua 5.1: at most 60 upvalues per function and 200 active locals per function. fengari (the test VM) is Lua 5.3 and accepts more, so `test-ui.mjs` checks the addon's files with `tools/lib/upvalues.mjs` (`node lib/upvalues.mjs ../UI/Window.lua` prints the worst functions). `build()` in `UI/Window.lua` is the one near the limit: give new handlers and widgets their own file-level function instead of growing it.
 - No Python, Lua interpreter or sqlite on this machine; tooling is Node only. Bash heredocs and `node -e` here lose backslashes (and `\b` once became a backspace character), so write scripts or regex-heavy edits with the Write/Edit tools. File patches must handle CRLF: git uses autocrlf, so working files may be CRLF.
-- Don't `git stash` round-trip: it rewrites `Data/*.lua` as CRLF and `validate.mjs` then fails (fix: rerun `node build.mjs`).
+- Line endings: git (`core.autocrlf`) checks `Data/*.lua` out as CRLF, while `build.mjs` writes LF; the addon and `validate.mjs` accept both. After a rebuild that changed nothing, `git status` still lists the data files (only the timestamp in `Meta.lua` differs; check with `git diff --ignore-cr-at-eol --stat`); `git checkout -- Data/` clears that.
 - Check that WoW (`Wow.exe`) is closed before touching `WTF/.../SavedVariables/Woogle.lua`; the game overwrites it on logout.
 - Commits use the noreply email set in this repo's git config; keep it that way (the repo is public).
 

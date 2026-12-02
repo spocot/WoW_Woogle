@@ -13,7 +13,7 @@ const check = (cond, msg) => { if (!cond) failures.push(msg); };
 function loadTable(file, prefix) {
   const out = new Map();
   const text = fs.readFileSync(path.join(dir, file), "utf8");
-  const lines = text.split("\n");
+  const lines = text.split(/\r?\n/); // git (autocrlf) checks Data/ out with CRLF; build.mjs writes LF
   check(lines[0].startsWith(`local ${prefix} = WoogleData.`), `${file}: bad header`);
   for (const line of lines.slice(1)) {
     if (!line) continue;
@@ -40,7 +40,7 @@ const instances = loadTable("Instances.lua", "D");
 const uiMaps = loadTable("UiMaps.lua", "M");
 const recipes = new Map(), professions = new Map();
 {
-  const lines = fs.readFileSync(path.join(dir, "Recipes.lua"), "utf8").split("\n");
+  const lines = fs.readFileSync(path.join(dir, "Recipes.lua"), "utf8").split(/\r?\n/);
   check(lines[0] === "local R = WoogleData.recipes" && lines[1] === "local P = WoogleData.professions", "Recipes.lua: bad header");
   for (const line of lines.slice(2)) {
     if (!line) continue;
