@@ -424,6 +424,7 @@ end
 
 function Recorder.GetItem(itemId) return rec and rec.items[itemId] end
 function Recorder.GetNpcName(npcId) return rec and rec.names[npcId] end
+function Recorder.AllNpcNames() return rec and rec.names or {} end -- [npcId] = { name, minLevel, maxLevel }
 function Recorder.GetPositions(id, isObject)
   if not rec then return nil end
   return (isObject and rec.opos or rec.pos)[id]

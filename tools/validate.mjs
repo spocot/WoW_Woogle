@@ -262,6 +262,41 @@ check(instances.get(1581) && instances.get(1581)[0] === "The Deadmines", "Deadmi
   console.log("sources:", fishedItems, "fished items,", containerPairs, "container pairs,", deItems, "disenchantable,", events.size, "events");
 }
 
+// Trainers: npc fields 12 list id, 13 kind; Trainers.lua TL[list] and SN[spell]
+{
+  const lists = new Map(), names = new Map();
+  const lines = fs.readFileSync(path.join(dir, "Trainers.lua"), "utf8").split(/\r?\n/);
+  check(lines[0] === "local TL = WoogleData.trainerLists" && lines[1] === "local SN = WoogleData.spellNames", "Trainers.lua: bad header");
+  for (const line of lines.slice(2)) {
+    if (!line) continue;
+    const m = /^(TL|SN)\[(\d+)\]=(.*)$/.exec(line);
+    if (!m) { failures.push(`Trainers.lua: unparsable line: ${line.slice(0, 80)}`); continue; }
+    try { (m[1] === "TL" ? lists : names).set(+m[2], parseLua(m[3])); } catch (e) { failures.push(`Trainers.lua: ${e.message}`); }
+  }
+  let badTok = 0, unnamed = 0, trainers = 0, badKind = 0, unknownList = 0;
+  for (const [, list] of lists) {
+    for (const tok of list.split(";")) {
+      const m = /^(\d+):(\d+):(\d+)(?::(\d+):(\d+))?$/.exec(tok);
+      if (!m) { badTok++; continue; }
+      if (!names.has(+m[1])) unnamed++;
+    }
+  }
+  for (const [, row] of npcs) {
+    if (row[11] == null) continue;
+    trainers++;
+    if (!lists.has(row[11])) unknownList++;
+    if (!/^(c\d+|t\d*|m|p|x)$/.test(row[12] || "")) badKind++;
+  }
+  check(badTok === 0 && unnamed === 0, `trainer lists: ${badTok} malformed tokens, ${unnamed} spells without a name`);
+  check(unknownList === 0 && badKind === 0, `trainers: ${unknownList} unknown list ids, ${badKind} bad kinds`);
+  check(trainers > 450 && lists.size > 80, `coverage: ${trainers} trainers, ${lists.size} lists`);
+  const khelden = npcs.get(198);
+  check(khelden?.[12] === "c8" && /(^|;)143:100:6(;|$)/.test(lists.get(khelden?.[11]) || ""), "Khelden Bremen: mage trainer, Fireball (Rank 2) at 6 for 1s");
+  check(names.get(143)?.[0] === "Fireball" && names.get(143)?.[1] === "Rank 2", "spell 143 is Fireball Rank 2");
+  check(npcs.get(11557)?.[12] === "t197", "untyped trainers that teach recipes count as profession trainers (Meilosh: Tailoring)");
+  console.log("trainers:", trainers, "trainers,", lists.size, "lists,", names.size, "spell names");
+}
+
 console.log({ items: items.size, itemsWithDrops: [...items.values()].filter((r) => r[6]).length, pairs, npcs: npcs.size, npcsWithSpawns, spawnPts, badUiMap, objects: objects.size, instances: instances.size, uiMaps: uiMaps.size, recipes: recipes.size, professions: professions.size, usedPairs, madePairs });
 if (failures.length) { console.error("FAILED:\n - " + failures.slice(0, 30).join("\n - ")); process.exit(1); }
 console.log("validate: OK");

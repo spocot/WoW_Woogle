@@ -834,6 +834,151 @@ function DB.DescribeLocation(entity)
   return "unknown location"
 end
 
+---------------------------------------------------------------- NPCs: trainers and reverse lookups
+-- An NPC's trainer list, or nil:
+-- { kind = "class"|"profession"|"mount"|"pet"|"other", label = "Mage trainer", classId =, skillLine =,
+--   spells = { { id =, name =, rank =, cost = copper, level = required level, skill =, skillValue =,
+--                skillName =, recipe = DB.GetRecipe(id) | nil }, ... } } (as the data orders them: by level, then skill)
+function DB.GetTrainer(npcId)
+  local row = data.npcs[npcId]
+  local list = row and row[12] and data.trainerLists[row[12]]
+  if not list then return nil end
+  local code = row[13] or ""
+  local k, arg = code:sub(1, 1), tonumber(code:sub(2))
+  local t = { listId = row[12], spells = {} }
+  if k == "c" then t.kind, t.classId, t.label = "class", arg, (DB.CLASS_NAMES[arg] or "Class") .. " trainer"
+  elseif k == "t" then t.kind, t.skillLine, t.label = "profession", arg, (arg and data.professions[arg] or "Profession") .. " trainer"
+  elseif k == "m" then t.kind, t.label = "mount", "Riding trainer"
+  elseif k == "p" then t.kind, t.label = "pet", "Pet skill trainer"
+  else t.kind, t.label = "other", "Trainer" end
+  for spell, cost, lvl, rest in gmatch(list, "(%d+):(%d+):(%d+)([^;]*)") do
+    spell = tonumber(spell)
+    local sk, skv = rest:match("^:(%d+):(%d+)")
+    local sn = data.spellNames[spell]
+    local s = { id = spell, name = sn and sn[1] or ("spell " .. spell), rank = sn and sn[2], cost = tonumber(cost), level = tonumber(lvl),
+                skill = tonumber(sk), skillValue = tonumber(skv) }
+    if s.skill then s.skillName = data.professions[s.skill] end
+    if data.recipes[spell] then s.recipe = DB.GetRecipe(spell) end
+    t.spells[#t.spells + 1] = s
+  end
+  return t
+end
+
+-- NPCs who teach a spell (a recipe or a class spell), by id
+local npcsByTrainerList
+function DB.TrainersOf(spellId)
+  if not npcsByTrainerList then
+    npcsByTrainerList = {}
+    for id, row in pairs(data.npcs) do
+      local l = row[12]
+      if l then
+        local t = npcsByTrainerList[l]
+        if not t then t = {}; npcsByTrainerList[l] = t end
+        t[#t + 1] = id
+      end
+    end
+  end
+  local out = {}
+  local needle, prefix = ";" .. spellId .. ":", spellId .. ":"
+  for listId, list in pairs(data.trainerLists) do
+    if list:sub(1, #prefix) == prefix or list:find(needle, 1, true) then
+      for _, id in ipairs(npcsByTrainerList[listId] or {}) do out[#out + 1] = id end
+    end
+  end
+  table.sort(out)
+  return out
+end
+
+-- Where `id` appears as a source in a "id:chance[flags];..." string: chance, flags (or nil)
+local function sourceIn(str, id, prefix, needle)
+  local p
+  if str:sub(1, #prefix) == prefix then p = 1 else
+    p = str:find(needle, 1, true)
+    if p then p = p + 1 end
+  end
+  if not p then return nil end
+  local chance, flags = str:match("^%d+:([%d%.]+)(%a*)", p)
+  return tonumber(chance), flags
+end
+
+-- What an NPC drops, is skinned for or pickpocketed for (kind "drops"|"skin"|"pick"), bundled merged
+-- with your own loot: { { id = itemId, chance, quest, classicChance, seen, looted, fromRecord, recordedOnly }, ... }
+-- by chance. Scans the item rows (fast enough for one NPC; nothing is precomputed).
+function DB.GetNpcLoot(npcId, kind)
+  local field = DB.KIND[kind]
+  local prefix, needle = npcId .. ":", ";" .. npcId .. ":"
+  local out, byId = {}, {}
+  for itemId, row in pairs(data.items) do
+    local str = row[field]
+    if str then
+      local chance, flags = sourceIn(str, npcId, prefix, needle)
+      if chance then
+        local e = { id = itemId, chance = chance, classicChance = chance, quest = flags:find("q") ~= nil }
+        out[#out + 1] = e
+        byId[itemId] = e
+      end
+    end
+  end
+  local r = rec()
+  for _, it in ipairs(r and r.GetSourceItems(kind, npcId) or {}) do
+    local e = byId[it.itemId]
+    if not e then
+      e = { id = it.itemId, recordedOnly = true }
+      out[#out + 1] = e
+    end
+    e.seen, e.looted = it.seen, it.looted
+    if e.recordedOnly or it.looted >= r.MIN_SAMPLES then
+      e.chance, e.fromRecord = it.looted > 0 and (it.seen / it.looted * 100) or 0, true
+    end
+  end
+  table.sort(out, function(a, b) if a.chance ~= b.chance then return a.chance > b.chance end return a.id < b.id end)
+  return out
+end
+
+-- What an NPC sells, bundled and seen: { { id = itemId, vendor = the DB.GetVendors entry for this NPC }, ... }
+-- (an item you saw it no longer stock is left out, as in Sold by)
+function DB.GetNpcWares(npcId)
+  local ids, seen = {}, {}
+  local s = tostring(npcId)
+  for itemId, row in pairs(data.items) do
+    local str = row[16]
+    if str and str:find(s, 1, true) then
+      for _, v in ipairs(decodeVendors(str)) do
+        if v.id == npcId and not seen[itemId] then seen[itemId] = true ids[#ids + 1] = itemId end
+      end
+    end
+  end
+  local r = rec()
+  local recorded = r and r.GetVendor(npcId)
+  for _, it in ipairs(recorded and recorded.items or {}) do
+    if not seen[it.itemId] then seen[it.itemId] = true ids[#ids + 1] = it.itemId end
+  end
+  local out = {}
+  for _, itemId in ipairs(ids) do
+    for _, v in ipairs((DB.GetVendors(itemId))) do
+      if v.id == npcId then out[#out + 1] = { id = itemId, vendor = v } break end
+    end
+  end
+  return out
+end
+
+-- Is the NPC a vendor (bundled or seen)? Built once.
+local vendorSet
+function DB.IsVendor(npcId)
+  if not vendorSet then
+    vendorSet = {}
+    for _, row in pairs(data.items) do
+      if row[16] then for _, v in ipairs(decodeVendors(row[16])) do vendorSet[v.id] = true end end
+    end
+  end
+  local r = rec()
+  return vendorSet[npcId] or (r ~= nil and r.HasVendor(npcId)) or false
+end
+
+function DB.IsTrainer(npcId) local row = data.npcs[npcId] return row ~= nil and row[12] ~= nil end
+function DB.IsQuestGiver(npcId) local row = data.npcs[npcId] return row ~= nil and (row[9] ~= nil or row[10] ~= nil) end
+function DB.IsEliteOrRare(npcId) local row = data.npcs[npcId] return row ~= nil and (row[4] or 0) > 0 end
+
 ---------------------------------------------------------------- distances
 -- Map positions (0-100) become world yards through each map's corners, asked once per map:
 -- world = origin + u * (1,0 corner - origin) + v * (0,1 corner - origin). Maps the client

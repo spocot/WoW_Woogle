@@ -36,6 +36,10 @@ Search quests by name or id. Each quest shows its level, required level, side, z
 
 Quests you have completed get a check mark and quests in your log a waiting mark. Quests added in WoW: Forever are marked **New**.
 
+### NPCs
+
+Search any NPC by name or by title ("mage trainer"), or pick Vendors, Trainers, Quest givers or Rares & elites to list them nearest first. Each NPC shows its level, location, distance and faction, and tabs for what it **drops**, is **skinned** or **pickpocketed** for, **sells** (with prices and stock), **trains** (every spell with rank, required level and skill, and cost) and the **quests** it starts and ends. Click the header to pin it on the map. Right-click any NPC in another list (a drop source, a vendor, a quest giver) to open it here, and click a recipe taught by trainers in Created By to list them, nearest first.
+
 ### My Loot
 
 Woogle records what you loot, from which mob or node, and where, and what you catch fishing in each zone. The My Loot view lists every mob, node, vendor and fishing zone you have met, newest first with when you were last there. Search it by name, filter by type (mobs, nodes and chests, vendors, fishing) and by time (last hour to last 30 days), or sort by most looted or name. You see the items you got from each, how often, and your own drop rate. After 10 corpses your own rate replaces the Classic one. Visiting a vendor records its stock and prices, including mobs, items and vendors that are new in Forever. Reputation discounts are recognised, so lists show the base price and tooltips show what you paid.
@@ -45,6 +49,7 @@ Woogle records what you loot, from which mob or node, and where, and what you ca
 - `/woogle` (or `/woo`): open or close the window
 - `/woogle <item>`: open the window on an item
 - `/woogle quest <name or id>`: open a quest
+- `/woogle npc <name or title>`: open the NPCs view
 - `/woogle loot [mob]`: open My Loot
 - `/woogle chat <item>` and `/woogle chat quest <name>`: print to chat
 - `/woogle recorder [on|off]`: loot and vendor recorder status

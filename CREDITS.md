@@ -8,8 +8,8 @@ The lookup tables in `Data/` are generated from the projects below by the pipeli
 
 - What Woogle uses: creature, gameobject, skinning, pickpocketing, fishing, item (container),
   disenchant and reference loot tables; vendor inventories and their conditions; world events
-  and their creatures, objects and quests; creature, item and quest templates; trainer data;
-  spawn positions.
+  and their creatures, objects and quests; creature, item and quest templates; trainer lists
+  (spells, costs, required levels and skills); spawn positions.
 - Source: <https://github.com/cmangos/classic-db>
 - Licence: GNU GPL version 3 (`LICENSE.md` in that repository).
 
@@ -26,8 +26,8 @@ The lookup tables in `Data/` are generated from the projects below by the pipeli
 ## World of Warcraft client data (via wago.tools)
 
 - What Woogle uses: item names, quality, classes and vendor prices; map names; recipe
-  reagents and skill levels; zone, quest category and faction names (WoW: Forever client
-  tables).
+  reagents and skill levels; spell names and ranks; zone, quest category and faction names
+  (WoW: Forever client tables).
 - Source: <https://wago.tools>
 - World of Warcraft and its game data are the property of Blizzard Entertainment.
 

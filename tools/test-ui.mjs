@@ -758,6 +758,93 @@ hover(LF.sort)
 UI.Open("coarse thread")
 if LF._shown then fail("filters only in My Loot") end
 
+-- 27. NPCs view: search, header, Trains / Drops / Sells / Quests tabs, filters, links from other views
+local NB = F.viewButtons[4]
+if strip(NB._text) ~= "NPCs" then fail("fourth view button is NPCs") end
+NB._scripts.OnClick(NB)
+if strip(F.search.Instructions._text) ~= "NPC name or title" or not F.npcFilters._shown or F.lootFilters._shown then fail("NPCs view sidebar") end
+if not F.resultsEmpty._shown or not strip(F.resultsEmpty._text):find("pick Vendors, Trainers") then fail("NPCs empty hint: " .. strip(F.resultsEmpty._text)) end
+F.search:SetText("khelden"); F.search._scripts.OnTextChanged(F.search, true)
+if not strip(F.header.name._text):find("^Khelden Bremen") or not strip(F.header.name._text):find("<Mage Trainer>") then fail("NPC header: " .. strip(F.header.name._text)) end
+if not strip(F.header.info._text):find("Mage trainer") or not strip(F.header.info._text):find("Elwynn Forest") then fail("NPC info: " .. strip(F.header.info._text)) end
+if not tab("trains") or strip(tab("trains")._text) ~= "Trains" or tab("drops") then fail("a trainer has Trains and no Drops") end
+clickTab("trains")
+if colLabel("name") ~= "Spell" or colLabel("level") ~= "Lvl" or colLabel("chance") ~= "Cost" then fail("Trains columns") end
+local fb
+for _, line in ipairs(rowTexts()) do if line:find("^Fireball %(Rank 2%)") then fb = line end end
+if not fb or not fb:find("| 6 |") or not fb:find("1s$") then fail("Fireball row: " .. tostring(fb)) end
+hover(visibleRows(F.sources)[1])
+-- a mob: Drops tab, an item click goes to Items and back returns
+F.search:SetText("hogger"); F.search._scripts.OnTextChanged(F.search, true)
+if strip(F.header.name._text) ~= "Hogger" or not tab("drops") or strip(tab("drops")._text) ~= "Drops" then fail("Hogger: " .. strip(F.header.name._text)) end
+clickTab("drops")
+if colLabel("name") ~= "Item" or colLabel("chance") ~= "Chance" or #rowTexts() < 3 then fail("Hogger drops: " .. #rowTexts()) end
+local firstDrop = strip(visibleRows(F.sources)[1].left._text)
+hover(visibleRows(F.sources)[1])
+click(visibleRows(F.sources)[1])
+if strip(F.header.name._text) ~= firstDrop then fail("drop row opens the item: " .. strip(F.header.name._text) .. " vs " .. firstDrop) end
+F.back._scripts.OnClick(F.back)
+if strip(F.header.name._text) ~= "Hogger" or not F.npcFilters._shown then fail("back returns to Hogger in NPCs") end
+hover(visibleRows(F.results)[1])
+-- filters: Vendors with no name lists every vendor; the count line says how many
+local NF = F.npcFilters
+F.search:SetText(""); F.search._scripts.OnTextChanged(F.search, true)
+NF.kind._scripts.OnClick(NF.kind)
+if strip(NF.kind._text) ~= "Vendors" or #visibleRows(F.results) < 10 or not strip(NF.count._text):find("^%d+ NPCs$") then fail("Vendors list: " .. strip(NF.count._text)) end
+if WoogleDB.ui.npcFilter ~= "vendor" then fail("NPC filter is saved") end
+for _ = 1, 4 do NF.kind._scripts.OnClick(NF.kind) end
+if strip(NF.kind._text) ~= "All NPCs" then fail("filter cycles back to All NPCs: " .. strip(NF.kind._text)) end
+-- Items view: right-click a vendor in Sold by opens it in NPCs, with its Sells tab
+UI.Open("coarse thread")
+clickTab("vend")
+local vrow = visibleRows(F.sources)[1]
+local vname = strip(vrow.left._text):match("^(.-) <") or strip(vrow.left._text)
+vrow._scripts.OnClick(vrow, "RightButton")
+if not F.npcFilters._shown or not strip(F.header.name._text):find(vname, 1, true) or not tab("vend") then fail("right-click opens the vendor in NPCs: " .. strip(F.header.name._text)) end
+clickTab("vend")
+local sellsThread = false
+for _, line in ipairs(rowTexts()) do if line:find("^Coarse Thread") then sellsThread = true end end
+if not sellsThread or colLabel("chance") ~= "Price" then fail("Sells tab lists Coarse Thread") end
+F.back._scripts.OnClick(F.back)
+if strip(F.header.name._text) ~= "Coarse Thread" then fail("back from the vendor: " .. strip(F.header.name._text)) end
+-- Created By: a recipe taught by trainers lists them in NPCs
+UI.Open("bolt of silk cloth")
+clickTab("made")
+hover(visibleRows(F.sources)[1])
+click(visibleRows(F.sources)[1])
+if F.search:GetText() ~= "trains:3839" or #visibleRows(F.results) < 3 then fail("trainers of Bolt of Silk Cloth: " .. F.search:GetText() .. " / " .. #visibleRows(F.results)) end
+for _, r in ipairs(visibleRows(F.results)) do
+  local tr = Woogle.DB.GetTrainer(r.npcId)
+  if not tr or tr.label ~= "Tailoring trainer" then fail("lists tailoring trainers: " .. strip(r.left._text) .. " / " .. tostring(tr and tr.label)) end
+end
+click(visibleRows(F.results)[1])
+clickTab("trains")
+F.nameFilter:SetText("bolt of silk"); F.nameFilter._scripts.OnTextChanged(F.nameFilter)
+local silkRow
+for _, line in ipairs(rowTexts()) do if line:find("^Bolt of Silk Cloth") then silkRow = line end end
+if not silkRow or not silkRow:find("Tailoring 125") then fail("the trainer teaches Bolt of Silk Cloth at Tailoring 125: " .. tostring(silkRow)) end
+for _, r in ipairs(visibleRows(F.sources)) do if strip(r.left._text):find("^Bolt of Silk Cloth") then click(r) break end end
+if strip(F.header.name._text) ~= "Bolt of Silk Cloth" then fail("a recipe row opens the item it makes: " .. strip(F.header.name._text)) end
+-- Quests view: right-click an NPC in the Givers panel opens it; an object giver does nothing
+UI.OpenQuests("176")
+local givers = details().giv.rows
+local poster, dughan
+for _, r in ipairs(givers) do
+  local name = strip(r.left._text)
+  if name:find("^Wanted Poster") then poster = r end
+  if name:find("^Marshal Dughan") then dughan = r end
+end
+poster._scripts.OnClick(poster, "RightButton")
+if strip(F.header.name._text) ~= 'WANTED: "Hogger"' then fail("right-clicking an object giver stays on the quest") end
+dughan._scripts.OnClick(dughan, "RightButton")
+if not F.npcFilters._shown or not strip(F.header.name._text):find("^Marshal Dughan") then fail("right-click a quest giver opens it in NPCs: " .. strip(F.header.name._text)) end
+if not tab("quests") then fail("the giver's Quests tab") end
+F.back._scripts.OnClick(F.back)
+if strip(F.header.name._text) ~= 'WANTED: "Hogger"' then fail("back returns to the quest: " .. strip(F.header.name._text)) end
+SlashCmdList.WOOGLE("npc hogger")
+if strip(F.header.name._text) ~= "Hogger" or not F.npcFilters._shown then fail("/woogle npc opens the NPCs view: " .. strip(F.header.name._text)) end
+UI.Open("coarse thread")
+
 -- 8. empty recorder message
 R.Reset()
 UI.OpenLoot("")

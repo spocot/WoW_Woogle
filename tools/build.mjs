@@ -310,6 +310,8 @@ for (const r of itemTemplate.rows) {
 const PROFESSIONS = new Set([171, 164, 333, 202, 165, 197, 186, 185, 129, 40, 356, 182, 393]);
 const JUNK_NAME = /\[DNT\]|\(DND\)|\(Test\)|\bOLD\b|\bTEST\b|Deprecated|UNUSED|zzOLD/;
 const recipes = new Map(); // spellId -> { name, skill, learnAt, yellow, grey, item, count, reagents:[[id,n]], teachItem }
+const spellTeaches = new Map(); // CMaNGOS teach spell (what trainers and recipe items cast) -> the spell it teaches
+let spellNames = new Map();     // spellId -> name (Forever client)
 const professionNames = new Map();
 let recipeStats = {};
 {
@@ -317,7 +319,7 @@ let recipeStats = {};
   const sl = csv("skillLine");
   for (const r of sl.rows) { const id = Number(r[sl.ix("ID")]); if (PROFESSIONS.has(id)) professionNames.set(id, r[sl.ix("DisplayName_lang")]); }
   const sn = csv("spellName");
-  const spellNames = new Map(sn.rows.map((r) => [Number(r[sn.ix("ID")]), r[sn.ix("Name_lang")]]));
+  spellNames = new Map(sn.rows.map((r) => [Number(r[sn.ix("ID")]), r[sn.ix("Name_lang")]]));
   const se = csv("spellEffect");
   const creates = new Map();
   for (const r of se.rows) {
@@ -338,7 +340,7 @@ let recipeStats = {};
   }
 
   // learn-at skill: trainers (teach spell -> trigger -> recipe) and recipe items (RequiredSkillRank)
-  const teaches = new Map(); // teach spell -> recipe spell
+  const teaches = spellTeaches; // teach spell -> recipe spell
   const spellTpl = table("spell_template");
   for (const r of spellTpl.rows) {
     for (const i of [1, 2, 3]) {
@@ -710,6 +712,72 @@ function encodeVendors(itemId) {
   return list.map((x) => `${x.npc}${x.max ? `:${x.max}:${x.incr}` : ""}${x.cond ? `~${x.cond}` : ""}`).join(";");
 }
 
+// ---------------------------------------------------------------- trainers
+// CMaNGOS npc_trainer rows (per NPC) plus shared npc_trainer_template lists (creature_template.
+// TrainerTemplateId). Rows name the teach spell; spellTeaches gives the spell it teaches. Identical
+// lists are stored once (class trainers of a class share theirs): trainer -> list id.
+const trainerLists = [];          // list id - 1 -> "spell:cost:reqLevel[:skillLine:skillValue];..."
+const npcTrainer = new Map();     // npcId -> { list, kind: "c<classId>" | "t<skillLine>" | "m" | "p" }
+const trainedSpells = new Map();  // spellId -> { name, rank }
+let trainerStats = {};
+{
+  const nt = table("npc_trainer"), ntt = table("npc_trainer_template");
+  const sp = parseCsv(fs.readFileSync(inputPath("spell"), "utf8"));
+  const iId = csvIndex(sp.header, "ID"), iSub = csvIndex(sp.header, "NameSubtext_lang");
+  const rankOf = new Map(sp.rows.map((r) => [Number(r[iId]), r[iSub] || ""]));
+  const rowOf = (t, r) => ({ spell: t.col(r, "spell"), cost: t.col(r, "spellcost") || 0, lvl: t.col(r, "reqlevel") || 0,
+                             skill: t.col(r, "reqskill") || 0, skillValue: t.col(r, "reqskillvalue") || 0 });
+  const byTemplate = new Map(), byNpc = new Map();
+  for (const r of ntt.rows) (byTemplate.get(ntt.col(r, "entry")) || byTemplate.set(ntt.col(r, "entry"), []).get(ntt.col(r, "entry"))).push(rowOf(ntt, r));
+  for (const r of nt.rows) (byNpc.get(nt.col(r, "entry")) || byNpc.set(nt.col(r, "entry"), []).get(nt.col(r, "entry"))).push(rowOf(nt, r));
+  const listIds = new Map(); // encoded list -> id
+  let skippedJunk = 0, unnamed = 0;
+  for (const r of creatureTemplate.rows) {
+    const c = (n) => creatureTemplate.col(r, n);
+    const id = c("Entry");
+    const tpl = c("TrainerTemplateId");
+    const rows = [...(byNpc.get(id) || []), ...(tpl ? byTemplate.get(tpl) || [] : [])];
+    if (!rows.length) continue;
+    const n = npcs.get(id);
+    if (!n || /^\[|\(TEMP\)|\bUNUSED\b|\bDNT\b/.test(n.name)) { skippedJunk++; continue; }
+    const seen = new Set(), spells = [];
+    for (const x of rows) {
+      const learn = spellTeaches.get(x.spell) || x.spell;
+      if (seen.has(learn)) continue;
+      seen.add(learn);
+      const name = (recipes.get(learn) && recipes.get(learn).name) || spellNames.get(learn);
+      if (!name) { unnamed++; continue; } // not in the Forever client
+      trainedSpells.set(learn, { name, rank: rankOf.get(learn) || "" });
+      spells.push({ ...x, learn, name });
+    }
+    if (!spells.length) continue;
+    spells.sort((a, b) => a.lvl - b.lvl || a.skillValue - b.skillValue || a.name.localeCompare(b.name) || a.learn - b.learn);
+    const enc = spells.map((x) => `${x.learn}:${x.cost}:${x.lvl}${x.skill ? `:${x.skill}:${x.skillValue}` : ""}`).join(";");
+    let list = listIds.get(enc);
+    if (!list) { trainerLists.push(enc); list = trainerLists.length; listIds.set(enc, list); }
+    // what kind of trainer: class (with class), mounts, pets, or a profession (the skill line most of
+    // its recipes belong to). A few CMaNGOS trainers have no type or class (Meilosh, Henry Stern):
+    // they count as profession trainers when they teach recipes, else as plain trainers ("x").
+    const type = c("TrainerType") || 0;
+    let kind = "x";
+    if (type === 0 && c("TrainerClass")) kind = "c" + c("TrainerClass");
+    else if (type === 1) kind = "m";
+    else if (type === 3) kind = "p";
+    else {
+      const count = new Map();
+      for (const x of spells) {
+        const rec = recipes.get(x.learn);
+        const sk = (rec && rec.skill) || (type === 2 && PROFESSIONS.has(x.skill) ? x.skill : 0);
+        if (sk) count.set(sk, (count.get(sk) || 0) + 1);
+      }
+      const best = [...count].sort((a, b) => b[1] - a[1])[0];
+      kind = best ? "t" + best[0] : type === 2 ? "t" : "x";
+    }
+    npcTrainer.set(id, { list, kind });
+  }
+  trainerStats = { trainers: npcTrainer.size, trainerLists: trainerLists.length, trainedSpells: trainedSpells.size, trainersSkipped: skippedJunk, trainerSpellsNotInClient: unnamed };
+}
+
 // ---------------------------------------------------------------- fishing, containers, disenchanting
 const fishAreas = new Map();     // areaId -> { name, zoneName, uiMap }
 const itemFished = new Map();    // itemId -> [{ id: areaId, p, quest }]
@@ -904,7 +972,8 @@ const orphanItems = [...itemSources.keys()].filter((id) => !items.has(id));
     const nq = npcQuests.get(id);
     const qlist = (set) => (set && set.size ? [...set].sort((a, b) => a - b).join(";") : null);
     lines.push(`N[${id}]=${luaRow([n.name, n.min, n.max, n.rank, encodeSpawns(n), zoneUi, n.sub || null, n.flags || null,
-      nq && qlist(nq.starts), nq && qlist(nq.ends), npcEvent.get(id) || null])}`);
+      nq && qlist(nq.starts), nq && qlist(nq.ends), npcEvent.get(id) || null,
+      npcTrainer.has(id) ? npcTrainer.get(id).list : null, npcTrainer.has(id) ? npcTrainer.get(id).kind : null])}`);
   }
   writeData("Npcs", lines.join("\n") + "\n");
 }
@@ -953,6 +1022,11 @@ const orphanItems = [...itemSources.keys()].filter((id) => !items.has(id));
   const ar = ["local A = WoogleData.areas"];
   for (const [id, a] of [...fishAreas].sort((x, y) => x[0] - y[0])) ar.push(`A[${id}]=${luaRow([a.name, a.zoneName, a.uiMap])}`);
   writeData("Areas", ar.join("\n") + "\n");
+  // TL[listId]="spell:cost:reqLevel[:skillLine:skillValue];..."; SN[spellId]={name, rank}
+  const tr = ["local TL = WoogleData.trainerLists", "local SN = WoogleData.spellNames"];
+  trainerLists.forEach((enc, i) => tr.push(`TL[${i + 1}]=${luaString(enc)}`));
+  for (const [id, s] of [...trainedSpells].sort((a, b) => a[0] - b[0])) tr.push(`SN[${id}]=${luaRow([s.name, s.rank || null])}`);
+  writeData("Trainers", tr.join("\n") + "\n");
   const de = ["local DE = WoogleData.disenchant"];
   for (const [id, list] of [...deLoot].sort((a, b) => a[0] - b[0])) de.push(`DE[${id}]=${luaRow([deDesc.get(id), encodeCounted(list)])}`);
   writeData("Disenchant", de.join("\n") + "\n");
@@ -992,7 +1066,7 @@ const meta = {
   foreverBuild: FOREVER_BUILD,
   sources: ["cmangos/classic-db (GPLv3)", "Questie/QuestieDB data/Forever (GPLv3)", "wago.tools ItemSparse/Item/UiMap/Spell*/SkillLine* " + FOREVER_BUILD],
   pruning: { minChance: MIN_CHANCE, keepTop: KEEP_TOP, maxSources: MAX_SOURCES, prunedPairs },
-  counts: { items: items.size, itemsWithAnySource, dropPairs, npcs: npcs.size, npcWithSpawns, npcQuestieOnly, objects: objects.size, classicOnlyItems, orphanLootItems: orphanItems.length, itemsUsedInRecipes, itemsCrafted, npcForeverNew, objectNames: objectNames.size, ...recipeStats, ...questStats, ...vendorStats, itemsSoldEmitted: itemsSold, ...sourceStats, ...eventStats },
+  counts: { items: items.size, itemsWithAnySource, dropPairs, npcs: npcs.size, npcWithSpawns, npcQuestieOnly, objects: objects.size, classicOnlyItems, orphanLootItems: orphanItems.length, itemsUsedInRecipes, itemsCrafted, npcForeverNew, objectNames: objectNames.size, ...recipeStats, ...questStats, ...vendorStats, itemsSoldEmitted: itemsSold, ...sourceStats, ...eventStats, ...trainerStats },
 };
 writeData("Meta", `WoogleData.meta=${JSON.stringify(meta).replace(/"(\w+)":/g, "$1=").replace(/\[/g, "{").replace(/\]/g, "}")}\n`);
 

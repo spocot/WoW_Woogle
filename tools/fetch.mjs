@@ -33,6 +33,8 @@ export const INPUTS = {
   skillLineAbility: { url: `https://wago.tools/db2/SkillLineAbility/csv?build=${FOREVER_BUILD}`, dir: "wago", file: `SkillLineAbility.${FOREVER_BUILD}.csv` },
   skillLine: { url: `https://wago.tools/db2/SkillLine/csv?build=${FOREVER_BUILD}`, dir: "wago", file: `SkillLine.${FOREVER_BUILD}.csv` },
   spellName: { url: `https://wago.tools/db2/SpellName/csv?build=${FOREVER_BUILD}`, dir: "wago", file: `SpellName.${FOREVER_BUILD}.csv` },
+  // trainers: rank text ("Rank 3") of the spells they teach
+  spell: { url: `https://wago.tools/db2/Spell/csv?build=${FOREVER_BUILD}`, dir: "wago", file: `Spell.${FOREVER_BUILD}.csv` },
   eraSkillLineAbility: { url: `https://wago.tools/db2/SkillLineAbility/csv?build=${ERA_BUILD}`, dir: "wago", file: `SkillLineAbility.era.${ERA_BUILD}.csv` },
   // quests: QuestieDB raw data + Forever corrections, run through QuestieDB's own patch module
   qQuest: { url: `${QDB}/data/Forever/foreverQuestDB.lua`, dir: "questiedb", file: "foreverQuestDB.lua" },

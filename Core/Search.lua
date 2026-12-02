@@ -63,7 +63,7 @@ local function build()
   table.sort(index, function(a, b) if a.lname == b.lname then return a.id < b.id end return a.lname < b.lname end)
 end
 
-function Search.Invalidate() index, byName = nil, nil end
+function Search.Invalidate() index, byName, npcIndex = nil, nil, nil end
 
 local function nameOf(id)
   local item = ns.DB.GetItem(id)
@@ -187,6 +187,75 @@ function Search.FindQuests(query, limit, faction)
     end
     return false
   end)
+end
+
+-- NPCs: every named NPC (bundled and recorded), without GM, test and placeholder entries.
+local npcIndex
+local NPC_JUNK = { "^%[", "%(TEMP%)", "UNUSED", "%f[%a]DNT%f[%A]", "Only GM can see", "%(DND%)", "^zz", "^Test ", " Test$" }
+local function isJunkNpc(name)
+  for _, p in ipairs(NPC_JUNK) do if name:find(p) then return true end end
+  return false
+end
+local function buildNpcIndex()
+  npcIndex = {}
+  local function add(id, name, sub)
+    if type(name) ~= "string" or name == "" or isJunkNpc(name) then return end
+    local e = { id = id, name = name, lname = lower(name), pname = " " .. norm(name) }
+    if type(sub) == "string" and sub ~= "" then e.lsub, e.psub = lower(sub), " " .. norm(sub) end
+    npcIndex[#npcIndex + 1] = e
+  end
+  for id, row in pairs(data.npcs) do add(id, row[1], row[7]) end
+  local rec = ns.Recorder and ns.Recorder.IsReady() and ns.Recorder
+  if rec and rec.AllNpcNames then
+    for id, n in pairs(rec.AllNpcNames()) do if not data.npcs[id] then add(id, n[1]) end end
+  end
+  table.sort(npcIndex, function(a, b) if a.lname == b.lname then return a.id < b.id end return a.lname < b.lname end)
+end
+
+-- NPC search: name (3/2/1/0.5 as for items), else the title ("mage trainer" finds trainers by
+-- <Mage Trainer>, scored 0.25). An id or "trains:<spellId>" (the trainers of a spell) work too.
+-- `pred(id)` filters; with an empty query, every NPC passing `pred` is listed (none without one).
+-- Returns { {id=, name=, score=}, ... } by score, then name.
+function Search.FindNpcs(query, limit, pred)
+  if not npcIndex then buildNpcIndex() end
+  query = query or ""
+  local results = {}
+  local function nameOfNpc(id) local n = ns.DB.GetNpc(id) return n and n.name end
+  local trains = query:match("^%s*trains:(%d+)%s*$")
+  if trains then
+    for _, id in ipairs(ns.DB.TrainersOf(tonumber(trains))) do
+      if not pred or pred(id) then results[#results + 1] = { id = id, name = nameOfNpc(id) or ("#" .. id), score = 1 } end
+    end
+    table.sort(results, function(a, b) return a.name < b.name end)
+    return results
+  end
+  local id = tonumber(query:match("^%s*(%d+)%s*$"))
+  if id then
+    local name = nameOfNpc(id)
+    if name then results[1] = { id = id, name = name, score = 3 } end
+    return results
+  end
+  local q, nq, words = queryOf(query)
+  if q == "" then
+    if not pred then return results end
+    for _, e in ipairs(npcIndex) do if pred(e.id) then results[#results + 1] = { id = e.id, name = e.name, score = 0 } end end
+    return results
+  end
+  local groups = { [3] = {}, [2] = {}, [1] = {}, [0.5] = {}, [0.25] = {} }
+  for _, e in ipairs(npcIndex) do
+    if not pred or pred(e.id) then
+      local sc = score(e.lname, e.pname, q, nq, words)
+      if not sc and e.lsub and score(e.lsub, e.psub, q, nq, words) then sc = 0.25 end
+      if sc then local g = groups[sc] g[#g + 1] = e end
+    end
+  end
+  for _, sc in ipairs({ 3, 2, 1, 0.5, 0.25 }) do
+    for _, e in ipairs(groups[sc]) do -- the index is sorted by name already
+      if limit and #results >= limit then return results end
+      results[#results + 1] = { id = e.id, name = e.name, score = sc }
+    end
+  end
+  return results
 end
 
 function Search.Count()
