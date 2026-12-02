@@ -21,7 +21,7 @@ local HISTORY_MAX = 50
 local RESULT_H = 20
 local SOURCE_H = 22
 local BOTTOM_RESERVE = 54 -- note + credit under the source list
-local COL = { chance = 56, zone = 150, level = 44, req = 36 } -- fixed column widths; name takes the rest
+local COL = { chance = 56, zone = 150, level = 44, req = 36, dist = 50 } -- fixed column widths; name takes the rest
 local QUALITY_HEX = { [0] = "9d9d9d", "ffffff", "1eff00", "0070dd", "a335ee", "ff8000", "e6cc80", "00ccff" }
 -- Tabs per view: `label` in Items, `mobLabel` in My Loot (nil = not shown there). The Quests view
 -- has no tabs: a grid of panels (renderQuestGrid) replaces the list while a quest is shown.
@@ -37,11 +37,11 @@ local KINDS = {
 }
 -- Column header labels per mode.
 local COLUMN_LABELS = {
-  src = { name = "Source", level = "Lvl", zone = "Zone", chance = "Chance" },
+  src = { name = "Source", level = "Lvl", zone = "Zone", dist = "Dist", chance = "Chance" },
   used = { name = "Recipe", level = "Skill", zone = "Profession", chance = "Needs" },
   made = { name = "Recipe", level = "Skill", zone = "Profession", chance = "Makes" },
   mob = { name = "Item", level = "Qty", zone = "Seen", chance = "Drop %" },
-  vend = { name = "Vendor", level = "Stock", zone = "Zone", chance = "Price" },
+  vend = { name = "Vendor", level = "Stock", zone = "Zone", dist = "Dist", chance = "Price" },
   mobvend = { name = "Item", level = "Stack", zone = "Stock", chance = "Price" },
   quests = { name = "Quest", level = "Lvl", zone = "Zone", chance = "Role" },
   -- quest Details: no column header bar (each section row labels its own columns); Req column shown
@@ -67,7 +67,7 @@ local state = {
   more = 0,
   sorts = { src = { key = "chance", desc = true }, used = { key = "level", desc = false },
             made = { key = "level", desc = false }, mob = { key = "chance", desc = true },
-            vend = { key = "chance", desc = false }, mobvend = { key = "name", desc = false },
+            vend = { key = "dist", desc = false }, mobvend = { key = "name", desc = false },
             quests = { key = "chance", desc = false }, qdetail = { key = "order", desc = false } },
   filter = { zone = nil, text = "", hideFriendly = false, hideSoD = false, hideOtherFaction = false },
   history = {},              -- { view, id, mobKind, kind, query }, newest last
@@ -149,8 +149,20 @@ local function reqText(req)
 end
 
 ---------------------------------------------------------------- row models
--- A mob/object that drops the item (Items view).
-local function enrich(s, isObject)
+-- Distance from `from` (DB.PlayerPosition()) to the row's entity, nil when unknown.
+local function setDistance(entry, from)
+  entry.dist, entry.distMap, entry.distEntrance = nil, nil, nil
+  if entry.entity and from then entry.dist, entry.distMap, entry.distEntrance = DB.DistanceTo(entry.entity, from) end
+end
+-- The player's position now; also remembers the map you are on (state.here) for the Dist colours.
+local function playerPosition()
+  local from = DB.PlayerPosition()
+  state.here = from and from.uiMap or nil
+  return from
+end
+
+-- A mob/object that drops the item (Items view). `from` is the player's position, for the Dist column.
+local function enrich(s, isObject, from)
   local e = isObject and DB.GetObject(s.id) or DB.GetNpc(s.id)
   local entry = { id = s.id, chance = s.chance, quest = s.quest, isObject = isObject, zones = {},
                   classicChance = s.classicChance, seen = s.seen, looted = s.looted, fromRecord = s.fromRecord, recordedOnly = s.recordedOnly }
@@ -160,6 +172,8 @@ local function enrich(s, isObject)
   end
   entry.name = e.name
   entry.lname = string.lower(e.name)
+  entry.entity = e
+  setDistance(entry, from)
   entry.level = e.minLevel or 0
   if e.minLevel then
     entry.levelText = e.minLevel == e.maxLevel and tostring(e.minLevel) or (e.minLevel .. "-" .. e.maxLevel)
@@ -262,8 +276,8 @@ local function fmtDuration(sec)
 end
 
 -- A vendor that sells the item (Items view, Sold by): level = limited stock, chance = price in copper.
-local function enrichVendor(v)
-  local entry = enrich({ id = v.id }, false)
+local function enrichVendor(v, from)
+  local entry = enrich({ id = v.id }, false, from)
   entry.isVendor, entry.vendor = true, v
   entry.farmable = nil -- vendors are never "farmable"; the faction filter uses otherFaction
   entry.otherFaction = v.otherFaction
@@ -709,12 +723,14 @@ local function buildSources()
   elseif state.kind == "vend" then
     local list, hidden = DB.GetVendors(state.item.id)
     state.more = hidden or 0
-    for i, v in ipairs(DB.SortVendors(list)) do state.all[i] = enrichVendor(v) end
+    local from = playerPosition()
+    for i, v in ipairs(DB.SortVendors(list)) do state.all[i] = enrichVendor(v, from) end
   else
     local list, more = DB.GetSources(state.item.id, state.kind)
     state.more = more or 0
     local isObject = state.kind == "objs"
-    for i, s in ipairs(list or {}) do state.all[i] = enrich(s, isObject) end
+    local from = playerPosition()
+    for i, s in ipairs(list or {}) do state.all[i] = enrich(s, isObject, from) end
   end
   -- keep the zone filter only if that zone still exists
   if state.filter.zone then
@@ -731,6 +747,7 @@ local comparators = {
   zone = function(a, b) return (a.zoneSort or a.zone) < (b.zoneSort or b.zone) end,
   chance = function(a, b) return a.chance < b.chance end,
   order = function(a, b) return (a.order or 0) < (b.order or 0) end, -- the data's own order
+  -- dist is compared in applyFilterSort (rows without a distance stay last)
 }
 
 local function applyFilterSort()
@@ -759,6 +776,26 @@ local function applyFilterSort()
       if fa ~= fb then return fa end
       if (a.located or false) ~= (b.located or false) then return a.located or false end
     end
+    if key == "dist" then
+      -- nearest first; your faction's vendors first; rows without a distance last in either direction,
+      -- then ordered as the default (Chance / Price) sort would
+      if vendorMode and (a.otherFaction or false) ~= (b.otherFaction or false) then return b.otherFaction or false end
+      if (a.dist ~= nil) ~= (b.dist ~= nil) then return a.dist ~= nil end
+      if a.dist and a.dist ~= b.dist then
+        if a.dist < b.dist then return not desc end
+        return desc
+      end
+      if vendorMode then
+        local za, zb = a.vendor.inMyZone or false, b.vendor.inMyZone or false
+        if za ~= zb then return za end
+        if (a.located or false) ~= (b.located or false) then return a.located or false end
+        if a.chance ~= b.chance then return a.chance < b.chance end
+      elseif sourceMode then
+        local fa, fb = a.farmable ~= false, b.farmable ~= false
+        if fa ~= fb then return fa end
+        if (a.located or false) ~= (b.located or false) then return a.located or false end
+      end
+    end
     if key == "chance" and vendorMode then
       -- by price: your faction's vendors with a known location first
       if (a.otherFaction or false) ~= (b.otherFaction or false) then return b.otherFaction or false end
@@ -766,8 +803,10 @@ local function applyFilterSort()
       if za ~= zb then return za end
       if (a.located or false) ~= (b.located or false) then return a.located or false end
     end
-    if less(a, b) then return not desc end
-    if less(b, a) then return desc end
+    if key ~= "dist" then
+      if less(a, b) then return not desc end
+      if less(b, a) then return desc end
+    end
     if (a.order or 0) ~= (b.order or 0) then return (a.order or 0) < (b.order or 0) end -- keep the data's order on ties
     if a.chance ~= b.chance then return a.chance > b.chance end
     return a.id < b.id
@@ -794,6 +833,10 @@ local function makeRow(parent, height, onClick, onEnter)
   b.mid = b:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
   b.mid:SetJustifyH("LEFT")
   b.mid:SetTextColor(0.7, 0.7, 0.7)
+  b.dist = b:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+  b.dist:SetJustifyH("RIGHT")
+  b.dist:SetTextColor(0.8, 0.8, 0.8)
+  b.dist:Hide()
   b.right = b:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
   b.right:SetPoint("RIGHT", -4, 0)
   b.right:SetJustifyH("RIGHT")
@@ -803,17 +846,23 @@ local function makeRow(parent, height, onClick, onEnter)
   return b
 end
 
--- Right-edge offsets of the columns; the Req column (quest chains) sits between Lvl and Zone.
-local reqColumnShown = false
+-- Right-edge offsets of the columns: Name | Lvl | Req | Zone | Dist | Chance. Req (quest
+-- chains) and Dist (drop sources and vendors) are shown only in the modes that label them.
+local reqColumnShown, distColumnShown = false, false
 local function columnOffsets()
   local r = reqColumnShown and (COL.req + 4) or 0
-  return { zone = COL.chance + 8, req = COL.chance + COL.zone + 12,
-           level = COL.chance + COL.zone + 12 + r, name = COL.chance + COL.zone + COL.level + 16 + r }
+  local d = distColumnShown and (COL.dist + 4) or 0
+  return { dist = COL.chance + 8, zone = COL.chance + 8 + d, req = COL.chance + COL.zone + 12 + d,
+           level = COL.chance + COL.zone + 12 + r + d, name = COL.chance + COL.zone + COL.level + 16 + r + d }
 end
 
 local function layoutSourceColumns(row)
   local o = columnOffsets()
   row.right:SetWidth(COL.chance)
+  row.dist:ClearAllPoints()
+  row.dist:SetPoint("RIGHT", row, "RIGHT", -o.dist, 0)
+  row.dist:SetWidth(COL.dist)
+  row.dist:SetShown(distColumnShown)
   row.mid:ClearAllPoints()
   row.mid:SetPoint("RIGHT", row, "RIGHT", -o.zone, 0)
   row.mid:SetWidth(COL.zone)
@@ -921,9 +970,9 @@ local function refreshResults()
   end
 end
 
-local function setReqColumn(show)
-  if show == reqColumnShown then return end
-  reqColumnShown = show
+local function setOptionalColumns(req, dist)
+  if req == reqColumnShown and dist == distColumnShown then return end
+  reqColumnShown, distColumnShown = req, dist
   for _, row in ipairs(frame.sources.rows) do layoutSourceColumns(row) end
   if frame.layoutHeaders then frame.layoutHeaders() end
 end
@@ -931,11 +980,11 @@ end
 local function updateSortArrows()
   local sort = currentSort()
   local labels = COLUMN_LABELS[mode()]
-  setReqColumn(labels.req ~= nil)
+  setOptionalColumns(labels.req ~= nil, labels.dist ~= nil)
   for _, h in ipairs(frame.columns) do
     h.text:SetText(labels[h.key] or "")
     if mode() == "qdetail" then h:Hide()
-    elseif h.key == "req" then h:SetShown(labels.req ~= nil)
+    elseif h.key == "req" or h.key == "dist" then h:SetShown(labels[h.key] ~= nil)
     else h:Show() end
     if h.key == sort.key then
       h.arrow:Show()
@@ -961,6 +1010,13 @@ local function refreshSources()
       row.left:SetText(e.name .. rank .. friendly)
       row.lvl:SetText(e.levelText)
       row.req:SetText(e.reqText or "")
+      if e.dist then
+        -- entrance distances in the dungeon colour; others grey once you leave the source's zone
+        local color = e.distEntrance and "|cffc0a0ff" or (state.here and e.distMap == state.here and "" or "|cff999999")
+        row.dist:SetText(color .. DB.FormatDistance(e.dist) .. (color ~= "" and "|r" or ""))
+      else
+        row.dist:SetText("")
+      end
       row.mid:SetText(e.zone ~= "" and e.zone or (e.showUnknown and "|cff666666unknown|r" or ""))
       if e.rightText then
         row.right:SetText(e.rightText)
@@ -1035,6 +1091,15 @@ local function rebuildSourceView(resetScroll)
   applyFilterSort()
   if resetScroll then FauxScrollFrame_SetOffset(frame.sources.scroll, 0) end
   refreshSources()
+end
+
+-- You moved: new distances, and a re-sort if the list is sorted by them. Runs when the window
+-- opens and on zone changes, not continuously, so rows do not move under the mouse.
+local function updateDistances()
+  if not COLUMN_LABELS[mode()].dist then return end
+  local from = playerPosition()
+  for _, e in ipairs(state.all) do setDistance(e, from) end
+  rebuildSourceView(false)
 end
 
 local function updateZoneDropdown()
@@ -1468,6 +1533,8 @@ local function restoreLayout()
   frame:ClearAllPoints()
   if w.point then frame:SetPoint(w.point, UIParent, w.relPoint or w.point, w.x or 0, w.y or 0) else frame:SetPoint("CENTER") end
   local ui = db().ui
+  -- 0.13: Sold by sorts nearest-first by default; forget the price sort saved before that existed
+  if (ui.sortVersion or 1) < 2 then ui.vendorSortKey, ui.vendorSortDesc, ui.sortVersion = nil, nil, 2 end
   for m, prefix in pairs(SORT_PREFS) do
     if ui[prefix .. "Key"] then state.sorts[m].key, state.sorts[m].desc = ui[prefix .. "Key"], ui[prefix .. "Desc"] and true or false end
   end
@@ -1542,6 +1609,13 @@ local function lootTooltip(e)
   GameTooltip:AddLine("Click to look up this item", 0.5, 0.8, 1)
 end
 
+-- "Nearest: 320 yd in Westfall" for a row with a distance.
+local function distanceLine(e)
+  if not e.dist then return end
+  local where = e.distEntrance and " to the instance entrance" or (e.distMap and (" in " .. DB.GetMapName(e.distMap)) or "")
+  GameTooltip:AddLine("Nearest: " .. DB.FormatDistance(e.dist) .. where, 0.75, 0.75, 1)
+end
+
 local function sourceTooltip(e)
   local ent = e.isObject and DB.GetObject(e.id) or DB.GetNpc(e.id)
   if not ent then return end
@@ -1558,6 +1632,7 @@ local function sourceTooltip(e)
       GameTooltip:AddLine("Inside " .. (inst and inst.name or ("instance " .. area)), 1, 1, 1)
     end
   end
+  distanceLine(e)
   GameTooltip:AddLine(" ")
   if e.looted then
     GameTooltip:AddLine(string.format("Your loot: %d of %d corpses (%s)", e.seen or 0, e.looted, fmtChance((e.seen or 0) / e.looted * 100)), 0.2, 0.8, 1)
@@ -1594,6 +1669,7 @@ local function vendorTooltip(e)
       GameTooltip:AddLine("Inside " .. (inst and inst.name or ("instance " .. area)), 1, 1, 1)
     end
   end
+  distanceLine(e)
   GameTooltip:AddLine(" ")
   local label = v.estimated and "Base price (estimated)" or (v.discounted and "Base price" or "Price")
   GameTooltip:AddDoubleLine(label .. ((v.stack or 1) > 1 and (" (stack of " .. v.stack .. ")") or ""), DB.FormatVendorPrice(v), 1, 1, 1, 1, 1, 1)
@@ -2005,11 +2081,15 @@ local function build()
   local headers = {}
   headers.zone = colHeader("zone", "Zone", function(h) h:SetWidth(COL.zone) end)
   headers.req = colHeader("req", "Req", function(h) h:SetWidth(COL.req) h:Hide() end)
+  headers.dist = colHeader("dist", "Dist", function(h)
+    h:SetWidth(COL.dist) h:Hide()
+    h.text:ClearAllPoints() h.text:SetPoint("RIGHT", 0, 0) h.arrow:ClearAllPoints() h.arrow:SetPoint("RIGHT", h.text, "LEFT", -2, 0)
+  end)
   headers.level = colHeader("level", "Lvl", function(h) h:SetWidth(COL.level) end)
   headers.name = colHeader("name", "Source", function() end)
   function frame.layoutHeaders()
     local o = columnOffsets()
-    for _, key in ipairs({ "zone", "req", "level" }) do
+    for _, key in ipairs({ "zone", "dist", "req", "level" }) do
       headers[key]:ClearAllPoints()
       headers[key]:SetPoint("RIGHT", colRow, "RIGHT", -o[key], 0)
     end
@@ -2138,7 +2218,11 @@ local function build()
     if state.view == "mobs" then state.results = mobSearch(state.query) end -- pick up new loot
     refreshResults()
     refreshSources()
+    updateDistances()
   end)
+  local zoneWatch = CreateFrame("Frame")
+  for _, ev in ipairs({ "ZONE_CHANGED", "ZONE_CHANGED_NEW_AREA", "ZONE_CHANGED_INDOORS" }) do zoneWatch:RegisterEvent(ev) end
+  zoneWatch:SetScript("OnEvent", function() if frame:IsShown() then updateDistances() end end)
 end
 
 ---------------------------------------------------------------- public API

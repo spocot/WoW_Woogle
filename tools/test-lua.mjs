@@ -286,6 +286,33 @@ check(gunder and gunder.price == 100 and gunder.discounted and gunder.paidStandi
 R.RecordMerchant({ npcId = 999003, name = "Test Quartermaster", full = true, reaction = 7, items = { { itemId = 299996, name = "Test Badge", price = 80, numAvailable = -1 } } })
 local qm = DB.GetVendors(299996)[1]
 check(qm and qm.price == 80 and qm.maybeDiscounted and qm.fromSeen and not qm.discounted, "maybe discounted without a base")
+
+-- ---- distances: mock world geometry. Elwynn (1429) is 3000x2000 yd with Westfall (1436) right
+-- below it on continent 0; Durotar (1411) is on continent 1. The player stands at Elwynn 50,50.
+check(DB.PlayerPosition() == nil, "no position without the map API")
+CreateVector2D = function(x, y) return { x = x, y = y } end
+local MAPS = { [1429] = { 0, 0, 0 }, [1436] = { 0, 0, 2000 }, [1411] = { 1, 0, 0 } }
+C_Map.GetWorldPosFromMapPos = function(id, p)
+  local m = MAPS[id]
+  if not m then return nil end
+  return m[1], { x = m[2] + p.x * 3000, y = m[3] + p.y * 2000 }
+end
+C_Map.GetBestMapForUnit = function() return 1429 end
+C_Map.GetPlayerMapPosition = function() return { x = 0.5, y = 0.5 } end
+local here = DB.PlayerPosition()
+check(here and here.cont == 0 and here.x == 1500 and here.y == 1000 and here.uiMap == 1429, "player world position")
+local d, m, ent = DB.DistanceTo({ spawns = { [1429] = { { 10, 10 }, { 50, 60 } }, [1411] = { { 50, 50 } } } }, here)
+check(d and math.abs(d - 200) < 0.01 and m == 1429 and not ent, "nearest spawn, other continent ignored: " .. tostring(d))
+d, m = DB.DistanceTo({ spawns = { [1436] = { { 50, 0 } } } }, here)
+check(d and math.abs(d - 1000) < 0.01 and m == 1436, "spawn in the next zone")
+check(DB.DistanceTo({ spawns = { [1411] = { { 50, 50 } } } }, here) == nil, "other continent: no distance")
+check(DB.DistanceTo({ spawns = { [1429] = { { 50, 50 } } } }, nil) == nil, "no position: no distance")
+-- Edwin VanCleef is inside the Deadmines: distance to its entrance (Westfall 42.5,71.7)
+d, m, ent = DB.DistanceTo(DB.GetNpc(639), here)
+local ex, ey = 0.425 * 3000 - 1500, 2000 + 0.717 * 2000 - 1000
+check(d and math.abs(d - math.sqrt(ex * ex + ey * ey)) < 0.01 and m == 1436 and ent, "instance mob: distance to the entrance")
+check(DB.FormatDistance(84.6) == "85 yd" and DB.FormatDistance(1234) == "1.2k yd" and DB.FormatDistance(23456) == "23k yd", "FormatDistance")
+CreateVector2D, C_Map.GetWorldPosFromMapPos, C_Map.GetBestMapForUnit, C_Map.GetPlayerMapPosition = nil, nil, nil, nil
 `);
 for (const q of ["chat quest the defias brotherhood", "recorder", "chat 299999", "chat cruel barb", "chat coarse thread", "chat 299998", "chat 2321", "chat 299997"]) {
   const out = slash(q);

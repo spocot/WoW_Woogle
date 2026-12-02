@@ -706,6 +706,90 @@ function DB.DescribeLocation(entity)
   return "unknown location"
 end
 
+---------------------------------------------------------------- distances
+-- Map positions (0-100) become world yards through each map's corners, asked once per map:
+-- world = origin + u * (1,0 corner - origin) + v * (0,1 corner - origin). Maps the client
+-- cannot place (or places on another continent per corner) have no transform.
+local function secret(v) return type(issecretvalue) == "function" and issecretvalue(v) end
+local mapXform = {}
+local function corner(uiMap, u, v)
+  local ok, cont, pos = pcall(C_Map.GetWorldPosFromMapPos, uiMap, CreateVector2D(u, v))
+  if not ok or not cont or not pos or secret(cont) or secret(pos) then return nil end
+  local x, y = pos.x, pos.y
+  if type(x) ~= "number" or type(y) ~= "number" or secret(x) or secret(y) then return nil end
+  return cont, x, y
+end
+local function mapTransform(uiMap)
+  local t = mapXform[uiMap]
+  if t ~= nil then return t or nil end
+  if not (C_Map and C_Map.GetWorldPosFromMapPos and CreateVector2D) then return nil end
+  t = false
+  local c0, x0, y0 = corner(uiMap, 0, 0)
+  local c1, x1, y1 = corner(uiMap, 1, 0)
+  local c2, x2, y2 = corner(uiMap, 0, 1)
+  if c0 and c0 == c1 and c0 == c2 then
+    t = { cont = c0, x0 = x0, y0 = y0, ux = x1 - x0, uy = y1 - y0, vx = x2 - x0, vy = y2 - y0 }
+  end
+  mapXform[uiMap] = t
+  return t or nil
+end
+
+-- The player's world position as { cont =, x =, y =, uiMap = }, or nil (instances, loading screens).
+function DB.PlayerPosition()
+  if not (C_Map and C_Map.GetBestMapForUnit and C_Map.GetPlayerMapPosition) then return nil end
+  local here = C_Map.GetBestMapForUnit("player")
+  if not here or secret(here) then return nil end
+  local ok, pos = pcall(C_Map.GetPlayerMapPosition, here, "player")
+  if not ok or not pos or secret(pos) then return nil end
+  local u, v = pos.x, pos.y
+  if type(u) ~= "number" or type(v) ~= "number" or secret(u) or secret(v) then return nil end
+  local t = mapTransform(here)
+  if not t then return nil end
+  return { cont = t.cont, x = t.x0 + u * t.ux + v * t.vx, y = t.y0 + u * t.uy + v * t.vy, uiMap = here }
+end
+
+-- Yards from `from` (DB.PlayerPosition()) to an NPC's or object's nearest spawn on the same
+-- continent; mobs inside an instance count from its entrance. Returns dist, uiMap of that
+-- spawn, and true when it is an instance entrance; nil when unknown or on another continent.
+function DB.DistanceTo(entity, from)
+  if not entity or not from then return nil end
+  local best, bestMap, viaEntrance
+  local fx, fy = from.x, from.y
+  local function scan(uiMap, pts, entrance)
+    local t = mapTransform(uiMap)
+    if not t or t.cont ~= from.cont then return end
+    for i = 1, #pts do
+      local u, v = pts[i][1] / 100, pts[i][2] / 100
+      local dx, dy = t.x0 + u * t.ux + v * t.vx - fx, t.y0 + u * t.uy + v * t.vy - fy
+      local d = dx * dx + dy * dy
+      if not best or d < best then best, bestMap, viaEntrance = d, uiMap, entrance end
+    end
+  end
+  if entity.spawns then
+    for uiMap, pts in pairs(entity.spawns) do scan(uiMap, pts, false) end
+  end
+  if entity.instances then
+    for _, area in ipairs(entity.instances) do
+      local inst = DB.GetInstance(area)
+      if inst and inst.entrances then
+        for uiMap, x, y in gmatch(inst.entrances, "(%d+):([%d%.]+),([%d%.]+)") do
+          scan(tonumber(uiMap), { { tonumber(x), tonumber(y) } }, true)
+        end
+      end
+    end
+  end
+  if not best then return nil end
+  return math.sqrt(best), bestMap, viaEntrance
+end
+
+-- 85 -> "85 yd", 1234 -> "1.2k yd", 23456 -> "23k yd"
+function DB.FormatDistance(d)
+  if not d then return "" end
+  if d < 1000 then return string.format("%d yd", math.floor(d + 0.5)) end
+  if d < 10000 then return string.format("%.1fk yd", d / 1000) end
+  return string.format("%dk yd", math.floor(d / 1000 + 0.5))
+end
+
 function DB.Stats()
   local m = data.meta or {}
   return m.counts or {}, m
