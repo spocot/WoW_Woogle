@@ -1761,6 +1761,10 @@ local function screenMax()
   local sw, sh = UIParent:GetWidth(), UIParent:GetHeight()
   if type(sw) ~= "number" or sw <= 0 then sw = DEFAULT_W + SCREEN_MARGIN end
   if type(sh) ~= "number" or sh <= 0 then sh = DEFAULT_H + SCREEN_MARGIN end
+  -- the window's own units shrink as its scale (Options) grows
+  local scale = frame and frame:GetScale()
+  if type(scale) ~= "number" or scale <= 0 then scale = 1 end
+  sw, sh = sw / scale, sh / scale
   return math.max(MIN_W, math.floor(sw - SCREEN_MARGIN)), math.max(MIN_H, math.floor(sh - SCREEN_MARGIN))
 end
 
@@ -1783,6 +1787,20 @@ local function fitToScreen()
 end
 
 -- Default size, centred, default sidebar width (/woogle reset, double-click the resize grip).
+-- Scale and Escape from Options (UI/Options.lua); called when they change and when the window is built.
+function UI.ApplyOptions()
+  if not frame or not ns.Options then return end
+  frame:SetScale(ns.Options.Get("scale") or 1)
+  fitToScreen()
+  local at
+  for i, name in ipairs(UISpecialFrames) do if name == "WoogleFrame" then at = i end end
+  if ns.Options.Get("escapeCloses") then
+    if not at then tinsert(UISpecialFrames, "WoogleFrame") end
+  elseif at then
+    table.remove(UISpecialFrames, at)
+  end
+end
+
 function UI.ResetLayout()
   local w = db().window
   w.width, w.height, w.point, w.relPoint, w.x, w.y, w.sidebar = DEFAULT_W, DEFAULT_H, nil, nil, nil, nil, nil
@@ -2978,6 +2996,7 @@ local function build()
   relayoutSources()
   relayoutResults()
   wireWindowEvents()
+  UI.ApplyOptions()
 end
 
 ---------------------------------------------------------------- public API
@@ -3025,9 +3044,17 @@ function UI.OpenLoot(query)
 end
 
 -- Show/hide, keeping whichever view was open.
+-- Show/hide. Opens on the view chosen in Options ("Open on"), or the last one used.
 function UI.Toggle()
-  if not frame then UI.Open() return end
-  if frame:IsShown() then frame:Hide() else frame:Show() end
+  local view = ns.Options and ns.Options.Get("openView") or "last"
+  if not frame then
+    UI.Open()
+    if view ~= "last" and view ~= "items" then setView(view) end
+    return
+  end
+  if frame:IsShown() then frame:Hide() return end
+  frame:Show()
+  if view ~= "last" then setView(view) end
 end
 
 function UI.ShowItem(id)

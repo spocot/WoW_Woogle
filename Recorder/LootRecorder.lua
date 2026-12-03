@@ -118,6 +118,7 @@ function Recorder.Record(snapshot)
     end
   end
   if fishing then
+    if ns.Options and ns.Options.Get("recordFishing") == false then return 0 end
     local uiMap = snapshot.pos and snapshot.pos.uiMap
     if not uiMap then return 0 end
     local key
@@ -219,6 +220,7 @@ end
 -- Items accumulate across visits (sold-out limited items vanish from the window); returns new items.
 function Recorder.RecordMerchant(snap)
   if not rec or not rec.enabled or not snap or not snap.npcId then return 0 end
+  if ns.Options and ns.Options.Get("recordVendors") == false then return 0 end
   local now = time and time() or 0
   local v = rec.vend[snap.npcId]
   if not v then v = { i = {} }; rec.vend[snap.npcId] = v end

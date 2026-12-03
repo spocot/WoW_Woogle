@@ -251,7 +251,14 @@ end
 local function handler(input)
   input = (input or ""):gsub("^%s+", ""):gsub("%s+$", "")
   if input == "help" then
-    msg("usage: /woogle [item name|link|id] opens the window  |  /woogle loot [mob] opens My Loot  |  /woogle quest <name> opens Quests  |  /woogle npc <name> opens NPCs  |  /woogle chat <query> or chat quest <name> prints to chat  |  /woogle stats  |  /woogle recorder  |  /woogle minimap shows or hides the minimap button  |  /woogle reset restores the window's default size and position")
+    msg("usage: /woogle [item name|link|id] opens the window  |  /woogle loot [mob] opens My Loot  |  /woogle quest <name> opens Quests  |  /woogle npc <name> opens NPCs  |  /woogle chat <query> or chat quest <name> prints to chat  |  /woogle stats  |  /woogle recorder  |  /woogle minimap shows or hides the minimap button  |  /woogle reset restores the window's default size and position  |  /woogle options opens the options")
+    return
+  end
+  if input == "options" or input == "config" then
+    if not (ns.Options and ns.Options.Open()) then msg("the options page is not available in this client") return end
+    if ns.Options.panelErrors then
+      msg(string.format("%d options could not be added to the page (last: %s). Please report this.", ns.Options.panelErrors, ns.Options.lastPanelError or "?"))
+    end
     return
   end
   if input == "reset" then
