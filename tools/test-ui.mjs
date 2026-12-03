@@ -45,6 +45,8 @@ end
 Methods.GetHeight = function(self) return self._h end
 Methods.GetWidth = function(self) return self._w end
 Methods.SetWidth = function(self, w) self._w = w end
+Methods.SetScale = function(self, s) self._scale = s end
+Methods.GetScale = function(self) return self._scale or 1 end
 Methods.SetSize = function(self, w, h) self._setW, self._setH = w, h end -- recorded only: layout tests set _w/_h themselves
 Methods.SetResizeBounds = function(self, ...) self._bounds = { ... } end
 Methods.IsMouseOver = function() return false end
@@ -844,6 +846,110 @@ if strip(F.header.name._text) ~= 'WANTED: "Hogger"' then fail("back returns to t
 SlashCmdList.WOOGLE("npc hogger")
 if strip(F.header.name._text) ~= "Hogger" or not F.npcFilters._shown then fail("/woogle npc opens the NPCs view: " .. strip(F.header.name._text)) end
 UI.Open("coarse thread")
+
+-- 28. Options page (game Settings API mocked): controls read and write through Woogle's options
+local settings, inits, controls = {}, {}, {}
+local function control(c) c.SetParentInitializer = function(self, p, on) self.parent, self.enabled = p, on end controls[#controls + 1] = c return c end
+local registered, opened
+Settings = {
+  VarType = { Boolean = "boolean", Number = "number", String = "string" },
+  RegisterVerticalLayoutCategory = function(name) return { name = name, GetID = function() return "woogle-category" end } end,
+  RegisterProxySetting = function(cat, variable, varType, name, default, get, set)
+    local s = { variable = variable, varType = varType, name = name, default = default, get = get, set = set }
+    settings[variable] = s
+    return s
+  end,
+  CreateCheckbox = function(cat, setting) return control({ setting = setting }) end,
+  CreateSliderOptions = function(min, max, step) return { min = min, max = max, step = step, SetLabelFormatter = function(self, _, fmt) self.fmt = fmt end } end,
+  CreateSlider = function(cat, setting, o) return control({ setting = setting, options = o }) end,
+  CreateControlTextContainer = function()
+    local d = {}
+    return { Add = function(self, v, l) d[#d + 1] = { value = v, label = l } end, GetData = function() return d end }
+  end,
+  CreateDropdown = function(cat, setting, options) return control({ setting = setting, choices = options() }) end,
+  RegisterAddOnCategory = function(c) registered = c end,
+  OpenToCategory = function(id) opened = id end,
+}
+SettingsPanel = { GetLayout = function() return { AddInitializer = function(self, i) inits[#inits + 1] = i end } end }
+CreateSettingsListSectionHeaderInitializer = function(text) return { header = text } end
+CreateSettingsButtonInitializer = function(name, text, click) return { button = name, click = click } end
+MinimalSliderWithSteppersMixin = { Label = { Right = 1 } }
+local O = Woogle.Options
+local cat = O.BuildPanel()
+if not cat or registered ~= cat or cat.name ~= "Woogle" then fail("options page registered as Woogle") end
+local headers = {}
+for _, i in ipairs(inits) do if i.header then headers[#headers + 1] = i.header end end
+if table.concat(headers, ",") ~= "Item tooltips,Window,Loot recorder" then fail("option sections: " .. table.concat(headers, ",")) end
+local count = 0
+for _ in pairs(settings) do count = count + 1 end
+if count < 16 then fail("expected the full set of options, got " .. count) end
+local function S(key) local s = settings["WOOGLE_" .. key] if not s then fail("no setting " .. key) end return s end
+-- every control that depends on a checkbox is usable exactly while that checkbox is on
+local function checkDependencies(when)
+  local n = 0
+  for _, c in ipairs(controls) do
+    if c.parent then
+      n = n + 1
+      if (c.enabled() and true or false) ~= (c.parent.setting.get() and true or false) then
+        fail(c.setting.variable .. " follows " .. c.parent.setting.variable .. " (" .. when .. ")")
+      end
+    end
+  end
+  if n < 8 then fail("dependent controls: " .. n) end
+end
+checkDependencies("all on")
+for _, parent in ipairs({ "TOOLTIP", "TIPDROPS", "TIPVENDORS", "RECORDLOOT" }) do
+  S(parent).set(false)
+  checkDependencies(parent .. " off")
+  S(parent).set(true)
+end
+checkDependencies("all on again")
+-- tooltip options write WoogleDB.options
+S("TIPDROPS").set(false)
+if O.Get("tipDrops") ~= false or WoogleDB.options.tipDrops ~= false or S("TIPDROPS").get() ~= false then fail("Dropped by checkbox") end
+S("TIPDROPS").set(true)
+S("TOOLTIPMODIFIER").set("alt")
+if O.Get("tooltipModifier") ~= "alt" then fail("modifier dropdown") end
+S("TOOLTIPMODIFIER").set("none")
+-- window: scale, Escape, default view, reset button
+S("SCALE").set(1.2)
+if F._scale ~= 1.2 then fail("window scale applies at once: " .. tostring(F._scale)) end
+S("SCALE").set(1)
+S("ESCAPECLOSES").set(false)
+for _, name in ipairs(UISpecialFrames) do if name == "WoogleFrame" then fail("Escape no longer closes the window") end end
+S("ESCAPECLOSES").set(true)
+local inSpecial = 0
+for _, name in ipairs(UISpecialFrames) do if name == "WoogleFrame" then inSpecial = inSpecial + 1 end end
+if inSpecial ~= 1 then fail("Escape closes the window again (listed once): " .. inSpecial) end
+S("OPENVIEW").set("npcs")
+UI.Toggle() UI.Toggle() -- close, then open on NPCs
+if not F._shown or not F.npcFilters._shown then fail("the window opens on NPCs") end
+S("OPENVIEW").set("last")
+UI.Open("coarse thread")
+UI.Toggle() UI.Toggle()
+if not strip(F.header.name._text):find("Coarse Thread") then fail("Open on: last used keeps the view") end
+UIParent._w, UIParent._h = 1600, 900
+F._w, F._h = 900, 600
+for _, i in ipairs(inits) do if i.button then F._setW = false i.click() end end
+if F._setW ~= 900 then fail("Reset button resets the window: " .. tostring(F._setW)) end
+UIParent._w, UIParent._h = 560, 286
+-- proxied: minimap button and recorder switch keep their own saved values
+if S("MINIMAP").get() ~= true then fail("minimap shown") end
+S("MINIMAP").set(false)
+if not WoogleDB.minimap.hide or S("MINIMAP").get() ~= false then fail("minimap checkbox hides the button") end
+S("MINIMAP").set(true)
+if WoogleDB.minimap.hide then fail("minimap checkbox shows it again") end
+S("RECORDLOOT").set(false)
+if R.IsEnabled() or S("RECORDLOOT").get() ~= false then fail("recorder switch off") end
+S("RECORDLOOT").set(true)
+if not R.IsEnabled() then fail("recorder switch back on") end
+S("MINSAMPLES").set(25)
+if R.MIN_SAMPLES ~= 25 then fail("own-rate threshold") end
+S("MINSAMPLES").set(10)
+SlashCmdList.WOOGLE("options")
+if opened ~= "woogle-category" then fail("/woogle options opens the page") end
+if next(WoogleDB.options) ~= nil then fail("all back to defaults, nothing stored") end
+Settings, SettingsPanel, CreateSettingsListSectionHeaderInitializer, CreateSettingsButtonInitializer, MinimalSliderWithSteppersMixin = nil, nil, nil, nil, nil
 
 -- 8. empty recorder message
 R.Reset()

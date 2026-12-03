@@ -44,6 +44,14 @@ Search any NPC by name or by title ("mage trainer"), or pick Vendors, Trainers, 
 
 Woogle records what you loot, from which mob or node, and where, and what you catch fishing in each zone. The My Loot view lists every mob, node, vendor and fishing zone you have met, newest first with when you were last there. Search it by name, filter by type (mobs, nodes and chests, vendors, fishing) and by time (last hour to last 30 days), or sort by most looted or name. You see the items you got from each, how often, and your own drop rate. After 10 corpses your own rate replaces the Classic one. Visiting a vendor records its stock and prices, including mobs, items and vendors that are new in Forever. Reputation discounts are recognised, so lists show the base price and tooltips show what you paid.
 
+### Options
+
+Options > AddOns > Woogle (or `/woogle options`):
+
+- **Item tooltips**: turn Woogle's lines on or off, show them only while holding Shift, Ctrl or Alt, and choose what they include: drop sources and vendors (and how many of each), vendors while a merchant is open, where an item is fished or found, and world events.
+- **Window**: the minimap button, which view the window opens on, window scale, closing with Escape, and a reset for its size and position.
+- **Loot recorder**: record loot, fishing and vendor visits, and how many corpses you need to loot before your own drop rates replace the Classic ones.
+
 ### Commands
 
 - `/woogle` (or `/woo`): open or close the window
@@ -55,6 +63,7 @@ Woogle records what you loot, from which mob or node, and where, and what you ca
 - `/woogle recorder [on|off]`: loot and vendor recorder status
 - `/woogle minimap`: hide or show the minimap button
 - `/woogle reset`: put the window back to its default size and position
+- `/woogle options`: open Woogle's options
 
 The minimap button opens Woogle (left-click) or My Loot (right-click) and can be dragged around the minimap. Woogle is also in the addon compartment.
 

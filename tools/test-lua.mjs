@@ -95,6 +95,61 @@ lua.lua_pushnil(L);
 while (lua.lua_next(L, -2) !== 0) { ttWater.push(to_jsstring(lua.lua_tostring(L, -1)).replace(/\|c[0-9a-f]{8}/gi, "").replace(/\|r/g, "")); lua.lua_pop(L, 1); }
 console.log("\ntooltip(159):\n  " + ttWater.join("\n  "));
 if (!ttWater.some((l) => /Sold by/.test(l)) || !ttWater.some((l) => /\+\d+ more/.test(l))) failed = true;
+// ---- options: what the tooltip shows
+run(`
+local O = Woogle.Options
+local function check(cond, msg) if not cond then error("options test: " .. msg, 2) end end
+local function lines(id, pattern)
+  local n = 0
+  for _, l in ipairs(__runTooltip(id)) do if l:find(pattern) then n = n + 1 end end
+  return n
+end
+local function sources(id, header) -- source lines under a header ("  Name (Zone)  12%"), "more" lines excluded
+  local n, inside = 0, false
+  for _, l in ipairs(__runTooltip(id)) do
+    if not l:find("^  ") then inside = l:find(header, 1, true) ~= nil
+    elseif inside and not l:find("more:") then n = n + 1 end
+  end
+  return n
+end
+check(O.Get("tipDropLines") == 3 and O.Get("tooltip") == true, "defaults without saved options")
+WoogleDB = {}
+check(sources(2589, "Dropped by") == 3, "3 drop lines by default")
+O.Set("tipDropLines", 6)
+check(sources(2589, "Dropped by") == 6 and WoogleDB.options.tipDropLines == 6, "6 drop lines")
+O.Set("tipDropLines", 3)
+check(WoogleDB.options.tipDropLines == nil, "a default value is not stored")
+O.Set("tipDrops", false)
+check(lines(2589, "Dropped by") == 0, "Dropped by off")
+O.Set("tipDrops", true)
+O.Set("tipVendorLines", 4)
+check(sources(159, "Sold by") == 4, "4 vendor lines")
+O.Set("tipVendorLines", 2)
+O.Set("tipVendors", false)
+check(lines(159, "Sold by") == 0, "Sold by off")
+O.Set("tipVendors", true)
+check(lines(6358, "Fished") == 1, "Fished lines for a fish nothing drops or sells (Oily Blackmouth)")
+O.Set("tipOther", false)
+check(lines(6358, "Fished") == 0, "Fished lines off")
+O.Set("tipOther", true)
+check(lines(19223, "Only during Darkmoon Faire") == 1, "event line")
+O.Set("tipEvent", false)
+check(lines(19223, "Only during") == 0, "event line off")
+O.Set("tipEvent", true)
+O.Set("tooltipModifier", "shift")
+local shift = false
+IsShiftKeyDown = function() return shift end
+check(#__runTooltip(2589) == 0, "nothing without Shift held")
+shift = true
+check(lines(2589, "Dropped by") == 1, "Shift held shows the lines")
+IsShiftKeyDown = nil
+O.Set("tooltipModifier", "none")
+O.Set("tooltip", false)
+check(#__runTooltip(2589) == 0, "tooltip lines off")
+O.Set("tooltip", true)
+check(next(WoogleDB.options) == nil, "back to defaults: nothing stored")
+WoogleDB = nil
+`);
 // ---- loot recorder: simulate a looting session and check the merged lookups
 run(`
 local R, DB, S = Woogle.Recorder, Woogle.DB, Woogle.Search
@@ -364,6 +419,18 @@ check(mine and mine.fromRecord and mine.seen == 6 and mine.looted == 12 and mine
 local listed = false
 for _, s in ipairs(R.ListSources()) do if s.kind == "fish" and s.id == 1411 and s.looted == 12 then listed = true end end
 check(listed and R.Stats().catches == 12, "fishing zone listed in My Loot")
+-- options: fishing and vendor recording can be turned off; the sample size comes from options
+local O = Woogle.Options
+O.Set("recordFishing", false)
+check(R.Record(catch(99, 6303, true)) == 0 and R.GetLooted("fish", 1411) == 12, "no fishing recorded while turned off")
+O.Set("recordFishing", true)
+O.Set("recordVendors", false)
+check(R.RecordMerchant({ npcId = 999777, name = "Test Vendor", full = true, items = { { itemId = 2320, price = 10, numAvailable = -1 } } }) == 0
+  and not R.HasVendor(999777), "no vendors recorded while turned off")
+O.Set("recordVendors", true)
+O.Set("minSamples", 20)
+check(R.MIN_SAMPLES == 20, "sample size from options")
+O.Set("minSamples", 10)
 
 -- ---- distances: mock world geometry. Elwynn (1429) is 3000x2000 yd with Westfall (1436) right
 -- below it on continent 0; Durotar (1411) is on continent 1. The player stands at Elwynn 50,50.
