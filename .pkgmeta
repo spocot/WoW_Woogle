@@ -18,3 +18,4 @@ ignore:
   - CURSEFORGE.md
   - CLAUDE.md
   - IMPROVEMENTS.md
+  - SYNC_DESIGN.md
