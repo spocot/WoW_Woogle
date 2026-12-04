@@ -8,6 +8,7 @@ ns.Search = Search
 local lower = string.lower
 local index -- { {id=, name=, lname=, pname=, has=bool}, ... } sorted by name
 local byName -- [lname] = id
+local npcIndex -- NPC search, built by buildNpcIndex (declared here so Search.Invalidate resets it)
 
 -- Matching, best first:
 --   3 exact name, 2 name starts with the query, 1 name contains the query,
@@ -59,6 +60,12 @@ local function build()
     for id, ri in pairs(rec.AllItems()) do
       if not data.items[id] and type(ri[1]) == "string" then add(id, ri[1], true) end
     end
+  end
+  -- items only other players have recorded (Recorder/Sync.lua)
+  local seen = {}
+  for _, e in ipairs(index) do seen[e.id] = true end
+  for id, ri in pairs(ns.DB.PeerItemNames and ns.DB.PeerItemNames() or {}) do
+    if not seen[id] and type(ri[1]) == "string" then add(id, ri[1], true) end
   end
   table.sort(index, function(a, b) if a.lname == b.lname then return a.id < b.id end return a.lname < b.lname end)
 end
@@ -190,7 +197,6 @@ function Search.FindQuests(query, limit, faction)
 end
 
 -- NPCs: every named NPC (bundled and recorded), without GM, test and placeholder entries.
-local npcIndex
 local NPC_JUNK = { "^%[", "%(TEMP%)", "UNUSED", "%f[%a]DNT%f[%A]", "Only GM can see", "%(DND%)", "^zz", "^Test ", " Test$" }
 local function isJunkNpc(name)
   for _, p in ipairs(NPC_JUNK) do if name:find(p) then return true end end
@@ -208,6 +214,10 @@ local function buildNpcIndex()
   local rec = ns.Recorder and ns.Recorder.IsReady() and ns.Recorder
   if rec and rec.AllNpcNames then
     for id, n in pairs(rec.AllNpcNames()) do if not data.npcs[id] then add(id, n[1]) end end
+  end
+  local mine = rec and rec.AllNpcNames and rec.AllNpcNames() or {}
+  for id, n in pairs(ns.DB.PeerNpcNames and ns.DB.PeerNpcNames() or {}) do
+    if not data.npcs[id] and not mine[id] then add(id, n[1]) end
   end
   table.sort(npcIndex, function(a, b) if a.lname == b.lname then return a.id < b.id end return a.lname < b.lname end)
 end

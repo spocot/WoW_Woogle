@@ -56,7 +56,101 @@ local function decodeSpawns(str)
 end
 
 local function rec() return ns.Recorder and ns.Recorder.IsReady() and ns.Recorder or nil end
-local function recHas(id, kind) local r = rec() return r ~= nil and r.HasSources(id, kind) end
+
+---------------------------------------------------------------- other players' data (Recorder/Sync.lua)
+-- One index over every stored player, built on first use and after new data arrives:
+--   src[kind][source] = { n = corpses, players = }   seen[kind][item][source] = times seen
+--   items[kind][source] = { [item] = true }           vend[item][npc] = newest sighting
+--   names[npc], itemNames[item], pos[npc], opos[object]: first player's
+local peerIdx
+function DB.InvalidatePeers() peerIdx = nil end
+local function opt(key) return ns.Options and ns.Options.Get(key) end
+local function useCommunity() return opt("syncUse") ~= false and ns.Sync ~= nil end
+local function peerIndex()
+  if peerIdx then return peerIdx end
+  local idx = { src = {}, seen = {}, items = {}, vend = {}, names = {}, itemNames = {}, pos = {}, opos = {} }
+  for _, kind in ipairs({ "drops", "skin", "pick", "objs", "fish" }) do idx.src[kind], idx.seen[kind], idx.items[kind] = {}, {}, {} end
+  for origin, p in pairs(ns.Sync and ns.Sync.Peers() or {}) do
+    for kind, bySrc in pairs(idx.src) do
+      for source, s in pairs(p[kind] or {}) do
+        local st = bySrc[source]
+        if not st then st = { n = 0, players = 0 } bySrc[source] = st end
+        st.n, st.players = st.n + (s.n or 0), st.players + 1
+        local list = idx.items[kind][source]
+        if not list then list = {} idx.items[kind][source] = list end
+        for item, it in pairs(s.i or {}) do
+          local bi = idx.seen[kind][item]
+          if not bi then bi = {} idx.seen[kind][item] = bi end
+          bi[source] = (bi[source] or 0) + (it[1] or 0)
+          list[item] = true
+        end
+      end
+    end
+    for npc, v in pairs(p.vend or {}) do
+      for item, e in pairs(v.i or {}) do
+        local byNpc = idx.vend[item]
+        if not byNpc then byNpc = {} idx.vend[item] = byNpc end
+        local cur = byNpc[npc]
+        if not cur or (e.t or 0) > (cur.t or 0) then
+          byNpc[npc] = { p = e.p, s = e.s, l = e.l, t = e.t, r = e.r, who = p.name or origin }
+        end
+      end
+    end
+    for npc, n in pairs(p.names or {}) do idx.names[npc] = idx.names[npc] or n end
+    for item, it in pairs(p.items or {}) do idx.itemNames[item] = idx.itemNames[item] or it end
+    for npc, byMap in pairs(p.pos or {}) do idx.pos[npc] = idx.pos[npc] or byMap end
+    for obj, byMap in pairs(p.opos or {}) do idx.opos[obj] = idx.opos[obj] or byMap end
+  end
+  peerIdx = idx
+  return idx
+end
+
+-- The pooled rate of `item` from `source`: your counts plus every stored player's. Returns
+-- { seen, looted, players, chance } with chance set only when enough players and corpses back it
+-- (Options: minimum players; Recorder.MIN_SAMPLES corpses). nil when nobody else has the source.
+local function community(kind, source, item, ownSeen, ownLooted)
+  if not useCommunity() then return nil end
+  local idx = peerIndex()
+  local st = idx.src[kind] and idx.src[kind][source]
+  if not st then return nil end
+  local bi = idx.seen[kind] and idx.seen[kind][item]
+  local c = { seen = (bi and bi[source] or 0) + (ownSeen or 0), looted = st.n + (ownLooted or 0),
+              players = st.players + ((ownLooted or 0) > 0 and 1 or 0) }
+  local r = rec()
+  if c.looted > 0 and c.players >= (opt("syncMinPlayers") or 2) and c.looted >= (r and r.MIN_SAMPLES or 10) then
+    c.chance = c.seen / c.looted * 100
+  end
+  return c
+end
+DB.Community = community
+
+-- Pool a source entry (from GetSources, GetFished, GetNpcLoot): unless your own rate already
+-- counts (MIN_SAMPLES corpses), a pooled rate replaces the Classic one. Sets cSeen, cLooted,
+-- cPlayers and fromCommunity.
+local function applyCommunity(e, kind, source, item)
+  local r = rec()
+  if e.fromRecord and (e.looted or 0) >= (r and r.MIN_SAMPLES or 10) then return end
+  local c = community(kind, source, item, e.seen, e.looted)
+  if not c then return end
+  e.cSeen, e.cLooted, e.cPlayers = c.seen, c.looted, c.players
+  if c.chance then e.chance, e.fromCommunity, e.fromRecord = c.chance, true, nil end
+end
+
+-- Sources other players got an item from (kind): { [source] = true }, or nil
+local function peerSourcesOf(kind, item)
+  if not useCommunity() then return nil end
+  local bi = peerIndex().seen[kind]
+  return bi and bi[item] or nil
+end
+
+local function recHas(id, kind)
+  local r = rec()
+  return (r ~= nil and r.HasSources(id, kind)) or peerSourcesOf(kind, id) ~= nil
+end
+
+-- Names, items and positions other players recorded (for NPCs, items and objects the bundled data lacks)
+function DB.PeerNpcNames() return useCommunity() and peerIndex().names or {} end
+function DB.PeerItemNames() return useCommunity() and peerIndex().itemNames or {} end
 
 -- true when every drop source is quest-only (the item drops only while you are on the quest)
 local function questOnlyDrops(str)
@@ -71,11 +165,12 @@ function DB.GetItem(id)
   if not row then
     -- an item only the loot recorder knows (e.g. a Forever item hidden when the data was built)
     local r = rec()
-    local ri = r and r.GetItem(id)
+    local ri = (r and r.GetItem(id)) or DB.PeerItemNames()[id]
     if not ri then return nil end
     return { id = id, name = ri[1], quality = ri[2] or 1, itemLevel = 0, requiredLevel = 0, recordedOnly = true,
              hasDrops = recHas(id, "drops"), hasObjects = recHas(id, "objs"), hasSkinning = recHas(id, "skin"), hasPickpocket = recHas(id, "pick"),
-             hasVendors = r.HasVendorsOf(id) }
+             hasFished = recHas(id, "fish"),
+             hasVendors = (r ~= nil and r.HasVendorsOf(id)) or (useCommunity() and peerIndex().vend[id] ~= nil) }
   end
   return { id = id, name = row[1], quality = row[2], class = row[3], subclass = row[4], itemLevel = row[5], requiredLevel = row[6],
            hasDrops = row[7] ~= nil or recHas(id, "drops"), hasObjects = row[8] ~= nil or recHas(id, "objs"),
@@ -84,7 +179,7 @@ function DB.GetItem(id)
            hasQuests = row[13] ~= nil or row[14] ~= nil or row[15] ~= nil,
            -- quest item: Quest class, starts a quest, or a quest objective that only drops while on the quest
            isQuestItem = row[3] == 12 or row[15] ~= nil or (row[14] ~= nil and questOnlyDrops(row[7])), isQuestReward = row[13] ~= nil,
-           hasVendors = row[16] ~= nil or (rec() ~= nil and rec().HasVendorsOf(id)),
+           hasVendors = row[16] ~= nil or (rec() ~= nil and rec().HasVendorsOf(id)) or (useCommunity() and peerIndex().vend[id] ~= nil),
            buyPrice = row[17], buyStack = row[18],
            hasFished = row[19] ~= nil or recHas(id, "fish"), hasFoundIn = row[20] ~= nil, hasContents = row[21] ~= nil,
            hasDisenchant = row[22] ~= nil and data.disenchant[row[22]] ~= nil, hasDisenchantedFrom = row[23] ~= nil,
@@ -145,11 +240,27 @@ function DB.GetFished(itemId)
     if not e then
       e = { uiMap = rs.id, name = DB.GetMapName(rs.id), recordedOnly = true }
       out[#out + 1] = e
+      zoneRow[rs.id] = e
     end
     e.seen, e.looted = rs.seen, rs.looted
     if e.recordedOnly or rs.looted >= r.MIN_SAMPLES then
       e.chance, e.fromRecord = rs.looted > 0 and (rs.seen / rs.looted * 100) or 0, true
     end
+  end
+  -- other players' catches pool into the zone's row (never a subzone's), or a row of their own
+  local peers = peerSourcesOf("fish", itemId)
+  if peers then
+    for uiMap in pairs(peers) do
+      if not zoneRow[uiMap] then
+        local e = { uiMap = uiMap, name = DB.GetMapName(uiMap), recordedOnly = true, peerOnly = true }
+        out[#out + 1] = e
+        zoneRow[uiMap] = e
+      end
+    end
+    for uiMap, e in pairs(zoneRow) do applyCommunity(e, "fish", uiMap, itemId) end
+    local kept = {}
+    for _, e in ipairs(out) do if not e.peerOnly or e.fromCommunity then kept[#kept + 1] = e end end
+    out = kept
   end
   table.sort(out, function(a, b) if a.chance ~= b.chance then return a.chance > b.chance end return (a.id or 0) < (b.id or 0) end)
   return out, more or 0
@@ -325,6 +436,24 @@ function DB.GetVendors(itemId)
     e.paidBy = type(rs.who) == "string" and rs.who:match("^[^%-]+") or nil
     e.stack, e.cost, e.seenAt, e.fromRecord = rs.stack or e.stack, rs.cost, rs.seenAt, true
     e.limited = e.limited or rs.limited
+  end
+  -- other players' visits: vendors you have not visited yourself (your own visit always wins)
+  for npc, pv in pairs(useCommunity() and peerIndex().vend[itemId] or {}) do
+    local e = byId[npc]
+    if not e then
+      e = { id = npc, recordedOnly = true }
+      out[#out + 1] = e
+      byId[npc] = e
+    end
+    if not e.fromRecord then
+      local p = DB.ResolvePrice(itemId, pv.p, pv.r)
+      e.price, e.paid, e.discounted, e.discountPct, e.estimated = p.price, pv.p, p.discounted, p.discountPct, p.estimated
+      e.priceChanged, e.maybeDiscounted, e.fromSeen, e.fromPeer = p.changed, p.maybeDiscounted, p.fromSeen, true
+      e.paidStanding = pv.r and DB.STANDING[pv.r] or nil
+      e.paidBy = type(pv.who) == "string" and pv.who:match("^[^%-]+") or nil
+      e.stack, e.seenAt = pv.s or e.stack, pv.t
+      e.limited = e.limited or pv.l
+    end
   end
   return out, hidden
 end
@@ -621,7 +750,8 @@ function DB.GetSources(id, kind)
   if row then static, more = decodeSources(row[DB.KIND[kind]]) end
   local r = rec()
   local recorded = r and r.GetSources(id, kind)
-  if not recorded then return static, more end
+  local peers = peerSourcesOf(kind, id)
+  if not recorded and not peers then return static, more end
   -- merge into a fresh list (the decoded static list is cached and must not be modified)
   local out, byId = {}, {}
   for i, s in ipairs(static or {}) do
@@ -629,12 +759,13 @@ function DB.GetSources(id, kind)
     out[i] = e
     byId[s.id] = e
   end
-  local minSamples = r.MIN_SAMPLES
-  for _, rs in ipairs(recorded) do
+  local minSamples = r and r.MIN_SAMPLES or 10
+  for _, rs in ipairs(recorded or {}) do
     local e = byId[rs.id]
     if not e then
       e = { id = rs.id, recordedOnly = true }
       out[#out + 1] = e
+      byId[rs.id] = e
     end
     e.seen, e.looted = rs.seen, rs.looted
     if e.recordedOnly or rs.looted >= minSamples then
@@ -642,14 +773,31 @@ function DB.GetSources(id, kind)
       e.fromRecord = true
     end
   end
+  -- other players: pooled rates where yours are too few, and sources only they have seen
+  if peers then
+    for source in pairs(peers) do
+      if not byId[source] then
+        local e = { id = source, recordedOnly = true, peerOnly = true, chance = 0 }
+        out[#out + 1] = e
+        byId[source] = e
+      end
+    end
+    local kept = {}
+    for _, e in ipairs(out) do
+      applyCommunity(e, kind, e.id, id)
+      if not e.peerOnly or e.fromCommunity then kept[#kept + 1] = e end
+    end
+    out = kept
+  end
   table.sort(out, function(a, b) if a.chance ~= b.chance then return a.chance > b.chance end return a.id < b.id end)
   return out, more
 end
 
--- Spawn points the recorder saw, in the same shape as bundled spawns.
+-- Spawn points the recorder saw (yours, else another player's), in the same shape as bundled spawns.
 local function recordedSpawns(id, isObject)
   local r = rec()
   local byMap = r and r.GetPositions(id, isObject)
+  if (not byMap or not next(byMap)) and useCommunity() then byMap = (isObject and peerIndex().opos or peerIndex().pos)[id] end
   if not byMap or not next(byMap) then return nil end
   local spawns = {}
   for uiMap, pts in pairs(byMap) do spawns[uiMap] = pts end
@@ -660,7 +808,7 @@ function DB.GetNpc(id)
   local row = data.npcs[id]
   if not row then
     local r = rec()
-    local named = r and r.GetNpcName(id)
+    local named = (r and r.GetNpcName(id)) or DB.PeerNpcNames()[id]
     local spawns = recordedSpawns(id, false)
     if not named and not spawns then return nil end
     local minL, maxL = named and named[2] or 0, named and named[3] or 0
@@ -701,7 +849,8 @@ function DB.SortSources(list)
     local npc = DB.GetNpc(s.id)
     local located = npc ~= nil and ((npc.spawns ~= nil and next(npc.spawns) ~= nil) or (npc.instances ~= nil and #npc.instances > 0))
     out[i] = { id = s.id, chance = s.chance, quest = s.quest, wowhead = s.wowhead, farmable = DB.IsFarmable(npc), located = located,
-               classicChance = s.classicChance, seen = s.seen, looted = s.looted, fromRecord = s.fromRecord, recordedOnly = s.recordedOnly }
+               classicChance = s.classicChance, seen = s.seen, looted = s.looted, fromRecord = s.fromRecord, recordedOnly = s.recordedOnly,
+               fromCommunity = s.fromCommunity, cSeen = s.cSeen, cLooted = s.cLooted, cPlayers = s.cPlayers, peerOnly = s.peerOnly }
   end
   -- farmable and located first, then by chance
   table.sort(out, function(a, b)
@@ -930,6 +1079,24 @@ function DB.GetNpcLoot(npcId, kind)
     if e.recordedOnly or it.looted >= r.MIN_SAMPLES then
       e.chance, e.fromRecord = it.looted > 0 and (it.seen / it.looted * 100) or 0, true
     end
+    byId[it.itemId] = e
+  end
+  -- other players' loot from this NPC: pooled rates, and items only they got
+  local peerItems = useCommunity() and peerIndex().items[kind] and peerIndex().items[kind][npcId]
+  if peerItems then
+    for itemId in pairs(peerItems) do
+      if not byId[itemId] then
+        local e = { id = itemId, recordedOnly = true, peerOnly = true, chance = 0 }
+        out[#out + 1] = e
+        byId[itemId] = e
+      end
+    end
+    local kept = {}
+    for _, e in ipairs(out) do
+      applyCommunity(e, kind, npcId, e.id)
+      if not e.peerOnly or e.fromCommunity then kept[#kept + 1] = e end
+    end
+    out = kept
   end
   table.sort(out, function(a, b) if a.chance ~= b.chance then return a.chance > b.chance end return a.id < b.id end)
   return out

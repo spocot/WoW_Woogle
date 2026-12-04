@@ -107,6 +107,22 @@ for (const entry of toc) {
   } else files.push(p);
 }
 run("__ns = {}");
+// Globals the addon's own files create (during load and the whole scenario) must be intended
+// ones: a misspelled or out-of-scope name silently becomes a global otherwise.
+run(`
+__strayGlobals = {}
+local ALLOWED = { Woogle = true, WoogleData = true, WoogleDB = true, SLASH_WOOGLE1 = true, SLASH_WOOGLE2 = true,
+                  SLASH_WOOGLE3 = true, Woogle_OnAddonCompartmentClick = true }
+setmetatable(_G, { __newindex = function(t, k, v)
+  local info = debug.getinfo(2, "S")
+  local src = info and info.source or ""
+  local dir = src:match("^@(%a+)[^%w]") -- "@Core/DB.lua" or, on Windows, "@Core\\DB.lua"
+  if not ALLOWED[k] and (dir == "Core" or dir == "UI" or dir == "Recorder") then
+    __strayGlobals[#__strayGlobals + 1] = tostring(k) .. " (" .. src:sub(2) .. ")"
+  end
+  rawset(t, k, v)
+end })
+`, "globals guard");
 for (const f of files) {
   const src = fs.readFileSync(f, "utf8");
   check(src, "@" + path.relative(root, f));
@@ -879,7 +895,7 @@ local cat = O.BuildPanel()
 if not cat or registered ~= cat or cat.name ~= "Woogle" then fail("options page registered as Woogle") end
 local headers = {}
 for _, i in ipairs(inits) do if i.header then headers[#headers + 1] = i.header end end
-if table.concat(headers, ",") ~= "Item tooltips,Window,Loot recorder" then fail("option sections: " .. table.concat(headers, ",")) end
+if table.concat(headers, ",") ~= "Item tooltips,Window,Loot recorder,Sharing with other players" then fail("option sections: " .. table.concat(headers, ",")) end
 local count = 0
 for _ in pairs(settings) do count = count + 1 end
 if count < 16 then fail("expected the full set of options, got " .. count) end
@@ -890,7 +906,12 @@ local function checkDependencies(when)
   for _, c in ipairs(controls) do
     if c.parent then
       n = n + 1
-      if (c.enabled() and true or false) ~= (c.parent.setting.get() and true or false) then
+      local expect = c.parent.setting.get()
+      -- the channel switches matter while you share or use other players' data
+      if c.setting.variable == "WOOGLE_SYNCGUILD" or c.setting.variable == "WOOGLE_SYNCGROUP" then
+        expect = settings.WOOGLE_SYNCSHARE.get() or settings.WOOGLE_SYNCUSE.get()
+      end
+      if (c.enabled() and true or false) ~= (expect and true or false) then
         fail(c.setting.variable .. " follows " .. c.parent.setting.variable .. " (" .. when .. ")")
       end
     end
@@ -898,11 +919,19 @@ local function checkDependencies(when)
   if n < 8 then fail("dependent controls: " .. n) end
 end
 checkDependencies("all on")
-for _, parent in ipairs({ "TOOLTIP", "TIPDROPS", "TIPVENDORS", "RECORDLOOT" }) do
-  S(parent).set(false)
-  checkDependencies(parent .. " off")
-  S(parent).set(true)
+for _, parent in ipairs({ "TOOLTIP", "TIPDROPS", "TIPVENDORS", "RECORDLOOT", "SYNCUSE" }) do
+  local was = S(parent).get()
+  S(parent).set(not was)
+  checkDependencies(parent .. " toggled")
+  S(parent).set(was)
 end
+S("SYNCSHARE").set(true)
+checkDependencies("sharing on")
+S("SYNCUSE").set(false)
+checkDependencies("sharing on, using off")
+S("SYNCSHARE").set(false)
+checkDependencies("both off")
+S("SYNCUSE").set(true)
 checkDependencies("all on again")
 -- tooltip options write WoogleDB.options
 S("TIPDROPS").set(false)
@@ -930,8 +959,13 @@ UI.Toggle() UI.Toggle()
 if not strip(F.header.name._text):find("Coarse Thread") then fail("Open on: last used keeps the view") end
 UIParent._w, UIParent._h = 1600, 900
 F._w, F._h = 900, 600
-for _, i in ipairs(inits) do if i.button then F._setW = false i.click() end end
+local function button(name) for _, i in ipairs(inits) do if i.button == name then return i end end fail("no button " .. name) end
+F._setW = false
+button("Window size and position").click()
 if F._setW ~= 900 then fail("Reset button resets the window: " .. tostring(F._setW)) end
+WoogleDB.sync = { peers = { ["X-Realm"] = Woogle.Sync.NewPeer("X-Realm") } }
+button("Other players' data").click()
+if next(WoogleDB.sync.peers) ~= nil then fail("Forget all clears other players' data") end
 UIParent._w, UIParent._h = 560, 286
 -- proxied: minimap button and recorder switch keep their own saved values
 if S("MINIMAP").get() ~= true then fail("minimap shown") end
@@ -951,6 +985,46 @@ if opened ~= "woogle-category" then fail("/woogle options opens the page") end
 if next(WoogleDB.options) ~= nil then fail("all back to defaults, nothing stored") end
 Settings, SettingsPanel, CreateSettingsListSectionHeaderInitializer, CreateSettingsButtonInitializer, MinimalSliderWithSteppersMixin = nil, nil, nil, nil, nil
 
+-- 29. other players' data in the window: pooled rates and prices in teal, with the legend
+local SY = Woogle.Sync
+local srcNpc = Woogle.DB.GetSources(2589, "drops")[1].id
+local function peerWith(name, payload) local p = SY.NewPeer(name) SY.MergePayload(p, payload) WoogleDB.sync.peers[name] = p end
+WoogleDB.sync = { peers = {} }
+peerWith("P1-Realm", "d" .. srcNpc .. ":20:1:2589=10,10~v66:1:1:2320=11,1,0,1,0~e1:1")
+peerWith("P2-Realm", "d" .. srcNpc .. ":20:1:2589=10,10~e1:1")
+Woogle.DB.InvalidatePeers()
+UI.Open("2589")
+clickTab("drops")
+F.nameFilter:SetText(strip(Woogle.DB.GetNpc(srcNpc).name):lower()); F.nameFilter._scripts.OnTextChanged(F.nameFilter)
+local pooledRow = visibleRows(F.sources)[1]
+if not pooledRow or not pooledRow.right._text:find("40e0d0") or strip(pooledRow.right._text) ~= "50%" then
+  fail("pooled rate in teal: " .. tostring(pooledRow and pooledRow.right._text))
+end
+if not strip(F.sourceNote._text):find("Teal = pooled with other players") then fail("teal legend: " .. strip(F.sourceNote._text)) end
+hover(pooledRow)
+F.nameFilter:SetText(""); F.nameFilter._scripts.OnTextChanged(F.nameFilter)
+UI.Open("coarse thread")
+clickTab("vend")
+F.nameFilter:SetText("tharynn"); F.nameFilter._scripts.OnTextChanged(F.nameFilter)
+-- Tharynn was visited by you in step 14 (your own price wins); another player's price shows for a vendor you did not visit
+local mine = visibleRows(F.sources)[1]
+if not mine or mine.right._text:find("40e0d0") then fail("your own visit wins over another player's") end
+F.nameFilter:SetText(""); F.nameFilter._scripts.OnTextChanged(F.nameFilter)
+WoogleDB.sync.peers = {}
+peerWith("P1-Realm", "v295:1:1:2320=11,1,0,1,0~e1:1")
+Woogle.DB.InvalidatePeers()
+UI.Open("coarse thread")
+clickTab("vend")
+F.nameFilter:SetText("farley"); F.nameFilter._scripts.OnTextChanged(F.nameFilter)
+local peerRow = visibleRows(F.sources)[1]
+if not peerRow or not peerRow.right._text:find("40e0d0") or not strip(F.sourceNote._text):find("Teal = price another player saw") then
+  fail("another player's price in teal: " .. tostring(peerRow and peerRow.right._text) .. " / " .. strip(F.sourceNote._text))
+end
+hover(peerRow)
+F.nameFilter:SetText(""); F.nameFilter._scripts.OnTextChanged(F.nameFilter)
+WoogleDB.sync.peers = {}
+Woogle.DB.InvalidatePeers()
+
 -- 8. empty recorder message
 R.Reset()
 UI.OpenLoot("")
@@ -958,4 +1032,5 @@ if not F.resultsEmpty._shown or not strip(F.resultsEmpty._text):find("Nothing re
 print("ui scenario passed")
 `;
 run(scenario, "scenario");
+run(`if #__strayGlobals > 0 then error("stray globals set by the addon: " .. table.concat(__strayGlobals, ", ")) end`, "globals check");
 console.log("test-ui: OK");

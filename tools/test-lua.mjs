@@ -150,6 +150,179 @@ O.Set("tooltip", true)
 check(next(WoogleDB.options) == nil, "back to defaults: nothing stored")
 WoogleDB = nil
 `);
+// ---- sync: simulated players talking through a fake channel bus
+run(`
+local Sync = Woogle.Sync
+local function check(cond, msg) if not cond then error("sync test: " .. msg, 2) end end
+local clock = 1800000000
+local bus, players = {}, {}
+local function player(name, opts, version)
+  local p = { name = name, opts = opts or {}, store = { peers = {} }, notes = {}, guild = true, merged = 0, sent = {} }
+  p.rec = { drops = {}, skin = {}, pick = {}, objs = {}, fish = {}, vend = {}, names = {}, items = {}, pos = {}, opos = {} }
+  p.node = Sync.NewNode({
+    rec = function() return p.rec end, store = function() return p.store end,
+    opt = function(k) local v = p.opts[k] if v == nil then v = Woogle.Options.DEFAULTS[k] end return v end,
+    now = function() return clock end,
+    send = function(text, channel, target)
+      if (p.throttle or 0) > 0 then p.throttle = p.throttle - 1 return false end
+      bus[#bus + 1] = { from = name, text = text, channel = channel, target = target }
+      p.sent[#p.sent + 1] = text
+      return true
+    end,
+    me = name, version = version or "0.13.0", build = "2026-12-02",
+    notify = function(t) p.notes[#p.notes + 1] = t end, onMerged = function() p.merged = p.merged + 1 end,
+    random = function() return 4660 end,
+  })
+  players[name] = p
+  return p
+end
+local function run(steps)
+  for _ = 1, steps or 20000 do
+    local moved = false
+    for _, p in pairs(players) do
+      if p.node:Pump() or p.node:QueueLength() > 0 then moved = true end -- like the client's 1 s ticker, keep retrying
+    end
+    while #bus > 0 do
+      local m = table.remove(bus, 1)
+      for name, p in pairs(players) do
+        if name ~= m.from and ((m.channel == "GUILD" and p.guild) or (m.channel == "WHISPER" and m.target == name)) then
+          p.node:OnMessage(m.text, m.channel, m.from)
+        end
+      end
+      moved = true
+    end
+    if not moved then return end
+  end
+  error("sync test: the bus never went quiet")
+end
+
+-- A shares; B only uses. A has loot, a vendor, and a Forever-new mob with a new item and a position.
+local A = player("Alice-Realm", { syncShare = true })
+local B = player("Bob-Realm", {})
+A.rec.drops[448] = { n = 30, t = clock - 500, i = { [1931] = { 9, 9 } } }
+A.rec.drops[999001] = { n = 12, t = clock - 400, i = { [299999] = { 3, 3 } } }
+A.rec.names[999001] = { "Test Murloc: the ^Bold~", 12, 12 }
+A.rec.items[299999] = { "Test Fin", 2 }
+A.rec.pos[999001] = { [1429] = { { 41.5, 50.2 }, { 42, 51 } } }
+A.rec.vend[66] = { t = clock - 300, full = true, i = { [2320] = { p = 12, t = clock - 300, r = 5 } } }
+A.rec.fish[1411] = { n = 8, t = clock - 200, i = { [6303] = { 4, 4 } } }
+local aT = Sync.LastUpdate(A.rec)
+check(aT == clock - 200, "last update")
+A.node:Broadcast("GUILD")
+run()
+local pa = B.store.peers["Alice-Realm"]
+check(pa and B.merged == 1, "B got Alice's data")
+check(pa.drops[448].n == 30 and pa.drops[448].i[1931][1] == 9 and pa.fish[1411].i[6303][1] == 4, "loot and fishing counts")
+check(pa.vend[66].i[2320].p == 12 and pa.vend[66].i[2320].r == 5 and pa.vend[66].full, "vendor stock")
+check(pa.names[999001][1] == "Test Murloc: the ^Bold~" and pa.items[299999][1] == "Test Fin", "names survive escaping")
+check(pa.pos[999001][1429][2][1] == 42, "positions of a mob the bundled data can't place")
+check(pa.t == aT and pa.name == "Alice-Realm", "peer time and name")
+check(next(A.store.peers) == nil, "Bob does not share, so Alice gets nothing")
+
+-- same time again: nothing to ask for; and merging the same payload twice changes nothing
+clock = clock + Sync.GAP + 1
+A.node:Broadcast("GUILD")
+run()
+check(B.merged == 1, "no request when nothing is newer")
+local copy = Sync.NewPeer("x")
+local payload = Sync.BuildPayload(A.rec, 0)
+Sync.MergePayload(copy, payload)
+Sync.MergePayload(copy, payload)
+check(copy.drops[448].n == 30 and copy.drops[448].i[1931][1] == 9 and copy.sources == 3, "merging is idempotent")
+
+-- new loot: Bob asks only for what changed since Alice's last update he has
+A.rec.drops[448] = { n = 40, t = clock, i = { [1931] = { 12, 12 }, [2589] = { 5, 7 } } }
+clock = clock + Sync.GAP + 1
+A.sent = {}
+A.node:Broadcast("GUILD")
+run()
+check(B.merged == 2 and pa.drops[448].n == 40 and pa.drops[448].i[2589][2] == 7, "catch-up merged the new counts")
+local dataMsgs = 0
+for _, t in ipairs(A.sent) do if t:sub(1, 2) == "D^" then dataMsgs = dataMsgs + 1 if t:find("v66", 1, true) then error("sync test: old vendor resent") end end end
+check(dataMsgs == 1, "catch-up is one small message: " .. dataMsgs)
+
+-- data nobody asked for, untrusted channels, and stray whispers are ignored
+B.node:OnMessage("D^1^1^1^d448:999:" .. clock .. ":1931=999,999~e" .. clock .. ":1", "WHISPER", "Mallory-Realm")
+check(not B.store.peers["Mallory-Realm"] and pa.drops[448].n == 40, "unrequested data is dropped")
+B.node:OnMessage(A.node:HelloText(), "CHANNEL", "Alice-Realm")
+B.node:OnMessage("H^1^0.13.0^b^Eve-Realm^" .. (clock + 99) .. "^su", "WHISPER", "Eve-Realm")
+check(#B.node.queue == 0, "no answer to an untrusted channel or a stray whisper")
+B.opts.syncGuild = false
+clock = clock + Sync.GAP + 1
+A.rec.drops[448].t = clock
+A.node:Broadcast("GUILD")
+run()
+check(B.merged == 2, "guild sync off: guild hellos are ignored")
+B.opts.syncGuild = nil
+
+-- a newer Woogle is announced once
+local C = player("Carol-Realm", { syncShare = false }, "0.14.1")
+C.node:Broadcast("GUILD")
+run()
+C.node:Broadcast("GUILD")
+run()
+check(#B.notes == 1 and B.notes[1]:find("0.14.1", 1, true) and B.notes[1]:find("Carol", 1, true), "version notice once: " .. #B.notes)
+check(#A.notes == 1, "Alice is told too")
+check(not B.store.peers["Carol-Realm"], "Carol doesn't share: nothing requested")
+
+-- not sharing: a request goes unanswered
+A.opts.syncShare = false
+clock = clock + Sync.GAP + 1
+A.rec.drops[448].t = clock
+B.node.asked = {}
+A.node:Broadcast("GUILD")
+run()
+check(B.merged == 2, "Alice stopped sharing")
+A.opts.syncShare = true
+
+-- throttled sends are retried; chunks may arrive out of order
+for i = 1, 60 do A.rec.drops[700000 + i] = { n = 10 + i, t = clock + 1, i = { [2589] = { i % 10, i % 10 } } } end
+clock = clock + Sync.GAP + 2
+A.throttle = 5
+A.node:Broadcast("GUILD")
+run()
+check(B.merged == 3 and pa.drops[700060] and pa.drops[700060].n == 70, "throttled sends still arrive")
+local big = Sync.BuildPayload(A.rec, 0)
+local parts = {}
+local total = math.ceil(#big / Sync.CHUNK)
+check(total > 2, "a multi-part payload")
+for i = total, 1, -1 do parts[#parts + 1] = "D^77^" .. i .. "^" .. total .. "^" .. big:sub((i - 1) * Sync.CHUNK + 1, i * Sync.CHUNK) end
+local D = player("Dave-Realm", {})
+D.node.pending["Alice-Realm"] = { origin = "Alice-Realm", at = clock }
+for _, m in ipairs(parts) do D.node:OnMessage(m, "WHISPER", "Alice-Realm") end
+check(D.merged == 1 and D.store.peers["Alice-Realm"].drops[700001].n == 11, "out-of-order chunks reassemble")
+
+-- caps: an impossible count is clamped, and an item can't be on more corpses than were looted
+local capped = Sync.NewPeer("x")
+Sync.MergePayload(capped, "d5:99999999:1:1931=500,500~e1:1")
+Sync.MergePayload(capped, "d6:10:1:1931=50,50000")
+check(capped.drops[5].n == Sync.MAX_COUNT and capped.drops[6].i[1931][1] == 10 and capped.drops[6].i[1931][2] == 10000, "caps")
+
+-- anonymous: stored under a random id, shown without the name
+A.opts.syncAnonymous = true
+local E = player("Erin-Realm", {})
+clock = clock + Sync.GAP + 1
+A.node:Broadcast("GUILD")
+run()
+check(E.store.peers["anon-12341234"] and not E.store.peers["Alice-Realm"], "anonymous origin")
+check(E.store.peers["anon-12341234"].name == "anonymous 1234", "anonymous display name: " .. tostring(E.store.peers["anon-12341234"].name))
+A.opts.syncAnonymous = nil
+
+-- only the most recently heard players are kept
+local keep = Sync.MAX_PEERS
+Sync.MAX_PEERS = 2
+local F = player("Finn-Realm", {})
+for i, who in ipairs({ "P1-Realm", "P2-Realm", "P3-Realm" }) do
+  clock = clock + 10
+  F.node:Merge(who, who, "d" .. i .. ":5:1:1931=1,1~e1:1")
+end
+check(not F.store.peers["P1-Realm"] and F.store.peers["P2-Realm"] and F.store.peers["P3-Realm"], "least recently heard dropped")
+Sync.MAX_PEERS = keep
+check(Sync.CompareVersions("0.13.10", "0.13.9") == 1 and Sync.CompareVersions("0.13", "0.13.0") == 0, "version compare")
+check(Sync.CompareVersions("0.13.0", "0.13.0-beta1") == 1 and Sync.CompareVersions("0.13.0-beta2", "0.13.0-beta1") == 1
+  and Sync.CompareVersions("0.13.0-beta1", "0.12.0") == 1 and Sync.CompareVersions("0.13.0-beta1", "0.13.0-beta1") == 0
+  and Sync.CompareVersions("0.12.5", "0.13.0-beta1") == -1, "version compare with beta suffixes")
+`);
 // ---- loot recorder: simulate a looting session and check the merged lookups
 run(`
 local R, DB, S = Woogle.Recorder, Woogle.DB, Woogle.Search
@@ -431,6 +604,58 @@ O.Set("recordVendors", true)
 O.Set("minSamples", 20)
 check(R.MIN_SAMPLES == 20, "sample size from options")
 O.Set("minSamples", 10)
+
+-- ---- other players' data pooled into lookups (Recorder/Sync.lua -> DB)
+local Sync = Woogle.Sync
+local classic = DB.GetSources(2589, "drops")
+local srcNpc, classicChance = classic[1].id, classic[1].chance
+local function peerWith(name, payload)
+  local p = Sync.NewPeer(name)
+  Sync.MergePayload(p, payload)
+  Sync.Peers()[name] = p
+  DB.InvalidatePeers()
+end
+local function find(list, id) for _, e in ipairs(list or {}) do if e.id == id then return e end end end
+peerWith("P1-Realm", "d" .. srcNpc .. ":20:1:2589=10,10~d999555:10:1:2589=5,5~d999001:30:1:299999=30,30~f1429:15:1:6358=5,5"
+  .. "~v999777:1:1:2320=15,1,0,1,0~n999888:Peer Murloc:7:8~i299777:Peer Pearl:3~e1:1")
+peerWith("P2-Realm", "d" .. srcNpc .. ":20:1:2589=10,10~f1429:15:1:6358=5,5~e1:1")
+local pooled = find(DB.GetSources(2589, "drops"), srcNpc)
+check(pooled.fromCommunity and math.abs(pooled.chance - 50) < 0.01 and pooled.cPlayers == 2 and pooled.cLooted == 40 and pooled.classicChance == classicChance,
+  "two players' 20/40 corpses replace the Classic rate: " .. tostring(pooled.chance))
+check(not find(DB.GetSources(2589, "drops"), 999555), "a source only one other player saw needs a second")
+peerWith("P3-Realm", "d999555:10:1:2589=5,5~e1:1")
+local only = find(DB.GetSources(2589, "drops"), 999555)
+check(only and only.fromCommunity and only.recordedOnly and math.abs(only.chance - 50) < 0.01, "a source only other players saw")
+O.Set("syncMinPlayers", 3)
+check(not find(DB.GetSources(2589, "drops"), srcNpc).fromCommunity, "minimum players")
+O.Set("syncMinPlayers", 2)
+O.Set("syncUse", false)
+check(find(DB.GetSources(2589, "drops"), srcNpc).chance == classicChance and not find(DB.GetSources(2589, "drops"), 999555), "Use other players' data off")
+O.Set("syncUse", true)
+local murloc = find(DB.GetSources(299999, "drops"), 999001)
+check(murloc.fromRecord and not murloc.fromCommunity and murloc.chance == 25, "your own rate (12 corpses) still wins")
+local thread = find(DB.GetVendors(2320), 999777)
+check(thread and thread.fromPeer and thread.price == 15 and thread.paidBy == "P1" and thread.recordedOnly, "a vendor another player visited")
+check(DB.GetNpc(999888).name == "Peer Murloc" and DB.GetItem(299777).name == "Peer Pearl" and DB.GetItem(299777).recordedOnly, "names other players recorded")
+S.Invalidate()
+check(S.Find("peer pearl", 5)[1].id == 299777 and S.FindNpcs("peer murloc", 5)[1].id == 999888, "search finds them")
+local fishRow
+for _, f in ipairs(DB.GetFished(6358)) do if f.uiMap == 1429 and f.fromCommunity then fishRow = f end end
+check(fishRow and math.abs(fishRow.chance - 100 / 3) < 0.01 and DB.GetItem(6358).hasFished, "pooled catches in Elwynn Forest")
+local npcLoot = find(DB.GetNpcLoot(srcNpc, "drops"), 2589)
+check(npcLoot and npcLoot.fromCommunity and math.abs(npcLoot.chance - 50) < 0.01, "NPC view loot pools too")
+-- chat: /woogle sync lists the players; /woogle chat shows a pooled rate in teal with its backing
+local said, realChat = {}, DEFAULT_CHAT_FRAME
+DEFAULT_CHAT_FRAME = { AddMessage = function(_, t) said[#said + 1] = (t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end }
+SlashCmdList.WOOGLE("sync")
+SlashCmdList.WOOGLE("chat 6358")
+DEFAULT_CHAT_FRAME = realChat
+local function saidLine(pattern) for _, l in ipairs(said) do if l:find(pattern) then return l end end end
+check(saidLine("3 players' data stored") and saidLine("P1%-Realm: 4 sources, 1 vendors"), "/woogle sync lists the players")
+check(saidLine("Elwynn Forest 33%% %(2 players 10/30%)"), "/woogle chat shows the pooled catch rate")
+check(#Sync.List() == 3 and Sync.Forget("P3") == 1 and #Sync.List() == 2, "forget one player by name")
+check(Sync.Forget("all") == 2 and find(DB.GetSources(2589, "drops"), srcNpc).chance == classicChance, "forget everyone: back to Classic")
+S.Invalidate()
 
 -- ---- distances: mock world geometry. Elwynn (1429) is 3000x2000 yd with Westfall (1436) right
 -- below it on continent 0; Durotar (1411) is on continent 1. The player stands at Elwynn 50,50.

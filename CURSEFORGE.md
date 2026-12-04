@@ -44,6 +44,10 @@ Search any NPC by name or by title ("mage trainer"), or pick Vendors, Trainers, 
 
 Woogle records what you loot, from which mob or node, and where, and what you catch fishing in each zone. The My Loot view lists every mob, node, vendor and fishing zone you have met, newest first with when you were last there. Search it by name, filter by type (mobs, nodes and chests, vendors, fishing) and by time (last hour to last 30 days), or sort by most looted or name. You see the items you got from each, how often, and your own drop rate. After 10 corpses your own rate replaces the Classic one. Visiting a vendor records its stock and prices, including mobs, items and vendors that are new in Forever. Reputation discounts are recognised, so lists show the base price and tooltips show what you paid.
 
+### Sharing with other players
+
+Woogle players in your guild or group can pool what their loot recorders learned, over hidden addon messages. Turn on **Share my recorded data** (off by default) to send yours to players who ask; with **Use other players' data** (on by default), drop rates, fishing rates, vendor prices and Forever-new mobs and items from players who share fill in where your own loot is too thin. Pooled rates show in **teal** and say how many players and corpses back them; your own rates (blue) always win once you have enough. Data is accepted only from the player who recorded it and only when Woogle asked for it, and you can share anonymously or forget any player's data (`/woogle sync`). Woogle also tells you once a session when a guild or group member has a newer version.
+
 ### Options
 
 Options > AddOns > Woogle (or `/woogle options`):
@@ -51,6 +55,7 @@ Options > AddOns > Woogle (or `/woogle options`):
 - **Item tooltips**: turn Woogle's lines on or off, show them only while holding Shift, Ctrl or Alt, and choose what they include: drop sources and vendors (and how many of each), vendors while a merchant is open, where an item is fished or found, and world events.
 - **Window**: the minimap button, which view the window opens on, window scale, closing with Escape, and a reset for its size and position.
 - **Loot recorder**: record loot, fishing and vendor visits, and how many corpses you need to loot before your own drop rates replace the Classic ones.
+- **Sharing with other players**: share your data, use others', guild and group channels, players needed for a pooled rate, sharing anonymously, the version notice, and forgetting other players' data.
 
 ### Commands
 
@@ -64,6 +69,7 @@ Options > AddOns > Woogle (or `/woogle options`):
 - `/woogle minimap`: hide or show the minimap button
 - `/woogle reset`: put the window back to its default size and position
 - `/woogle options`: open Woogle's options
+- `/woogle sync`: what other players shared with you; `/woogle sync forget <name>` removes one
 
 The minimap button opens Woogle (left-click) or My Loot (right-click) and can be dragged around the minimap. Woogle is also in the addon compartment.
 

@@ -29,6 +29,13 @@ end
 
 local OTHER_LINES = 2 -- "Fished" / "Found in"
 
+-- rate colour: blue = your own loot, teal = pooled with other players, white = Classic data
+local function rateColor(s)
+  if s.fromRecord then return 0.2, 0.8, 1 end
+  if s.fromCommunity then return 0.25, 0.88, 0.82 end
+  return 1, 1, 1
+end
+
 local function onItemTooltip(tooltip, tooltipData)
   if not tooltipData or tooltipData.type ~= Enum.TooltipDataType.Item then return end
   if ns.Options and not ns.Options.TooltipActive() then return end
@@ -55,7 +62,7 @@ local function onItemTooltip(tooltip, tooltipData)
     for i = 1, math.min(OTHER_LINES, #fished) do
       local f = fished[i]
       tooltip:AddDoubleLine("  " .. f.name .. (f.zoneName and f.zoneName ~= f.name and (" |cff888888(" .. f.zoneName .. ")|r") or ""),
-        fmtChance(f.chance), 0.8, 0.8, 0.8, f.fromRecord and 0.2 or 1, f.fromRecord and 0.8 or 1, 1)
+        fmtChance(f.chance), 0.8, 0.8, 0.8, rateColor(f))
     end
     if #fished > OTHER_LINES then tooltip:AddLine("  |cff666666+" .. (#fished - OTHER_LINES) .. " more: /woogle " .. id .. "|r") end
   end
@@ -76,11 +83,7 @@ local function onItemTooltip(tooltip, tooltipData)
     local n = DB.GetNpc(s.id)
     if n then
       local where = DB.DescribeLocation(n)
-      if s.fromRecord then
-        tooltip:AddDoubleLine("  " .. n.name .. " |cff888888(" .. where .. ")|r", fmtChance(s.chance), 0.8, 0.8, 0.8, 0.2, 0.8, 1)
-      else
-        tooltip:AddDoubleLine("  " .. n.name .. " |cff888888(" .. where .. ")|r", fmtChance(s.chance), 0.8, 0.8, 0.8, 1, 1, 1)
-      end
+      tooltip:AddDoubleLine("  " .. n.name .. " |cff888888(" .. where .. ")|r", fmtChance(s.chance), 0.8, 0.8, 0.8, rateColor(s))
     end
   end
   local rest = #list - max + (more or 0)

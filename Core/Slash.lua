@@ -21,6 +21,7 @@ end
 local function chanceText(s)
   local c = fmtChance(s.chance)
   if s.fromRecord then return "|cff33ccff" .. c .. " (you " .. (s.seen or 0) .. "/" .. (s.looted or 0) .. ")|r" end
+  if s.fromCommunity then return "|cff40e0d0" .. c .. " (" .. (s.cPlayers or 0) .. " players " .. (s.cSeen or 0) .. "/" .. (s.cLooted or 0) .. ")|r" end
   return c
 end
 
@@ -251,7 +252,43 @@ end
 local function handler(input)
   input = (input or ""):gsub("^%s+", ""):gsub("%s+$", "")
   if input == "help" then
-    msg("usage: /woogle [item name|link|id] opens the window  |  /woogle loot [mob] opens My Loot  |  /woogle quest <name> opens Quests  |  /woogle npc <name> opens NPCs  |  /woogle chat <query> or chat quest <name> prints to chat  |  /woogle stats  |  /woogle recorder  |  /woogle minimap shows or hides the minimap button  |  /woogle reset restores the window's default size and position  |  /woogle options opens the options")
+    msg("usage: /woogle [item name|link|id] opens the window  |  /woogle loot [mob] opens My Loot  |  /woogle quest <name> opens Quests  |  /woogle npc <name> opens NPCs  |  /woogle chat <query> or chat quest <name> prints to chat  |  /woogle stats  |  /woogle recorder  |  /woogle minimap shows or hides the minimap button  |  /woogle reset restores the window's default size and position  |  /woogle options opens the options  |  /woogle sync shows what other players shared")
+    return
+  end
+  local syncArgs = input:match("^sync%s*(.*)$")
+  if syncArgs then
+    local S, O = ns.Sync, ns.Options
+    if not S then msg("sharing is not available") return end
+    local who = syncArgs:match("^forget%s+(.+)$")
+    if who then
+      local n = S.Forget(who)
+      msg(n > 0 and string.format("forgot %d player%s' data", n, n == 1 and "'s" or "s") or ("no stored data matches '" .. who .. "'"))
+      return
+    end
+    if syncArgs == "hello" then
+      if S.HelloAll then S.HelloAll() msg("said hello to your guild and group") end
+      return
+    end
+    local on = function(key) return O and O.Get(key) and "|cff33ff99on|r" or "|cffff5555off|r" end
+    msg(string.format("sharing your data: %s%s, using others': %s, minimum players: %d", on("syncShare"),
+      O and O.Get("syncAnonymous") and " (anonymous)" or "", on("syncUse"), O and O.Get("syncMinPlayers") or 2))
+    local status = S.Status and S.Status() or { peers = S.List(), queued = 0 }
+    local list = status.peers
+    if #list == 0 then
+      msg("  no other players' data stored yet")
+    else
+      msg(string.format("  %d players' data stored:", #list))
+      local now = time and time() or 0
+      for i = 1, math.min(10, #list) do
+        local p = list[i]
+        local ago = p.heard > 0 and math.floor((now - p.heard) / 3600) or nil
+        msg(string.format("    %s: %d sources, %d vendors%s", p.name, p.sources, p.vendors,
+          ago and (ago < 1 and ", today" or (", " .. ago .. "h ago")) or ""))
+      end
+      if #list > 10 then msg(string.format("    ... and %d more", #list - 10)) end
+    end
+    if (status.queued or 0) > 0 then msg(string.format("  %d messages waiting to send (out of combat, outside instances)", status.queued)) end
+    msg("  /woogle sync forget <name> | forget all | hello   (options: /woogle options)")
     return
   end
   if input == "options" or input == "config" then

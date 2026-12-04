@@ -24,6 +24,14 @@ Options.DEFAULTS = {
   recordFishing = true,
   recordVendors = true,
   minSamples = 10,             -- corpses before your own rate replaces the Classic one
+  -- sharing (Recorder/Sync.lua)
+  syncShare = false,           -- answer other players' requests for your recorded data
+  syncUse = true,              -- ask players who share for theirs, and pool it into rates
+  syncGuild = true,            -- talk on guild chat
+  syncGroup = true,            -- talk in your party or raid
+  syncMinPlayers = 2,          -- players (you included) a pooled rate needs before it is used
+  syncAnonymous = false,       -- store and show your data under a random id instead of your name
+  versionNotice = true,        -- say when another player has a newer Woogle
 }
 
 local function store()
@@ -51,6 +59,8 @@ end
 function Options.Apply(key)
   if (key == nil or key == "minSamples") and ns.Recorder then ns.Recorder.MIN_SAMPLES = Options.Get("minSamples") end
   if (key == nil or key == "scale" or key == "escapeCloses") and ns.UI and ns.UI.ApplyOptions then ns.UI.ApplyOptions() end
+  -- sharing just turned on: introduce yourself now rather than at the next 15-minute hello
+  if (key == "syncShare" or key == "syncUse") and Options.Get(key) and ns.Sync and ns.Sync.HelloAll then ns.Sync.HelloAll() end
 end
 
 -- Should item tooltips show Woogle's lines right now (master switch and modifier key)?
@@ -173,6 +183,32 @@ function Options.BuildPanel()
   addControl("slider", "minSamples", "Use your own rates after",
     "How many corpses (or catches) of a source you need to have looted before your own drop rate replaces the Classic one.",
     { min = 5, max = 50, step = 5, fmt = function(v) return string.format("%d", v) end })
+
+  addHeader(layout, "Sharing with other players")
+  local share = addControl("check", "syncShare", "Share my recorded data",
+    "Send what your loot recorder learned (drop rates, fishing, vendors, Forever-new mobs and items) to other Woogle players who ask, in your guild or group. Your character name goes with it unless you share anonymously.")
+  local use = addControl("check", "syncUse", "Use other players' data",
+    "Ask Woogle players who share for their recorded data and pool it into drop rates (shown in teal), fishing, vendors and names.")
+  local function talking() return Options.Get("syncShare") == true or Options.Get("syncUse") == true end
+  dependsOn(addControl("check", "syncGuild", "Guild", "Share and ask on guild chat (hidden addon messages)."), share, talking)
+  dependsOn(addControl("check", "syncGroup", "Party and raid", "Share and ask in your party or raid."), share, talking)
+  dependsOn(addControl("slider", "syncMinPlayers", "Players needed for a pooled rate",
+    "How many players (you included) must have looted a source before a pooled rate replaces the Classic one.",
+    { min = 1, max = 5, step = 1 }), use, "syncUse")
+  dependsOn(addControl("check", "syncAnonymous", "Share anonymously",
+    "Other players store and see your data under a random id instead of your character name. Their addon still knows who sent it."), share, "syncShare")
+  addControl("check", "versionNotice", "Tell me about newer versions",
+    "Say once a session when a guild or group member has a newer Woogle.")
+  if layout and CreateSettingsButtonInitializer then
+    pcall(function()
+      layout:AddInitializer(CreateSettingsButtonInitializer("Other players' data", "Forget all",
+        function()
+          local n = ns.Sync and ns.Sync.Forget("all") or 0
+          if DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage("|cff33ccffWoogle|r: forgot the data of " .. n .. " players") end
+        end,
+        "Delete every other player's data Woogle has stored (/woogle sync lists them; /woogle sync forget <name> removes one).", true))
+    end)
+  end
 
   Settings.RegisterAddOnCategory(category)
   return category

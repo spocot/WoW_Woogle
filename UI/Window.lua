@@ -92,6 +92,17 @@ local function fmtAgo(t)
   return date and date("%b %d", t) or ""
 end
 local function fmtWhen(t) return (t and t > 0 and date) and date("%Y-%m-%d %H:%M", t) or nil end
+-- The colour key under a list: blue = your own rates (what = "loot", "catches"), teal = pooled from
+-- other players (Recorder/Sync.lua). Empty when the list has neither.
+local function legend(list, what)
+  local own, pooled = false, false
+  for _, e in ipairs(list) do
+    if e.fromRecord then own = true end
+    if e.fromCommunity then pooled = true end
+  end
+  return (own and (" |cff33ccffBlue|r = rate from your own " .. what .. ".") or "")
+    .. (pooled and " |cff40e0d0Teal|r = pooled with other players." or "")
+end
 
 local frame
 local state = {
@@ -243,7 +254,8 @@ end
 local function enrich(s, isObject, from)
   local e = isObject and DB.GetObject(s.id) or DB.GetNpc(s.id)
   local entry = { id = s.id, chance = s.chance, quest = s.quest, isObject = isObject, zones = {},
-                  classicChance = s.classicChance, seen = s.seen, looted = s.looted, fromRecord = s.fromRecord, recordedOnly = s.recordedOnly }
+                  classicChance = s.classicChance, seen = s.seen, looted = s.looted, fromRecord = s.fromRecord, recordedOnly = s.recordedOnly,
+                  fromCommunity = s.fromCommunity, cSeen = s.cSeen, cLooted = s.cLooted, cPlayers = s.cPlayers, peerOnly = s.peerOnly }
   if not e then
     entry.name, entry.lname, entry.level, entry.levelText, entry.zone, entry.rankName = "#" .. s.id, "#" .. s.id, 0, "", "", ""
     return entry
@@ -380,7 +392,7 @@ local function enrichVendor(v, from)
   end
   entry.chance = v.price or 0
   local price = (v.estimated and "~" or "") .. DB.FormatVendorPrice(v)
-  entry.rightText = v.fromSeen and ("|cff33ccff" .. price .. "|r") or price
+  entry.rightText = v.fromPeer and ("|cff40e0d0" .. price .. "|r") or v.fromSeen and ("|cff33ccff" .. price .. "|r") or price
   return entry
 end
 
@@ -405,8 +417,9 @@ local function enrichFish(f)
   local entry = { id = f.id or -f.uiMap, isFish = true, fish = f, uiMap = f.uiMap, name = f.name, lname = string.lower(f.name),
                   level = 0, levelText = "", zone = zone, zones = {}, chance = f.chance, quest = f.quest, rankName = "",
                   located = f.uiMap ~= nil, classicChance = f.classicChance, seen = f.seen, looted = f.looted,
-                  fromRecord = f.fromRecord, recordedOnly = f.recordedOnly }
-  if f.recordedOnly then entry.name = entry.name .. " |cff33ccffyour catches|r" end
+                  fromRecord = f.fromRecord, recordedOnly = f.recordedOnly, fromCommunity = f.fromCommunity }
+  if f.peerOnly then entry.name = entry.name .. " |cff40e0d0other players' catches|r"
+  elseif f.recordedOnly then entry.name = entry.name .. " |cff33ccffyour catches|r" end
   if zone ~= "" then entry.zones[zone] = true end
   entry.zones[f.name] = true
   return entry
@@ -1189,7 +1202,8 @@ local function refreshSources()
         row.right:SetText("|cff33ccff" .. fmtChance(e.chance) .. "|r")
       else
         local chance = fmtChance(e.chance)
-        if e.fromRecord then chance = "|cff33ccff" .. chance .. "|r" end -- your own loot
+        if e.fromRecord then chance = "|cff33ccff" .. chance .. "|r" -- your own loot
+        elseif e.fromCommunity then chance = "|cff40e0d0" .. chance .. "|r" end -- pooled with other players
         row.right:SetText(chance .. (e.quest and " |cffffff00Q|r" or ""))
       end
       row:Show()
@@ -1231,21 +1245,18 @@ local function refreshSources()
     elseif mode() == "made" then
       note = string.format("%d recipes%s. Click a row to look up the pattern or plans that teach it.", #state.all, filtered)
     elseif mode() == "vend" then
-      local anyReq, anyRecorded = false, false
+      local anyReq, anyRecorded, anyPeer = false, false, false
       for _, e in ipairs(state.all) do
         if e.vendor.requirement then anyReq = true end
-        if e.vendor.fromSeen then anyRecorded = true end
+        if e.vendor.fromPeer then anyPeer = true elseif e.vendor.fromSeen then anyRecorded = true end
       end
       note = string.format("%d vendors%s%s. Click a row to show the vendor on the map.%s%s", #state.all, filtered,
         state.more > 0 and (" (" .. state.more .. " did not have it when you visited)") or "",
         anyReq and " |cffffd100*|r = requirement (hover)." or "",
-        anyRecorded and " |cff33ccffBlue|r = price you saw." or "")
+        (anyRecorded and " |cff33ccffBlue|r = price you saw." or "") .. (anyPeer and " |cff40e0d0Teal|r = price another player saw." or ""))
     elseif mode() == "fish" then
-      local anyRecorded = false
-      for _, e in ipairs(state.all) do if e.fromRecord then anyRecorded = true break end end
       note = string.format("%d places%s%s. Click a row to open its map.%s", #state.all, filtered,
-        state.more > 0 and (" (+" .. state.more .. " rarer not listed)") or "",
-        anyRecorded and " |cff33ccffBlue|r = rate from your own catches." or "")
+        state.more > 0 and (" (+" .. state.more .. " rarer not listed)") or "", legend(state.all, "catches"))
     elseif mode() == "found" then
       note = string.format("Opening one of these %d items%s can give it. Click a row to look it up.", #state.all, filtered)
     elseif mode() == "contents" then
@@ -1257,11 +1268,8 @@ local function refreshSources()
     elseif mode() == "defrom" then
       note = string.format("Disenchanting items from these %d groups%s gives it. Click a group to list its items.", #state.all, filtered)
     else
-      local anyRecorded = false
-      for _, e in ipairs(state.all) do if e.fromRecord then anyRecorded = true break end end
       note = string.format("%d sources%s%s. Click a row to show spawn points on the map.%s", #state.all, filtered,
-        state.more > 0 and (" (+" .. state.more .. " rarer not listed)") or "",
-        anyRecorded and " |cff33ccffBlue|r = rate from your own loot." or "")
+        state.more > 0 and (" (+" .. state.more .. " rarer not listed)") or "", legend(state.all, "loot"))
     end
   end
   frame.sourceNote:SetText(note or "")
@@ -1915,6 +1923,17 @@ local function lootTooltip(e)
   GameTooltip:AddLine("Click to look up this item", 0.5, 0.8, 1)
 end
 
+-- "With other players: 34 of 120 corpses, 5 players (28%)" for a pooled rate (Recorder/Sync.lua).
+local function communityLine(e, noun)
+  if not e.cLooted or e.cLooted <= 0 then return end
+  GameTooltip:AddLine(string.format("With other players: %d of %d %s, %d players (%s)", e.cSeen or 0, e.cLooted, noun,
+    e.cPlayers or 0, fmtChance((e.cSeen or 0) / e.cLooted * 100)), 0.25, 0.88, 0.82)
+  if not e.fromCommunity and not e.fromRecord then
+    GameTooltip:AddLine(string.format("Used once %d players and %d %s back it", ns.Options and ns.Options.Get("syncMinPlayers") or 2,
+      ns.Recorder and ns.Recorder.MIN_SAMPLES or 10, noun), 0.5, 0.5, 0.5)
+  end
+end
+
 local function fishTooltip(e)
   GameTooltip:SetText(e.fish.name, 1, 0.82, 0)
   if e.zone ~= "" and e.zone ~= e.fish.name then GameTooltip:AddLine(e.zone, 1, 1, 1) end
@@ -1925,6 +1944,7 @@ local function fishTooltip(e)
       GameTooltip:AddLine(string.format("Used once you have %d catches", ns.Recorder and ns.Recorder.MIN_SAMPLES or 10), 0.5, 0.5, 0.5)
     end
   end
+  communityLine(e.fish, "catches")
   if e.classicChance then GameTooltip:AddLine("Classic data: " .. fmtChance(e.classicChance) .. " of catches", 0.9, 0.9, 0.9) end
   if e.uiMap then GameTooltip:AddLine("Click to open the map", 0.5, 0.8, 1) end
 end
@@ -1971,8 +1991,11 @@ local function sourceTooltip(e)
       GameTooltip:AddLine(string.format("Used once you have looted %d", ns.Recorder and ns.Recorder.MIN_SAMPLES or 10), 0.5, 0.5, 0.5)
     end
   end
+  communityLine(e, "corpses")
   if e.classicChance then
     GameTooltip:AddLine("Classic data: " .. fmtChance(e.classicChance) .. (e.quest and " (quest drop)" or ""), 0.9, 0.9, 0.9)
+  elseif e.peerOnly then
+    GameTooltip:AddLine("Not in the bundled data: seen by other players", 0.6, 0.6, 0.6)
   elseif e.recordedOnly then
     GameTooltip:AddLine("Not in the bundled data: seen only in your own loot", 0.6, 0.6, 0.6)
   end
@@ -2024,7 +2047,10 @@ local function vendorTooltip(e)
   end
   if v.requirement then GameTooltip:AddLine("Requires: " .. v.requirement, 1, 0.5, 0.25, true) end
   if v.otherFaction then GameTooltip:AddLine("Friendly to the other faction only", 1, 0.33, 0.33) end
-  if v.seenAt and v.seenAt > 0 and date then GameTooltip:AddLine("You saw it for sale here on " .. date("%Y-%m-%d", v.seenAt), 0.2, 0.8, 1) end
+  if v.seenAt and v.seenAt > 0 and date then
+    if v.fromPeer then GameTooltip:AddLine((v.paidBy or "Another player") .. " saw it for sale here on " .. date("%Y-%m-%d", v.seenAt), 0.25, 0.88, 0.82)
+    else GameTooltip:AddLine("You saw it for sale here on " .. date("%Y-%m-%d", v.seenAt), 0.2, 0.8, 1) end
+  end
   if v.recordedOnly then GameTooltip:AddLine("Not in the bundled data: seen when you visited", 0.6, 0.6, 0.6) end
   if ent.recordedSpawns then GameTooltip:AddLine("Location from where you met it", 0.6, 0.6, 0.6) end
   GameTooltip:AddLine("Click to show on the map", 0.5, 0.8, 1)
@@ -2290,6 +2316,7 @@ function Npc.rows(kind)
     for i, x in ipairs(d[kind]) do
       local e = enrichItemRef(x)
       e.npcItem, e.fromRecord, e.seen, e.looted, e.classicChance, e.recordedOnly = true, x.fromRecord, x.seen, x.looted, x.classicChance, x.recordedOnly
+      e.fromCommunity, e.cSeen, e.cLooted, e.cPlayers = x.fromCommunity, x.cSeen, x.cLooted, x.cPlayers
       e.level, e.levelText = 0, ""
       state.all[i] = e
     end
@@ -2307,7 +2334,7 @@ function Npc.rows(kind)
       end
       e.zone, e.zoneSort = v.requirement and ("|cffffd100" .. v.requirement .. "|r") or "", v.requirement or ""
       local price = (v.estimated and "~" or "") .. DB.FormatVendorPrice(v)
-      e.rightText = v.fromSeen and ("|cff33ccff" .. price .. "|r") or price
+      e.rightText = v.fromPeer and ("|cff40e0d0" .. price .. "|r") or v.fromSeen and ("|cff33ccff" .. price .. "|r") or price
       state.all[i] = e
     end
   elseif kind == "trains" then
@@ -2327,10 +2354,7 @@ function Npc.note(filtered)
   end
   if k == "quests" then return string.format("%d quests%s. Click a quest to open it.", n, filtered) end
   if k == "vend" then return string.format("%d items%s. Click an item to look it up.", n, filtered) end
-  local anyRecorded = false
-  for _, e in ipairs(state.all) do if e.fromRecord then anyRecorded = true break end end
-  return string.format("%d items%s. Click an item to look it up.%s", n, filtered,
-    anyRecorded and " |cff33ccffBlue|r = rate from your own loot." or "")
+  return string.format("%d items%s. Click an item to look it up.%s", n, filtered, legend(state.all, "loot"))
 end
 
 function Npc.rowTooltip(e)
@@ -2362,6 +2386,7 @@ function Npc.rowTooltip(e)
       GameTooltip:AddLine(string.format("Your loot: %d of %d %s (%s)", e.seen or 0, e.looted, state.kind == "skin" and "skins" or "corpses",
         fmtChance((e.seen or 0) / e.looted * 100)), 0.2, 0.8, 1)
     end
+    communityLine(e, state.kind == "skin" and "skins" or "corpses")
     if e.classicChance then GameTooltip:AddLine("Classic data: " .. fmtChance(e.classicChance) .. (e.quest and " (quest drop)" or ""), 0.9, 0.9, 0.9) end
   end
   GameTooltip:AddLine("Click to look up this item", 0.5, 0.8, 1)

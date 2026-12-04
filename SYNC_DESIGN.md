@@ -1,6 +1,31 @@
 # Recorder sync between players (design)
 
-Status: design only, nothing built. Written 2026-12-02. Idea 21 in `IMPROVEMENTS.md`.
+Status: built (all three phases) in `Recorder/Sync.lua`, pooled into lookups by `Core/DB.lua`,
+settings in Options > Sharing, `/woogle sync`. Written 2026-12-02. Idea 21 in `IMPROVEMENTS.md`.
+
+What the build does differently from the design below:
+
+- **No relaying.** A player's data is accepted only from that player, and only in answer to a
+  request we made. Merging by maximum would make relaying safe from double counting, but the
+  server only vouches for who *sent* a message, so relayed data could claim any origin. Data
+  from players who are never online with you is the price; relaying could come back later
+  behind an option.
+- **No compression yet.** Embedding LibDeflate means downloading third-party code; the text
+  format is compact enough for a first sync of a few minutes. `Sync.BuildPayload` is the one
+  place to add it (compress before chunking).
+- **Anonymous** stores and shows your data under a random id. The receiving addon still knows
+  the sender (the server says who sent every message), so it is privacy from people reading
+  their own lists, not from the addon.
+- **Trust as built:** hellos are heard on guild and party/raid (each switchable) and as
+  whispers only within 3 minutes of our own broadcast; a request is answered only for players
+  whose hello we heard; data is accepted only after we asked for it, within 15 minutes; one
+  request per player per 5 minutes each way; at most 50 players, 20,000 sources per player,
+  200 items per source, 100,000 corpses per source, and an item never on more corpses than were
+  looted. A pooled rate needs the "players needed" option (default 2, you included) and
+  `Recorder.MIN_SAMPLES` corpses; your own rate wins once you have that many yourself.
+- **Defaults:** sharing your data is off; using others' data, guild and group channels and the
+  version notice are on. With all of sharing, using and the version notice off, Woogle sends
+  nothing.
 
 Goal: players running Woogle share what their loot recorder has learned (drop rates, fishing,
 vendor stock and prices, positions and names of Forever-new NPCs and items), so everyone gets

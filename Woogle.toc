@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: Woogle
 ## Notes: Search any item and see which mobs drop it, which vendors sell it, and where to find them.
-## Version: 0.12.0
+## Version: 0.13.0-beta1
 ## Author: spocot
 ## IconTexture: Interface\AddOns\Woogle\media\woogle-icon
 ## SavedVariables: WoogleDB
@@ -16,6 +16,7 @@ Data\Data.xml
 Core\DB.lua
 Core\Search.lua
 Recorder\LootRecorder.lua
+Recorder\Sync.lua
 UI\MapPins.xml
 UI\MapPins.lua
 UI\Window.lua

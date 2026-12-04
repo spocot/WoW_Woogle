@@ -73,10 +73,11 @@ Forever build.
 19. **TomTom waypoints** (S). If TomTom is installed, an arrow to the nearest source. TomTom is
     already in the TOC's `OptionalDeps` but unused.
 20. **Minimap pins** (M). Show pinned sources on the minimap as well as the world map.
-21. **Shared drop rates** (L). Export recorded rates as a text string so a future build can
+21. **Done (in-game sync): Shared drop rates** (L). Export recorded rates as a text string so a future build can
     merge many players' Forever-specific rates into the bundled data. Or sync the recorder
     between players in-game over hidden addon messages, with a version check on the same
-    channel: designed in `SYNC_DESIGN.md` (three phases, starting with the version check).
+    channel: built as `Recorder/Sync.lua` (design and what changed in `SYNC_DESIGN.md`). The export to
+    merge players' rates into the bundled data is still open.
 22. **Localization** (M). Item, NPC and quest names in other client locales from the
     corresponding wago.tools DB2 columns.
 
