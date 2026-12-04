@@ -88,7 +88,7 @@ local function showItem(id, maxRows)
     if list and #list > 0 then
       shown = true
       if not kind[3] then list = DB.SortSources(list) end
-      msg(string.format("  |cffffd100%s|r (%d%s):", kind[2], #list, more > 0 and (" shown, +" .. more .. " rarer") or ""))
+      msg(string.format("  |cffffd100%s|r (%d%s):", kind[2], #list, more > 0 and (", " .. DB.UnlistedNote(more, #list)) or ""))
       for i = 1, math.min(maxRows, #list) do
         msg("    " .. describeSource(list[i], kind[3]))
       end
@@ -158,7 +158,7 @@ local function showItem(id, maxRows)
   local function itemList(title, list, more)
     if not list or #list == 0 then return end
     shown = true
-    msg(string.format("  |cffffd100%s|r (%d%s):", title, #list, (more or 0) > 0 and (", +" .. more .. " rarer") or ""))
+    msg(string.format("  |cffffd100%s|r (%d%s):", title, #list, (more or 0) > 0 and (", " .. DB.UnlistedNote(more, #list)) or ""))
     for i = 1, math.min(maxRows, #list) do
       local x = list[i]
       local it = DB.GetItem(x.id)
@@ -282,8 +282,9 @@ local function handler(input)
       for i = 1, math.min(10, #list) do
         local p = list[i]
         local ago = p.heard > 0 and math.floor((now - p.heard) / 3600) or nil
-        msg(string.format("    %s: %d sources, %d vendors%s", p.name, p.sources, p.vendors,
-          ago and (ago < 1 and ", today" or (", " .. ago .. "h ago")) or ""))
+        msg(string.format("    %s: %d sources, %d vendors%s%s", p.name, p.sources, p.vendors,
+          ago and (ago < 1 and ", today" or (", " .. ago .. "h ago")) or "",
+          p.version and (" (Woogle " .. p.version .. ")") or ""))
       end
       if #list > 10 then msg(string.format("    ... and %d more", #list - 10)) end
     end

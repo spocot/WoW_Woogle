@@ -23,6 +23,9 @@ What the build does differently from the design below:
   200 items per source, 100,000 corpses per source, and an item never on more corpses than were
   looted. A pooled rate needs the "players needed" option (default 2, you included) and
   `Recorder.MIN_SAMPLES` corpses; your own rate wins once you have that many yourself.
+- **Versions** (added in 0.13.0-beta2; see "Changing the format" below): every hello carries a
+  data format number, and each player's stored data remembers the format and the Woogle version
+  it came from. `WoogleDB.sync.format` versions the stored shape.
 - **Defaults:** sharing your data is off; using others' data, guild and group channels and the
   version notice are on. With all of sharing, using and the version notice off, Woogle sends
   nothing.
@@ -147,3 +150,20 @@ The merge and the protocol are plain Lua with no client calls, like the recorder
 - caps and minimum contributors apply.
 
 The final check needs two accounts (or a friend) in a group and a guild.
+
+## 10. Changing the format (for later versions)
+
+What is shared is raw observations keyed by game ids (NPC, item, object, zone map), not
+Woogle's bundled data, and each player pools it against their own bundled data when they look
+something up. So a new data build (new items, corrected rates) needs nothing from sync. For
+changes to sync itself, `Recorder/Sync.lua` has three switches:
+
+| Change | What to do | Effect |
+| --- | --- | --- |
+| New record code, a new field at the end of a record, or records that used to be left out | Raise `Sync.FORMAT` | Older versions skip codes and fields they don't know. Each pair of players fetches everything once at the format both understand (`min` of the two), since "since T" catch-up would skip records older than the last sync. |
+| A field changes meaning, or a message changes shape | Raise `Sync.PROTO` | Players on different protocols still see each other's version (the notice) but stop exchanging data until both update. |
+| A release fixes a bug that sent wrong counts | Set `Sync.MIN_VERSION` to the fixed version | Counts only grow, so bad ones would stay forever. Data from older versions is dropped on load (`Sync.Prepare`), is not asked for, and is fetched again once the player updates. |
+| The shape of `WoogleDB.sync` changes | Raise `Sync.STORE_FORMAT` and migrate in `Sync.Prepare` | Runs once on load. |
+
+Hello fields are only ever added at the end. Data stored by 0.13.0-beta1 has no format or
+version: it reads as format 0 and is fetched again once.

@@ -864,14 +864,18 @@ const itemEvent = new Map(); // itemId -> eventId
   eventStats.eventItems = itemEvent.size;
 }
 
-// "id:chance[q][xmin-max];..." for container and disenchant lists (pruned like drop sources)
+// "id:chance[q][xmin-max];..." for container contents, "found in" and disenchant lists. Unlike drop
+// sources these are short (a lockbox holds dozens of items, not thousands of mobs), so every row is
+// kept: a 1-in-5,000 item from a box can be exactly what someone is looking for. The decoder still
+// reads a trailing ";+N" in case a list ever needs a cap.
 function encodeCounted(list) {
   if (!list || !list.length) return null;
   const parts = list.map((s) => ({ id: s.id, chance: pct(s.p), q: s.quest ? "q" : "", n: s.min === s.max ? (s.min > 1 ? `x${s.min}` : "") : `x${s.min}-${s.max}` }))
     .sort((a, b) => b.chance - a.chance || a.id - b.id);
-  const kept = parts.filter((p, i) => i < KEEP_TOP || p.chance >= MIN_CHANCE).slice(0, MAX_SOURCES);
-  return kept.map((p) => `${p.id}:${luaNumber(p.chance)}${p.q}${p.n}`).join(";") + (parts.length > kept.length ? `;+${parts.length - kept.length}` : "");
+  countedMax = Math.max(countedMax, parts.length);
+  return parts.map((p) => `${p.id}:${luaNumber(p.chance)}${p.q}${p.n}`).join(";");
 }
+let countedMax = 0;
 
 // ---------------------------------------------------------------- emit
 fs.rmSync(DATA_DIR, { recursive: true, force: true });
@@ -1065,7 +1069,7 @@ const meta = {
   generated: new Date().toISOString(),
   foreverBuild: FOREVER_BUILD,
   sources: ["cmangos/classic-db (GPLv3)", "Questie/QuestieDB data/Forever (GPLv3)", "wago.tools ItemSparse/Item/UiMap/Spell*/SkillLine* " + FOREVER_BUILD],
-  pruning: { minChance: MIN_CHANCE, keepTop: KEEP_TOP, maxSources: MAX_SOURCES, prunedPairs },
+  pruning: { minChance: MIN_CHANCE, keepTop: KEEP_TOP, maxSources: MAX_SOURCES, prunedPairs, longestContainerList: countedMax },
   counts: { items: items.size, itemsWithAnySource, dropPairs, npcs: npcs.size, npcWithSpawns, npcQuestieOnly, objects: objects.size, classicOnlyItems, orphanLootItems: orphanItems.length, itemsUsedInRecipes, itemsCrafted, npcForeverNew, objectNames: objectNames.size, ...recipeStats, ...questStats, ...vendorStats, itemsSoldEmitted: itemsSold, ...sourceStats, ...eventStats, ...trainerStats },
 };
 writeData("Meta", `WoogleData.meta=${JSON.stringify(meta).replace(/"(\w+)":/g, "$1=").replace(/\[/g, "{").replace(/\]/g, "}")}\n`);

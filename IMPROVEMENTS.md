@@ -81,6 +81,61 @@ Forever build.
 22. **Localization** (M). Item, NPC and quest names in other client locales from the
     corresponding wago.tools DB2 columns.
 
+## Data layout
+
+23. **Loot pools for world drops** (M–L, two sessions; after the sync beta). Every source of a
+    world drop, without pruning and with less data than now. Designed 2026-12-04.
+
+    *Why the data balloons.* CMaNGOS doesn't give each mob its own random greens: a mob's loot
+    says "5% to roll once on reference table 60193", and that table holds about 300 level 30-35
+    greens. `build.mjs` (`resolve`) expands every such roll into item-mob pairs. Measured on the
+    classic-db dump (scratch script; numbers will drift a little with data updates):
+
+    | | Rows |
+    | --- | --- |
+    | Item-mob pairs listed directly in creature loot | 132,000 |
+    | Item-mob pairs produced by expanding reference tables | 1,170,000 |
+    | The same as pools: reference contents (35,800) + which mob rolls which table (19,760) | 55,550 |
+
+    509 reference tables are used by 3,881 mobs. The largest, 60008, is 796 mobs x 47 items =
+    37,000 pairs; 74 tables used by 50+ mobs give 512,000 pairs. 4,276 items are in a reference
+    table, in a median of 11 tables (at most 17). Only 17 reference rows nest another reference.
+    So about 90% of the drop data is copies, and pruning (>= 0.05%, top 20, 120 max) exists to fight
+    that, which is why lists say "+N more not listed".
+
+    *Data.*
+    - New `Data/Pools.lua`: `P[refId] = { label, minLevel, maxLevel, "item:chanceInPool[xMin-Max];..." }`.
+      Generate the label from the contents and the mobs using it, e.g. "Level 30-35 uncommon world
+      drops" (item quality and level range, mob level range).
+    - New item field: pools `"refId:chanceInPool;..."` (about 11 entries per world-drop item).
+    - New NPC field: pools `"refId:gate[xRolls];..."` (the mob's chance to roll the table, and how
+      many rolls). The reverse, pool -> mobs, is built at runtime with a cache (like the NPC
+      indexes) or stored if that is too slow.
+    - Only shared tables become pools: a table used by few mobs (one dungeon's boss tables) is
+      still expanded as now, by a threshold on mobs or expanded pairs. Game objects (chests) use
+      references too; same treatment.
+    - Direct drops are then small enough that pruning can probably go entirely.
+    - New fields mean updating `Core/Namespace.lua`, `Core/DB.lua`, `tools/validate.mjs`, the tests and
+      `tools/README.md`.
+
+    *Lookup.* A mob's chance for a pooled item is worked out at runtime with the build's own
+    formula: `gate * (1 - (1 - chanceInPool) ^ rolls)`, combined with any direct chance for the
+    same item (`1 - (1 - a)(1 - b)`). `validate.mjs` can check that these match today's numbers for
+    the sources that survive pruning.
+
+    *What you'd see.*
+    1. **Dropped by**: specific sources first (bosses, named mobs, direct drops), never pruned.
+       Under them one row per pool: "World drop: level 30-35 mobs (796 mobs), ~0.02% each". Clicking it
+       lists every mob in the pool, nearest first, with the zone filter; for world drops the
+       closest mob of the right level is what matters.
+    2. **NPCs view, Drops tab**: its own drops, plus "Also rolls on: level 30-35 world drops (300
+       items)". Clicking it lists the pool's items, like a group in Disenchanted from.
+    3. **Tooltips**: "World drop (level 30-35), 0.02% per kill" instead of five random mobs.
+    4. **Recorder (later step)**: also count your loot per pool, across every mob that shares it.
+       For world drops that is the only way to a meaningful own rate (2,000 kills of mobs sharing
+       a pool, not of one mob). Sync could share pool counts too: a new record code and
+       `Sync.FORMAT` 2 (see `SYNC_DESIGN.md` section 10).
+
 ## Suggested order
 
 1. Sort by distance (5): small, and used on every lookup.

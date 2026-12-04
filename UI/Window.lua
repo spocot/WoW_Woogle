@@ -1256,12 +1256,12 @@ local function refreshSources()
         (anyRecorded and " |cff33ccffBlue|r = price you saw." or "") .. (anyPeer and " |cff40e0d0Teal|r = price another player saw." or ""))
     elseif mode() == "fish" then
       note = string.format("%d places%s%s. Click a row to open its map.%s", #state.all, filtered,
-        state.more > 0 and (" (+" .. state.more .. " rarer not listed)") or "", legend(state.all, "catches"))
+        state.more > 0 and (" (" .. DB.UnlistedNote(state.more, #state.all) .. ")") or "", legend(state.all, "catches"))
     elseif mode() == "found" then
       note = string.format("Opening one of these %d items%s can give it. Click a row to look it up.", #state.all, filtered)
     elseif mode() == "contents" then
       note = string.format("%d items%s can come out of it%s. Click a row to look it up.", #state.all, filtered,
-        state.more > 0 and (" (+" .. state.more .. " rarer)") or "")
+        state.more > 0 and (" (" .. DB.UnlistedNote(state.more, #state.all) .. ")") or "")
     elseif mode() == "de" then
       local _, desc = DB.GetDisenchant(state.item.id)
       note = string.format("What disenchanting it gives%s. Click a row to look it up.", desc and (" (" .. desc .. ")") or "")
@@ -1269,7 +1269,7 @@ local function refreshSources()
       note = string.format("Disenchanting items from these %d groups%s gives it. Click a group to list its items.", #state.all, filtered)
     else
       note = string.format("%d sources%s%s. Click a row to show spawn points on the map.%s", #state.all, filtered,
-        state.more > 0 and (" (+" .. state.more .. " rarer not listed)") or "", legend(state.all, "loot"))
+        state.more > 0 and (" (" .. DB.UnlistedNote(state.more, #state.all) .. ")") or "", legend(state.all, "loot"))
     end
   end
   frame.sourceNote:SetText(note or "")

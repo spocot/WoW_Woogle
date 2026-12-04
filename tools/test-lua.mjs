@@ -322,6 +322,55 @@ check(Sync.CompareVersions("0.13.10", "0.13.9") == 1 and Sync.CompareVersions("0
 check(Sync.CompareVersions("0.13.0", "0.13.0-beta1") == 1 and Sync.CompareVersions("0.13.0-beta2", "0.13.0-beta1") == 1
   and Sync.CompareVersions("0.13.0-beta1", "0.12.0") == 1 and Sync.CompareVersions("0.13.0-beta1", "0.13.0-beta1") == 0
   and Sync.CompareVersions("0.12.5", "0.13.0-beta1") == -1, "version compare with beta suffixes")
+
+-- data stored without a format (0.13.0-beta1) is fetched again in full, once
+local G = player("Gus-Realm", {})
+local H = player("Hank-Realm", { syncShare = true })
+H.rec.drops[448] = { n = 20, t = clock - 900, i = { [1931] = { 5, 5 } } } -- old: Gus never got it
+H.rec.drops[449] = { n = 10, t = clock - 100, i = { [1931] = { 2, 2 } } }
+local stale = Sync.NewPeer("Hank-Realm")
+stale.t = Sync.LastUpdate(H.rec)
+G.store.peers["Hank-Realm"] = stale
+check(H.node:HelloText():match("%^(%d+)$") == tostring(Sync.FORMAT), "hello carries the format")
+H.node:Broadcast("GUILD")
+run()
+local ph = G.store.peers["Hank-Realm"]
+check(ph.drops[448] and ph.drops[448].n == 20, "format change: everything fetched again")
+check(ph.format == Sync.FORMAT and ph.version == "0.13.0" and ph.t == stale.t, "format, version and time stored")
+clock = clock + Sync.GAP + 1
+H.node:Broadcast("GUILD")
+run()
+check(G.merged == 1, "same format: no full fetch again")
+
+-- a 0.13.0-beta1 hello has no format: format 0, and a full fetch again once they update
+local J = player("Jo-Realm", {})
+J.node:OnMessage("H^1^0.13.0-beta1^b^Ivy-Realm^" .. clock .. "^su", "GUILD", "Ivy-Realm")
+local req = J.node.pending["Ivy-Realm"]
+check(req and req.since == 0 and req.format == 0 and req.version == "0.13.0-beta1", "beta1 hello reads as format 0")
+J.node:Merge("Ivy-Realm", "Ivy-Realm", "d1:5:" .. clock .. ":1931=1,1~e" .. clock .. ":1", req)
+check(J.store.peers["Ivy-Realm"].format == 0, "stored as format 0")
+clock = clock + Sync.GAP + 1
+J.node:OnMessage("H^1^0.13.0-beta2^b^Ivy-Realm^" .. clock .. "^su^" .. Sync.FORMAT, "GUILD", "Ivy-Realm")
+check(J.node.pending["Ivy-Realm"].since == 0, "updated sender: full fetch")
+
+-- a full fetch cut off early continues from where it stopped, not from the old time
+local K = player("Kim-Realm", {})
+K.node:Merge("Lee-Realm", "Lee-Realm", "d1:5:500:1931=1,1~e500:1", { since = 0, format = 1 })
+K.node:Merge("Lee-Realm", "Lee-Realm", "d2:5:100:1931=1,1~e100:0", { since = 0, format = 1 })
+check(K.store.peers["Lee-Realm"].t == 100, "cut-off full fetch resumes from its end")
+K.node:Merge("Lee-Realm", "Lee-Realm", "e0:1", { since = 100, format = 1 })
+check(K.store.peers["Lee-Realm"].t == 100, "an empty answer keeps the time")
+
+-- a minimum version drops older data on load and stops asking older players
+Sync.MIN_VERSION = "0.13.0"
+local st = { peers = { a = { version = "0.13.0-beta2" }, b = { version = "0.13.1" }, c = {} } }
+check(Sync.Prepare(st) == 2 and st.peers.b and not st.peers.a and not st.peers.c and st.format == Sync.STORE_FORMAT, "prepare drops old versions")
+local M = player("Max-Realm", {})
+M.node:OnMessage("H^1^0.13.0-beta2^b^Old-Realm^" .. clock .. "^su^1", "GUILD", "Old-Realm")
+check(not M.node.pending["Old-Realm"], "no request to a version below the minimum")
+Sync.MIN_VERSION = nil
+local st2 = { peers = { a = { version = "0.13.0-beta1" }, b = {} } }
+check(Sync.Prepare(st2) == 0 and st2.peers.a and st2.peers.b and st2.format == Sync.STORE_FORMAT, "no minimum: everything kept, store format set")
 `);
 // ---- loot recorder: simulate a looting session and check the merged lookups
 run(`
@@ -528,6 +577,10 @@ check(meat and meat.chance == 100 and pearl and pearl.chance == 4, "Big-mouth Cl
 local inClam = false
 for _, x in ipairs(DB.GetFoundIn(7971)) do if x.id == 7973 then inClam = true end end
 check(inClam and DB.GetItem(7971).hasFoundIn and DB.GetItem(7973).hasContents, "Black Pearl is found in Big-mouth Clams")
+local box, boxMore = DB.GetContents(16885) -- Heavy Junkbox: its rarest greens used to be cut off
+check(#box > 20 and boxMore == 0 and box[#box].chance < 0.05, "container contents keep every row: " .. #box .. " +" .. boxMore)
+check(DB.UnlistedNote(25, 30) == "+25 more under 0.05% not listed" and DB.UnlistedNote(0, 30) == "", "unlisted note: " .. DB.UnlistedNote(25, 30))
+check(DB.UnlistedNote(176, 120) == "+176 more not listed: only the 120 most likely are kept", "unlisted note at the row limit: " .. DB.UnlistedNote(176, 120))
 local silk = DB.GetFoundIn(4306)
 check(silk[1] and silk[1].min == 2 and silk[1].max == 8 and DB.FormatCount(silk[1].min, silk[1].max) == "2-8", "container counts: 2-8 Silk Cloth")
 local deItem

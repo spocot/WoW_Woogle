@@ -1234,3 +1234,17 @@ function DB.Stats()
   local m = data.meta or {}
   return m.counts or {}, m
 end
+
+-- What the "+N" left out of a source list means (tools/build.mjs keeps the top rows and everything
+-- at or above a chance, up to a row limit). `shown` = rows listed: at the limit, rows above that
+-- chance may be left out too, so say which rule cut them. "" when nothing was left out.
+function DB.UnlistedNote(more, shown)
+  if not more or more <= 0 then return "" end
+  local p = data.meta and data.meta.pruning or {}
+  local cap = tonumber(p.maxSources) or 120
+  if shown and shown >= cap then
+    return string.format("+%d more not listed: only the %d most likely are kept", more, cap)
+  end
+  local min = tonumber(p.minChance) or 0.05
+  return string.format("+%d more under %s%% not listed", more, (string.format("%.2f", min):gsub("0+$", ""):gsub("%.$", "")))
+end

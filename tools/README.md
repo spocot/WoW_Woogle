@@ -109,6 +109,8 @@ to the row's `groupid` inside the referenced template. Negative chances are ques
 Stack sizes (`mincountOrRef`..`maxcount`) are carried through for the container and disenchant lists.
 
 Pruning (see `build.mjs`): keep sources >= 0.05%, always the top 20, at most 120 per item.
+Container (foundIn, contents) and disenchant lists are not pruned: they are short (at most a few
+hundred rows), so they never end in `+N`.
 Without pruning the shared world-drop reference tables produce 1.3M pairs.
 
 ## Licensing

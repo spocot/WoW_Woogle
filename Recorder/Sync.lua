@@ -6,7 +6,8 @@
 -- A player's data is accepted only from that player, and only in answer to a request.
 --
 -- Protocol (fields separated by "^"):
---   H^proto^version^build^origin^lastUpdate^flags   hello: on guild / party / raid, or whispered back
+--   H^proto^version^build^origin^lastUpdate^flags^format   hello: on guild / party / raid, or whispered back
+--     (format is missing from 0.13.0-beta1 and reads as 0; later fields may be added, never moved)
 --   W^since                                          whisper: send me your records updated at or after `since`
 --   D^id^part^total^payload                          whisper: the answer, in chunks
 -- Payload records separated by "~" (see Sync.BuildPayload).
@@ -19,6 +20,16 @@ ns.Sync = Sync
 
 Sync.PREFIX = "WOOGLE"
 Sync.PROTO = 1
+-- What the payload can say. Raise it when a version shares something new (a new record code, or
+-- records it used to leave out), so players fetch everything once instead of only what changed.
+-- Each player's stored data remembers the format both sides understood when it was fetched.
+Sync.FORMAT = 1
+-- The shape of WoogleDB.sync; Sync.Prepare migrates older shapes on load.
+Sync.STORE_FORMAT = 1
+-- Data from Woogle versions older than this is dropped on load and not asked for (fetched again
+-- once the player updates). Set it when a release fixes a bug that sent wrong counts: counts only
+-- grow, so they would otherwise stay. nil = keep everything.
+Sync.MIN_VERSION = nil
 Sync.CHUNK = 220          -- payload characters per message (255 bytes with the header)
 Sync.MAX_PARTS = 400      -- messages in one answer (~88 KB); the rest follows on the next request
 Sync.MAX_PEERS = 50       -- players kept; the least recently heard from go first
@@ -69,6 +80,11 @@ function Sync.CompareVersions(a, b)
   if sa == "" then return 1 end
   if sb == "" then return -1 end
   return compareNumbers(numbers(sa), numbers(sb))
+end
+
+-- Is data from this Woogle version accepted (see Sync.MIN_VERSION)?
+function Sync.Trustworthy(version)
+  return not Sync.MIN_VERSION or Sync.CompareVersions(version or "0", Sync.MIN_VERSION) >= 0
 end
 
 -- How an origin reads in lists: "Name-Realm", or "anonymous ab12" for an anonymous id
@@ -318,7 +334,7 @@ end
 function Node:HelloText()
   local flags = (self:opt("syncShare") and "s" or "-") .. (self:opt("syncUse") and "u" or "-")
   return table.concat({ "H", Sync.PROTO, esc(self.env.version), esc(self.env.build), esc(self:Origin()),
-                        Sync.LastUpdate(self.env.rec()), flags }, "^")
+                        Sync.LastUpdate(self.env.rec()), flags, Sync.FORMAT }, "^")
 end
 
 -- Announce yourself on a channel ("GUILD", "PARTY", "RAID")
@@ -356,7 +372,9 @@ function Node:OnHello(f, channel, sender)
   end
   local proto, version, origin, t, flags = num(f[2]), unesc(f[3]), unesc(f[5]), num(f[6]), f[7] or ""
   if proto < 1 or origin == "" then return end
-  self.peers[sender] = { origin = origin, t = t, shares = flags:sub(1, 1) == "s", version = version, proto = proto }
+  -- the format both of us understand: what their payload can say, and what we can read of it
+  local format = min(num(f[8]), Sync.FORMAT)
+  self.peers[sender] = { origin = origin, t = t, shares = flags:sub(1, 1) == "s", version = version, proto = proto, format = format }
   -- a newer Woogle: say so once a session
   if self:opt("versionNotice") and not self.notified and Sync.CompareVersions(version, self.env.version) > 0 then
     self.notified = true
@@ -370,12 +388,13 @@ function Node:OnHello(f, channel, sender)
     self:Enqueue(self:HelloText(), "WHISPER", sender)
   end
   -- ask for their records we don't have yet
-  if self:opt("syncUse") and self.peers[sender].shares and origin ~= self:Origin() then
+  if self:opt("syncUse") and self.peers[sender].shares and origin ~= self:Origin() and Sync.Trustworthy(version) then
     local have = self.env.store().peers[origin]
-    local since = have and have.t or 0
+    -- only what changed since we last heard, unless the format changed: then everything once
+    local since = (have and have.format == format) and have.t or 0
     if t > since and (not self.asked[sender] or now - self.asked[sender] >= Sync.GAP) then
       self.asked[sender] = now
-      self.pending[sender] = { origin = origin, at = now }
+      self.pending[sender] = { origin = origin, at = now, since = since, format = format, version = version }
       self:Enqueue("W^" .. (since > 0 and since or 0), "WHISPER", sender)
     end
   end
@@ -414,11 +433,12 @@ function Node:OnData(text, channel, sender)
   if box.got < total then return end
   self.inbox[key] = nil
   self.pending[sender] = nil
-  self:Merge(pend.origin, sender, table.concat(box.parts))
+  self:Merge(pend.origin, sender, table.concat(box.parts), pend)
 end
 
--- Store a complete answer under its origin
-function Node:Merge(origin, sender, payload)
+-- Store a complete answer under its origin. `req` is the request it answers: { since, format, version }.
+function Node:Merge(origin, sender, payload, req)
+  req = req or {}
   local store = self.env.store()
   store.peers = store.peers or {}
   local peer = store.peers[origin]
@@ -427,7 +447,14 @@ function Node:Merge(origin, sender, payload)
     store.peers[origin] = peer
   end
   local endT = Sync.MergePayload(peer, payload)
-  if endT then peer.t = max(peer.t or 0, endT) end
+  -- The answer covers records from `since` up to endT (oldest first, so a cut-off answer is
+  -- continued from endT). A full fetch (since 0) may end before the time we had: start from there.
+  if endT then
+    local since = req.since or peer.t or 0
+    peer.t = since < (peer.t or 0) and max(endT, since) or max(peer.t or 0, endT)
+  end
+  peer.format = req.format or peer.format
+  peer.version = req.version or peer.version
   peer.heard, peer.via = self:now(), sender
   -- keep the most recently heard players only
   local n = count(store.peers)
@@ -460,6 +487,24 @@ local function storeOf()
 end
 Sync.Store = storeOf
 
+-- Bring stored sync data up to date on load: migrate older shapes of WoogleDB.sync, then drop data
+-- from versions below Sync.MIN_VERSION. Returns how many players' data was dropped.
+-- Data stored by 0.13.0-beta1 has no format or version: the format check fetches it again once.
+function Sync.Prepare(store)
+  if type(store) ~= "table" then return 0 end
+  store.peers = store.peers or {}
+  -- (store.format nil = 0.13.0-beta1; its shape is format 1)
+  store.format = Sync.STORE_FORMAT
+  local dropped = 0
+  for origin, p in pairs(store.peers) do
+    if type(p) ~= "table" or not Sync.Trustworthy(p.version) then
+      store.peers[origin] = nil
+      dropped = dropped + 1
+    end
+  end
+  return dropped
+end
+
 function Sync.Peers()
   local s = storeOf()
   return s and s.peers or {}
@@ -482,11 +527,12 @@ function Sync.Forget(who)
   return n
 end
 
--- { { origin =, name =, sources =, vendors =, heard = }, ... } most recently heard first
+-- { { origin =, name =, sources =, vendors =, heard =, version = }, ... } most recently heard first
 function Sync.List()
   local out = {}
   for origin, p in pairs(Sync.Peers()) do
-    out[#out + 1] = { origin = origin, name = p.name or Sync.DisplayName(origin), sources = p.sources or 0, vendors = count(p.vend or {}), heard = p.heard or 0 }
+    out[#out + 1] = { origin = origin, name = p.name or Sync.DisplayName(origin), sources = p.sources or 0, vendors = count(p.vend or {}),
+                      heard = p.heard or 0, version = p.version }
   end
   table.sort(out, function(a, b) return a.heard > b.heard end)
   return out
@@ -558,6 +604,7 @@ f:SetScript("OnEvent", function(_, event, a1, a2, a3, a4)
   if event == "ADDON_LOADED" then
     if a1 ~= ADDON then return end
     if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then C_ChatInfo.RegisterAddonMessagePrefix(Sync.PREFIX) end
+    Sync.Prepare(storeOf())
     node = Sync.NewNode({
       rec = function() return WoogleDB and WoogleDB.rec end,
       store = storeOf, opt = opt, now = function() return time() end, send = send,

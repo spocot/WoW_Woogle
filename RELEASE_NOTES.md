@@ -1,3 +1,11 @@
+**New in beta2**
+
+- Sharing is ready for future versions: each player's shared data remembers which format and Woogle version it came from. When a later version shares something new, players fetch everything again once instead of missing older records. A fixed release can also drop counts sent by a buggy version.
+- Data received with beta1 is fetched again once after updating.
+- `/woogle sync` shows which Woogle version each player's data came from.
+- Contents, Found in and Disenchants now list every item, however rare. Lockboxes and junkboxes used to leave out their rarest greens.
+- Lists that leave rows out say why: "+25 more under 0.05% not listed", or "only the 120 most likely are kept" for mobs with very long lists. (It used to say "+25 rarer".)
+
 **Beta: please help test sharing between players**
 
 This beta adds sharing of recorded loot between Woogle players. To test it, you need at least two players running this beta in the same guild or group.
