@@ -173,7 +173,9 @@ function DB.GetItem(id)
              hasVendors = (r ~= nil and r.HasVendorsOf(id)) or (useCommunity() and peerIndex().vend[id] ~= nil) }
   end
   return { id = id, name = row[1], quality = row[2], class = row[3], subclass = row[4], itemLevel = row[5], requiredLevel = row[6],
-           hasDrops = row[7] ~= nil or recHas(id, "drops"), hasObjects = row[8] ~= nil or recHas(id, "objs"),
+           -- (your loot from a pool's mobs is listed under the pool, so it alone doesn't make a Dropped by)
+           hasDrops = row[7] ~= nil or (recHas(id, "drops") and (row[25] == nil or #(DB.GetSources(id, "drops") or {}) > 0)),
+           hasObjects = row[8] ~= nil or recHas(id, "objs"),
            hasSkinning = row[9] ~= nil or recHas(id, "skin"), hasPickpocket = row[10] ~= nil or recHas(id, "pick"),
            hasUsedIn = row[11] ~= nil, hasCreatedBy = row[12] ~= nil,
            hasQuests = row[13] ~= nil or row[14] ~= nil or row[15] ~= nil,
@@ -183,7 +185,8 @@ function DB.GetItem(id)
            buyPrice = row[17], buyStack = row[18],
            hasFished = row[19] ~= nil or recHas(id, "fish"), hasFoundIn = row[20] ~= nil, hasContents = row[21] ~= nil,
            hasDisenchant = row[22] ~= nil and data.disenchant[row[22]] ~= nil, hasDisenchantedFrom = row[23] ~= nil,
-           event = row[24], eventName = row[24] and DB.GetEventName(row[24]) or nil }
+           event = row[24], eventName = row[24] and DB.GetEventName(row[24]) or nil,
+           hasPool = row[25] ~= nil } -- a world drop: in loot pools many mobs share (DB.GetItemPools)
 end
 
 -- A world event's name ("Hallow's End"), or nil.
@@ -322,6 +325,105 @@ function DB.GetDisenchantedFrom(itemId)
     local de = data.disenchant[x.id]
     out[i] = { id = x.id, description = de and de[1] or ("disenchant group " .. x.id), chance = x.chance, min = x.min, max = x.max }
   end
+  return out
+end
+
+---------------------------------------------------------------- loot pools (world drops)
+-- A pool is a shared loot table many mobs roll on (Data/Pools.lua), stored once instead of on
+-- every mob. Item field 7 (drops) leaves pools out; field 25 names the pools an item is in.
+-- A mob's chance for a pool item: gate * (1 - (1 - chance)^rolls), all in percent.
+local function poolMobChance(gate, rolls, chance)
+  return gate * (1 - (1 - chance / 100) ^ (rolls or 1))
+end
+DB.PoolMobChance = poolMobChance
+
+-- { id, label, minLevel, maxLevel, items = { {id, chance, quest, min, max}, ... } most likely first,
+--   chances = { [itemId] = chance per roll }, mobs = { {id = npcId, gate, rolls, quest}, ... } }, or nil
+local poolCache = {}
+function DB.GetPool(id)
+  local cached = poolCache[id]
+  if cached then return cached end
+  local row = id and data.pools[id]
+  if not row then return nil end
+  local pool = { id = id, label = row[1], minLevel = row[2], maxLevel = row[3], items = {}, chances = {}, mobs = {} }
+  for token in gmatch(row[4] or "", "[^;]+") do
+    local item, chance, q, lo, hi = token:match("^(%d+):([%d%.]+)(q?)x?(%d*)%-?(%d*)$")
+    if item then
+      item, chance, lo = tonumber(item), tonumber(chance), tonumber(lo) or 1
+      pool.items[#pool.items + 1] = { id = item, chance = chance, quest = q == "q", min = lo, max = tonumber(hi) or lo }
+      pool.chances[item] = chance
+    end
+  end
+  for token in gmatch(row[5] or "", "[^;]+") do
+    local npc, gate, rolls, q = token:match("^(%d+):([%d%.]+)x?(%d*)(q?)$")
+    if npc then pool.mobs[#pool.mobs + 1] = { id = tonumber(npc), gate = tonumber(gate), rolls = tonumber(rolls) or 1, quest = q == "q" } end
+  end
+  poolCache[id] = pool
+  return pool
+end
+
+-- The pools an item is in: { { pool = DB.GetPool(), chance = per roll, quest, low, high }, ... } by label;
+-- low/high = the smallest and largest chance any of the pool's mobs has for the item.
+function DB.GetItemPools(itemId)
+  local row = data.items[itemId]
+  local out = {}
+  for token in gmatch(row and row[25] or "", "[^;]+") do
+    local pid, chance, q = token:match("^(%d+):([%d%.]+)(q?)$")
+    local pool = pid and DB.GetPool(tonumber(pid))
+    if pool then
+      chance = tonumber(chance)
+      local low, high
+      for _, m in ipairs(pool.mobs) do
+        local c = poolMobChance(m.gate, m.rolls, chance)
+        if not low or c < low then low = c end
+        if not high or c > high then high = c end
+      end
+      out[#out + 1] = { pool = pool, chance = chance, quest = q == "q", low = low or 0, high = high or 0 }
+    end
+  end
+  table.sort(out, function(a, b) return a.high > b.high end)
+  return out
+end
+
+-- Every mob that can drop the item through its pools: { {id = npcId, chance, quest, pool = poolId}, ... }
+-- by chance (a mob in two of the item's pools combines both). Cached: the list is shared, don't modify it.
+local poolSourceCache = {}
+local function poolSources(itemId)
+  local cached = poolSourceCache[itemId]
+  if cached then return cached end
+  local out, byId = {}, {}
+  for _, ip in ipairs(DB.GetItemPools(itemId)) do
+    for _, m in ipairs(ip.pool.mobs) do
+      local c = poolMobChance(m.gate, m.rolls, ip.chance)
+      local e = byId[m.id]
+      if e then
+        e.chance = 100 - (100 - e.chance) * (100 - c) / 100
+      else
+        e = { id = m.id, chance = c, quest = m.quest or ip.quest, pool = ip.pool.id }
+        out[#out + 1] = e
+        byId[m.id] = e
+      end
+    end
+  end
+  table.sort(out, function(a, b) if a.chance ~= b.chance then return a.chance > b.chance end return a.id < b.id end)
+  poolSourceCache[itemId] = out
+  return out
+end
+
+-- The pools an NPC rolls on: { { pool = DB.GetPool(), gate, rolls, quest }, ... } by label
+function DB.GetNpcPools(npcId)
+  local out = {}
+  local prefix, needle = npcId .. ":", ";" .. npcId .. ":"
+  for pid, row in pairs(data.pools) do
+    local str = row[5]
+    local p = str and ((str:sub(1, #prefix) == prefix and 1) or str:find(needle, 1, true))
+    if p then
+      if p > 1 then p = p + 1 end
+      local gate, rolls, q = str:match("^%d+:([%d%.]+)x?(%d*)(q?)", p)
+      if gate then out[#out + 1] = { pool = DB.GetPool(pid), gate = tonumber(gate), rolls = tonumber(rolls) or 1, quest = q == "q" } end
+    end
+  end
+  table.sort(out, function(a, b) return a.pool.label < b.pool.label end)
   return out
 end
 
@@ -739,44 +841,182 @@ function DB.GetRecipe(spellId)
            origin = row[10] or 0, isSoD = row[10] == 1, isNewInForever = row[10] == 2 }
 end
 
--- kind: "drops" | "objs" | "skin" | "pick"
--- Entries: { id, chance, quest, wowhead, classicChance, seen, looted, fromRecord, recordedOnly }.
+---------------------------------------------------------------- loot counted per pool
+-- World drops are too rare for per-mob rates (one lucky drop in 10 corpses reads as 10%), so a
+-- world drop's mobs are counted together: corpses of all of them, how often the item came, and
+-- how often the Classic chances say it should have ("expected"). The ratio, pulled towards 1 by
+-- POOL_PRIOR expected sightings, scales every mob's chance once POOL_MIN_EXPECTED sightings were
+-- expected. Your counts first; else yours plus other players' (sync shares loot per mob, so
+-- nothing new is sent). Nothing is stored per pool: it is all summed from the per-mob records,
+-- so loot recorded before pools existed counts too.
+DB.POOL_MIN_EXPECTED, DB.POOL_PRIOR = 3, 5
+
+local function newCounts() return { seen = 0, corpses = 0, expected = 0 } end
+
+-- How many other players have loot from any of these mobs ({ [npcId] = true })
+local function peerPlayersOf(mobs)
+  local n = 0
+  for _, p in pairs(useCommunity() and ns.Sync.Peers() or {}) do
+    local d = p.drops or {}
+    for m in pairs(mobs) do if d[m] then n = n + 1 break end end
+  end
+  return n
+end
+
+-- { own = counts, all = counts (yours + other players'), players, source = "own"|"community"|nil, ratio }
+local function poolVerdict(own, all, players)
+  local v = { own = own, all = all, players = players }
+  local use
+  if own.expected >= DB.POOL_MIN_EXPECTED then use, v.source = own, "own"
+  elseif all.corpses > own.corpses and all.expected >= DB.POOL_MIN_EXPECTED and players >= (opt("syncMinPlayers") or 2) then
+    use, v.source = all, "community"
+  end
+  if use then v.ratio = (use.seen + DB.POOL_PRIOR) / (use.expected + DB.POOL_PRIOR) end
+  return v
+end
+
+-- The World drop list (GetSources kind "pool"): the pools' mobs with your and other players'
+-- counts on each row, scaled by poolVerdict; list.summary holds the verdict. The cached list
+-- itself when nobody has looted any of the mobs.
+local function poolList(itemId)
+  local static = poolSources(itemId)
+  local r = rec()
+  local idx = useCommunity() and peerIndex() or nil
+  local peerSrc = idx and idx.src.drops
+  local peerSeen = idx and idx.seen.drops[itemId]
+  local any = false
+  for _, s in ipairs(static) do
+    if (r and r.GetLooted("drops", s.id) > 0) or (peerSrc and peerSrc[s.id]) then any = true break end
+  end
+  if not any then return static end
+  local ownSeen = {}
+  for _, rs in ipairs(r and r.GetSources(itemId, "drops") or {}) do ownSeen[rs.id] = rs.seen end
+  local out, mobs, own, all = {}, {}, newCounts(), newCounts()
+  for i, s in ipairs(static) do
+    local e = { id = s.id, chance = s.chance, quest = s.quest, classicChance = s.chance, pool = s.pool }
+    out[i] = e
+    mobs[s.id] = true
+    local n = r and r.GetLooted("drops", s.id) or 0
+    local seen = ownSeen[s.id] or 0
+    if n > 0 then
+      e.seen, e.looted = seen, n
+      own.seen, own.corpses, own.expected = own.seen + seen, own.corpses + n, own.expected + n * s.chance / 100
+    end
+    local ps = peerSrc and peerSrc[s.id]
+    if ps then
+      seen, n = seen + (peerSeen and peerSeen[s.id] or 0), n + ps.n
+      e.cSeen, e.cLooted, e.cPlayers = seen, n, ps.players + ((e.looted or 0) > 0 and 1 or 0)
+    end
+    all.seen, all.corpses, all.expected = all.seen + seen, all.corpses + n, all.expected + n * s.chance / 100
+  end
+  local v = poolVerdict(own, all, (own.corpses > 0 and 1 or 0) + (idx and peerPlayersOf(mobs) or 0))
+  if v.ratio then
+    for _, e in ipairs(out) do
+      e.chance, e.poolScaled = e.classicChance * v.ratio, v.source
+      if v.source == "own" then e.fromRecord = true else e.fromCommunity = true end
+    end
+  end
+  out.summary = v
+  table.sort(out, function(a, b) if a.chance ~= b.chance then return a.chance > b.chance end return a.id < b.id end)
+  return out
+end
+
+-- One pool's counts over all its items: corpses of its mobs, how many of its items came, and how
+-- many the Classic chances expect. { pool, own, all, players, source, ratio } (as poolVerdict).
+local poolPerKill = {} -- [poolId][rolls] = items expected per roll of the pool
+function DB.GetPoolStats(poolId)
+  local pool = DB.GetPool(poolId)
+  if not pool then return nil end
+  local per = poolPerKill[poolId]
+  if not per then per = {} poolPerKill[poolId] = per end
+  local r = rec()
+  local idx = useCommunity() and peerIndex() or nil
+  local own, all, mobs = newCounts(), newCounts(), {}
+  for _, m in ipairs(pool.mobs) do
+    mobs[m.id] = true
+    local k = per[m.rolls]
+    if not k then
+      k = 0
+      for _, it in ipairs(pool.items) do k = k + poolMobChance(100, m.rolls, it.chance) / 100 end
+      per[m.rolls] = k
+    end
+    local perKill = m.gate / 100 * k
+    local n, seen = r and r.GetLooted("drops", m.id) or 0, 0
+    if n > 0 then
+      for _, it in ipairs(r.GetSourceItems("drops", m.id) or {}) do if pool.chances[it.itemId] then seen = seen + it.seen end end
+      own.seen, own.corpses, own.expected = own.seen + seen, own.corpses + n, own.expected + n * perKill
+    end
+    local ps = idx and idx.src.drops[m.id]
+    if ps then
+      n = n + ps.n
+      for item in pairs(idx.items.drops[m.id] or {}) do
+        if pool.chances[item] then seen = seen + (idx.seen.drops[item] and idx.seen.drops[item][m.id] or 0) end
+      end
+    end
+    all.seen, all.corpses, all.expected = all.seen + seen, all.corpses + n, all.expected + n * perKill
+  end
+  local v = poolVerdict(own, all, (own.corpses > 0 and 1 or 0) + (idx and peerPlayersOf(mobs) or 0))
+  v.pool = pool
+  return v
+end
+
+-- "3 in 2400 corpses, Classic data expects 7.4" for a counts table
+function DB.DescribePoolCounts(c)
+  local e = c.expected
+  return string.format("%d in %d corpses, Classic data expects %s", c.seen, c.corpses,
+    e >= 100 and string.format("%d", floor(e + 0.5)) or string.format("%.1f", e))
+end
+
+-- kind: "drops" | "objs" | "skin" | "pick" | "pool" (every mob dropping it through its loot pools)
+-- Entries: { id, chance, quest, wowhead, classicChance, seen, looted, fromRecord, recordedOnly, pool }.
 -- chance is your own rate once a source has MIN_SAMPLES looted corpses (or when there is no
--- bundled rate), otherwise the bundled Classic rate.
+-- bundled rate), otherwise the bundled Classic rate. "pool" counts the pools' mobs together
+-- (poolList); your loot from a pool's mob counts there, not as a recorded-only row in "drops".
 function DB.GetSources(id, kind)
   kind = kind or "drops"
+  if kind == "pool" then return poolList(id), 0 end
   local row = data.items[id]
   local static, more = nil, 0
+  local recKind = kind
   if row then static, more = decodeSources(row[DB.KIND[kind]]) end
   local r = rec()
-  local recorded = r and r.GetSources(id, kind)
-  local peers = peerSourcesOf(kind, id)
+  local recorded = r and r.GetSources(id, recKind)
+  local peers = peerSourcesOf(recKind, id)
   if not recorded and not peers then return static, more end
+  -- a source new to this list: "drops" leaves the item's pool mobs to "pool"
+  local inPool
+  if kind == "drops" and row and row[25] then
+    inPool = {}
+    for _, e in ipairs(poolSources(id)) do inPool[e.id] = true end
+  end
+  local function addable(source) return not (inPool and inPool[source]) end
   -- merge into a fresh list (the decoded static list is cached and must not be modified)
   local out, byId = {}, {}
   for i, s in ipairs(static or {}) do
-    local e = { id = s.id, chance = s.chance, quest = s.quest, wowhead = s.wowhead, classicChance = s.chance }
+    local e = { id = s.id, chance = s.chance, quest = s.quest, wowhead = s.wowhead, classicChance = s.chance, pool = s.pool }
     out[i] = e
     byId[s.id] = e
   end
   local minSamples = r and r.MIN_SAMPLES or 10
   for _, rs in ipairs(recorded or {}) do
     local e = byId[rs.id]
-    if not e then
+    if not e and addable(rs.id) then
       e = { id = rs.id, recordedOnly = true }
       out[#out + 1] = e
       byId[rs.id] = e
     end
-    e.seen, e.looted = rs.seen, rs.looted
-    if e.recordedOnly or rs.looted >= minSamples then
-      e.chance = rs.looted > 0 and (rs.seen / rs.looted * 100) or 0
-      e.fromRecord = true
+    if e then
+      e.seen, e.looted = rs.seen, rs.looted
+      if e.recordedOnly or rs.looted >= minSamples then
+        e.chance = rs.looted > 0 and (rs.seen / rs.looted * 100) or 0
+        e.fromRecord = true
+      end
     end
   end
   -- other players: pooled rates where yours are too few, and sources only they have seen
   if peers then
     for source in pairs(peers) do
-      if not byId[source] then
+      if not byId[source] and addable(source) then
         local e = { id = source, recordedOnly = true, peerOnly = true, chance = 0 }
         out[#out + 1] = e
         byId[source] = e
@@ -784,7 +1024,7 @@ function DB.GetSources(id, kind)
     end
     local kept = {}
     for _, e in ipairs(out) do
-      applyCommunity(e, kind, e.id, id)
+      applyCommunity(e, recKind, e.id, id)
       if not e.peerOnly or e.fromCommunity then kept[#kept + 1] = e end
     end
     out = kept
@@ -841,16 +1081,36 @@ function DB.IsFarmable(npc)
   return true
 end
 
--- Copy of a drop-source list with farmable NPCs first, then by chance.
+-- Copy of a drop-source list with farmable NPCs first, then by chance. Lists run to 1,700+ mobs
+-- (cloth, gems) and item tooltips sort on every show, so "farmable" and "located" are remembered
+-- per bundled NPC (they don't change within a session) instead of building each NPC again.
+local npcSortKeys = {}
+local function sortKeys(id)
+  local k = npcSortKeys[id]
+  if k then return k[1], k[2] end
+  local row = data.npcs[id]
+  if row and row[5] then
+    -- bundled spawns or instance: located; friendliness from the flags (no need to decode spawns)
+    local flags = row[8] or 0
+    local farmable = DB.IsFarmable({ friendlyAlliance = flags % 2 == 1, friendlyHorde = floor(flags / 2) % 2 == 1,
+                                     hasNpcFunction = floor(flags / 4) % 2 == 1 })
+    npcSortKeys[id] = { farmable, true }
+    return farmable, true
+  end
+  local npc = DB.GetNpc(id)
+  local located = npc ~= nil and ((npc.spawns ~= nil and next(npc.spawns) ~= nil) or (npc.instances ~= nil and #npc.instances > 0))
+  local farmable = DB.IsFarmable(npc)
+  if data.npcs[id] and not (npc and npc.recordedSpawns) then npcSortKeys[id] = { farmable, located } end
+  return farmable, located
+end
 function DB.SortSources(list)
   local out = {}
   for i = 1, #list do
     local s = list[i]
-    local npc = DB.GetNpc(s.id)
-    local located = npc ~= nil and ((npc.spawns ~= nil and next(npc.spawns) ~= nil) or (npc.instances ~= nil and #npc.instances > 0))
-    out[i] = { id = s.id, chance = s.chance, quest = s.quest, wowhead = s.wowhead, farmable = DB.IsFarmable(npc), located = located,
+    local farmable, located = sortKeys(s.id)
+    out[i] = { id = s.id, chance = s.chance, quest = s.quest, wowhead = s.wowhead, farmable = farmable, located = located,
                classicChance = s.classicChance, seen = s.seen, looted = s.looted, fromRecord = s.fromRecord, recordedOnly = s.recordedOnly,
-               fromCommunity = s.fromCommunity, cSeen = s.cSeen, cLooted = s.cLooted, cPlayers = s.cPlayers, peerOnly = s.peerOnly }
+               fromCommunity = s.fromCommunity, cSeen = s.cSeen, cLooted = s.cLooted, cPlayers = s.cPlayers, peerOnly = s.peerOnly, pool = s.pool }
   end
   -- farmable and located first, then by chance
   table.sort(out, function(a, b)
@@ -1069,10 +1329,27 @@ function DB.GetNpcLoot(npcId, kind)
     end
   end
   local r = rec()
+  -- items this NPC drops through its loot pools: listed as pool rows (Window), but your own loot of
+  -- one gets its row with the pool's chance as the bundled rate
+  local poolChance
+  local function fromPool(itemId)
+    if kind ~= "drops" then return nil end
+    if not poolChance then
+      poolChance = {}
+      for _, l in ipairs(DB.GetNpcPools(npcId)) do
+        for item, ch in pairs(l.pool.chances) do
+          local c = poolMobChance(l.gate, l.rolls, ch)
+          poolChance[item] = poolChance[item] and (100 - (100 - poolChance[item]) * (100 - c) / 100) or c
+        end
+      end
+    end
+    local c = poolChance[itemId]
+    return c and { id = itemId, chance = c, classicChance = c, pool = true } or nil
+  end
   for _, it in ipairs(r and r.GetSourceItems(kind, npcId) or {}) do
     local e = byId[it.itemId]
     if not e then
-      e = { id = it.itemId, recordedOnly = true }
+      e = fromPool(it.itemId) or { id = it.itemId, recordedOnly = true }
       out[#out + 1] = e
     end
     e.seen, e.looted = it.seen, it.looted
@@ -1086,7 +1363,8 @@ function DB.GetNpcLoot(npcId, kind)
   if peerItems then
     for itemId in pairs(peerItems) do
       if not byId[itemId] then
-        local e = { id = itemId, recordedOnly = true, peerOnly = true, chance = 0 }
+        local e = fromPool(itemId) or { id = itemId, recordedOnly = true, peerOnly = true, chance = 0 }
+        e.peerPool = e.pool -- a pool item only other players looted: kept only with a pooled rate
         out[#out + 1] = e
         byId[itemId] = e
       end
@@ -1094,7 +1372,7 @@ function DB.GetNpcLoot(npcId, kind)
     local kept = {}
     for _, e in ipairs(out) do
       applyCommunity(e, kind, npcId, e.id)
-      if not e.peerOnly or e.fromCommunity then kept[#kept + 1] = e end
+      if not (e.peerOnly or e.peerPool) or e.fromCommunity then kept[#kept + 1] = e end
     end
     out = kept
   end
@@ -1241,8 +1519,8 @@ end
 function DB.UnlistedNote(more, shown)
   if not more or more <= 0 then return "" end
   local p = data.meta and data.meta.pruning or {}
-  local cap = tonumber(p.maxSources) or 120
-  if shown and shown >= cap then
+  local cap = tonumber(p.maxSources) or 0 -- 0: no row limit (the default since loot pools)
+  if cap > 0 and shown and shown >= cap then
     return string.format("+%d more not listed: only the %d most likely are kept", more, cap)
   end
   local min = tonumber(p.minChance) or 0.05

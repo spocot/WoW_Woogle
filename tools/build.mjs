@@ -117,8 +117,17 @@ const loot = Object.fromEntries(Object.entries(lootTables).map(([k, t]) => [k, i
 
 const refCache = new Map(); // key "id:group" -> Map(item -> {p, quest})
 
+// Loot pools: reference tables ("id:group") that at least POOL_MIN_MOBS creatures roll on directly.
+// Expanding them onto every mob is ~1.2M item-mob pairs; stored once as a pool (Data/Pools.lua) they
+// are ~50,000 rows. Filled before the creature loop; resolve() leaves them out when asked to.
+const POOL_MIN_MOBS = 10;
+const poolKeys = new Set();
+const poolId = (key) => { const [ref, group] = key.split(":").map(Number); return ref * 100 + group; };
+
 // Returns Map(itemId -> { p: probability 0..1, quest: bool, min, max: stack size per roll })
-function resolve(store, entryId, onlyGroup = 0, depth = 0) {
+// With `links` (an array), top-level references to a pool are not expanded but pushed onto it as
+// { key, gate: 0..1, rolls, quest }.
+function resolve(store, entryId, onlyGroup = 0, depth = 0, links = null) {
   const rows = store.get(entryId);
   const out = new Map();
   if (!rows || depth > 8) return out;
@@ -156,9 +165,10 @@ function resolve(store, entryId, onlyGroup = 0, depth = 0) {
     if (gate === 0) continue;
     if (r.minOrRef < 0) {
       const key = `${-r.minOrRef}:${r.group}`;
+      const rolls = Math.max(1, r.maxcount || 1);
+      if (links && depth === 0 && poolKeys.has(key)) { links.push({ key, gate, rolls, quest: r.chance < 0 }); continue; }
       let inner = refCache.get(key);
       if (!inner) { inner = resolve(loot.reference, -r.minOrRef, r.group, depth + 1); refCache.set(key, inner); }
-      const rolls = Math.max(1, r.maxcount || 1);
       for (const [item, v] of inner) add(item, gate * (1 - Math.pow(1 - v.p, rolls)), v.quest || r.chance < 0, v.min, v.max);
     } else {
       add(r.item, gate, r.chance < 0, r.minOrRef, r.maxcount);
@@ -170,13 +180,29 @@ function resolve(store, entryId, onlyGroup = 0, depth = 0) {
 
 // ---------------------------------------------------------------- creatures
 const npcs = new Map(); // id -> { name, sub, min, max, rank, spawns:{uiMap:[[x,y]]}, inst:Set(areaId), zone }
-const itemSources = new Map(); // itemId -> { drops:[], objs:[], skin:[], pick:[] }
+// drops = every mob (pools expanded: world events and stats use it); direct = what the item's drop
+// field stores, i.e. without the pools (those are in Data/Pools.lua and item field 25)
+const itemSources = new Map(); // itemId -> { drops:[], direct:[], objs:[], skin:[], pick:[] }
 function src(itemId) {
   let s = itemSources.get(itemId);
-  if (!s) itemSources.set(itemId, (s = { drops: [], objs: [], skin: [], pick: [] }));
+  if (!s) itemSources.set(itemId, (s = { drops: [], direct: [], objs: [], skin: [], pick: [] }));
   return s;
 }
 const sharedLoot = new Map(); // lootId -> count of creatures using it (for stats)
+// Which reference tables are pools: count the creatures rolling on each directly
+{
+  const users = new Map();
+  for (const r of creatureTemplate.rows) {
+    const lootId = creatureTemplate.col(r, "LootId");
+    for (const row of (lootId && loot.creature.get(lootId)) || []) {
+      if (row.minOrRef >= 0 || (row.group > 0 && row.minOrRef > 0)) continue;
+      const key = `${-row.minOrRef}:${row.group}`;
+      (users.get(key) || users.set(key, new Set()).get(key)).add(creatureTemplate.col(r, "Entry"));
+    }
+  }
+  for (const [key, set] of users) if (set.size >= POOL_MIN_MOBS) poolKeys.add(key);
+}
+const poolMobs = new Map(); // pool key -> [{ id: npcId, gate, rolls, quest }]
 for (const r of creatureTemplate.rows) {
   const c = (n) => creatureTemplate.col(r, n);
   const id = c("Entry");
@@ -186,6 +212,9 @@ for (const r of creatureTemplate.rows) {
   if (lootId) {
     sharedLoot.set(lootId, (sharedLoot.get(lootId) || 0) + 1);
     for (const [item, v] of resolve(loot.creature, lootId)) src(item).drops.push({ id, p: v.p, quest: v.quest });
+    const links = [];
+    for (const [item, v] of resolve(loot.creature, lootId, 0, 0, links)) src(item).direct.push({ id, p: v.p, quest: v.quest });
+    for (const l of links) (poolMobs.get(l.key) || poolMobs.set(l.key, []).get(l.key)).push({ id, gate: l.gate, rolls: l.rolls, quest: l.quest });
   }
   const skinId = c("SkinningLootId");
   if (skinId) for (const [item, v] of resolve(loot.skinning, skinId)) src(item).skin.push({ id, p: v.p, quest: v.quest });
@@ -881,12 +910,14 @@ let countedMax = 0;
 fs.rmSync(DATA_DIR, { recursive: true, force: true });
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
-// Pruning: shared "world drop" reference tables attach >1,000 near-zero sources to every
-// gem and green. Keep every source at or above MIN_CHANCE, always keep the top KEEP_TOP, and
-// cap at MAX_SOURCES per item. The dropped count is recorded so the UI can say "+N more".
-const MIN_CHANCE = Number(process.env.WOOGLE_MIN_CHANCE ?? 0.05); // percent
+// Pruning: off. Shared "world drop" tables used to attach >1,000 near-zero sources to every gem
+// and green (1.3M pairs), so lists kept sources >= 0.05%, the top 20, and at most 120. Loot pools
+// now store those tables once, and what is left (137,000 pairs, e.g. cloth or gems listed in
+// 1,700 mobs' own loot) costs about 1 MB in full, so every source is kept and "nearest first"
+// sees them all. The env variables bring pruning back (the UI still shows a "+N not listed" count).
+const MIN_CHANCE = Number(process.env.WOOGLE_MIN_CHANCE ?? 0); // percent
 const KEEP_TOP = 20;
-const MAX_SOURCES = 120;
+const MAX_SOURCES = Number(process.env.WOOGLE_MAX_SOURCES ?? Infinity);
 // QuestieDB's Wowhead-derived rates exist only for quest items and have tiny samples for
 // incidental sources; off by default so all numbers share one origin (CMaNGOS).
 const USE_WOWHEAD = process.env.WOOGLE_USE_WOWHEAD === "1";
@@ -929,28 +960,115 @@ function writeData(name, body) {
   files.push(file);
 }
 
+// ---------------------------------------------------------------- loot pools
+// Pools.lua: P[poolId] = { label, minMobLevel, maxMobLevel, "item:chance[q][xMin[-Max]];...", "npc:gate[xRolls][q];..." }
+// poolId = refId * 100 + group (stable across builds). Chances are percent: an item's chance per
+// roll of the pool, and a mob's chance (gate) to roll it. A mob's chance for an item is
+// gate * (1 - (1 - chance)^rolls). Items get field 25: "poolId:chance[q];..." (the pools they are in).
+const itemPools = new Map(); // itemId -> [{ pool, p, quest }]
+let poolStats = {};
+// percent with 3 significant digits and no exponent (the decoders read [%d.]+)
+const p3 = (p) => { const v = Number((p * 100).toPrecision(3)); return v.toFixed(10).replace(/0+$/, "").replace(/\.$/, ""); };
+{
+  const uiMapName = new Map();
+  { const h = uiMapCsv.header, iName = csvIndex(h, "Name_lang"), iId = csvIndex(h, "ID"); for (const r of uiMapCsv.rows) uiMapName.set(Number(r[iId]), r[iName]); }
+  const QUALITY_WORD = ["Poor", "Common", "Uncommon", "Rare", "Epic", "Legendary"];
+  const lines = ["local P = WoogleData.pools"];
+  let itemRows = 0, mobRows = 0;
+  for (const key of [...poolMobs.keys()].sort((a, b) => poolId(a) - poolId(b))) {
+    const [ref, group] = key.split(":").map(Number);
+    let inner = refCache.get(key);
+    if (!inner) { inner = resolve(loot.reference, ref, group, 1); refCache.set(key, inner); }
+    if (!inner.size) continue;
+    const id = poolId(key);
+    const mobs = poolMobs.get(key);
+    // label: the items' quality, and where the mobs are (one dungeon or zone) or their levels
+    const qCount = new Map();
+    for (const item of inner.keys()) { const q = items.get(item)?.q ?? 1; qCount.set(q, (qCount.get(q) || 0) + 1); }
+    const [topQ, topN] = [...qCount].sort((a, b) => b[1] - a[1])[0];
+    const what = topN >= inner.size * 0.8 ? `${QUALITY_WORD[topQ] || "Mixed"} drops` : "Mixed drops";
+    let lo = Infinity, hi = 0;
+    const places = new Set();
+    for (const m of mobs) {
+      const n = npcs.get(m.id);
+      if (!n) continue;
+      if (n.min) lo = Math.min(lo, n.min);
+      if (n.max) hi = Math.max(hi, n.max);
+      for (const area of n.inst) places.add(dungeons[area]?.name || `instance ${area}`);
+      if (!n.inst.size) for (const ui of Object.keys(n.spawns)) places.add(uiMapName.get(Number(ui)) || `map ${ui}`);
+    }
+    if (lo === Infinity) lo = 0;
+    const levels = lo === hi ? `level ${lo}` : `level ${lo}-${hi}`;
+    const label = places.size === 1 ? `${what} in ${[...places][0]}` : `${what}, mobs ${levels}`;
+    const parts = [...inner].map(([item, v]) => ({ item, v })).sort((a, b) => b.v.p - a.v.p || a.item - b.item);
+    const itemStr = parts.map(({ item, v }) => {
+      const n = v.min === v.max ? (v.min > 1 ? `x${v.min}` : "") : `x${v.min}-${v.max}`;
+      (itemPools.get(item) || itemPools.set(item, []).get(item)).push({ pool: id, p: v.p, quest: v.quest });
+      return `${item}:${p3(v.p)}${v.quest ? "q" : ""}${n}`;
+    }).join(";");
+    const mobStr = mobs.sort((a, b) => a.id - b.id).map((m) => `${m.id}:${p3(m.gate)}${m.rolls > 1 ? "x" + m.rolls : ""}${m.quest ? "q" : ""}`).join(";");
+    itemRows += parts.length;
+    mobRows += mobs.length;
+    lines.push(`P[${id}]=${luaRow([label, lo, hi, itemStr, mobStr])}`);
+  }
+  poolStats = { pools: lines.length - 1, poolItemRows: itemRows, poolMobRows: mobRows, poolMinMobs: POOL_MIN_MOBS };
+  writeData("Pools", lines.join("\n") + "\n");
+}
+const encodePools = (list) => list && list.length
+  ? list.sort((a, b) => a.pool - b.pool).map((x) => `${x.pool}:${p3(x.p)}${x.quest ? "q" : ""}`).join(";") : null;
+
+// Self-check: rebuilding each mob's chance from its direct drop and its pools, with the rounded
+// numbers and the formula the addon uses (Core/DB.lua), must give the fully expanded chance.
+{
+  const mobsOfPool = new Map([...poolMobs].map(([key, mobs]) => [poolId(key), mobs]));
+  const r = (p) => Number(p3(p)) / 100; // what the data file holds
+  let checked = 0, off = 0, missing = 0;
+  const worst = [];
+  for (const [item, pools] of itemPools) {
+    const s = itemSources.get(item);
+    if (!s) continue;
+    const miss = new Map(); // mob -> probability of not getting the item
+    for (const d of s.direct) miss.set(d.id, 1 - d.p);
+    for (const x of pools) {
+      for (const m of mobsOfPool.get(x.pool) || []) {
+        const c = r(m.gate) * (1 - Math.pow(1 - r(x.p), m.rolls));
+        miss.set(m.id, (miss.has(m.id) ? miss.get(m.id) : 1) * (1 - c));
+      }
+    }
+    for (const full of s.drops) {
+      if (!miss.has(full.id)) { missing++; continue; }
+      const got = 1 - miss.get(full.id);
+      checked++;
+      if (Math.abs(got - full.p) > Math.max(1e-6, full.p * 0.02)) { off++; if (worst.length < 5) worst.push(`${item}@${full.id}: ${got} vs ${full.p}`); }
+    }
+  }
+  poolStats.poolCheck = { checked, off, missing };
+  if (off || missing) console.warn(`pool self-check: ${off} chances off, ${missing} mobs missing`, worst);
+}
+
 // Items in buckets of 10,000 ids so a file stays a few hundred KB.
 const bucketed = new Map();
 for (const id of [...items.keys()].sort((a, b) => a - b)) {
   const b = Math.floor(id / 10000);
   (bucketed.get(b) || bucketed.set(b, []).get(b)).push(id);
 }
-let itemsWithAnySource = 0, dropPairs = 0, itemsUsedInRecipes = 0, itemsCrafted = 0, itemsSold = 0;
+let itemsWithAnySource = 0, dropPairs = 0, directPairs = 0, itemsUsedInRecipes = 0, itemsCrafted = 0, itemsSold = 0;
 for (const [b, ids] of bucketed) {
   const lines = ["local I = WoogleData.items"];
   for (const id of ids) {
     const it = items.get(id);
     const s = itemSources.get(id);
-    const drops = s ? encodeSources(s.drops, id, true) : null;
+    const drops = s ? encodeSources(s.direct, id, true) : null;
+    const pools = encodePools(itemPools.get(id));
     const objs = s ? encodeSources(s.objs, id, false) : null;
     const skin = s ? encodeSources(s.skin, id, false) : null;
     const pick = s ? encodeSources(s.pick, id, false) : null;
     const used = encodeUsedIn(id);
     const made = encodeCreatedBy(id);
-    if (drops || objs || skin || pick) itemsWithAnySource++;
+    if (drops || pools || objs || skin || pick) itemsWithAnySource++;
     if (used) itemsUsedInRecipes++;
     if (made) itemsCrafted++;
-    if (s) dropPairs += s.drops.length;
+    if (s) { dropPairs += s.drops.length; directPairs += s.direct.length; }
     const iq = itemQuests.get(id);
     const qlist = (set) => (set && set.size ? [...set].sort((a, b) => a - b).join(";") : null);
     const sold = encodeVendors(id);
@@ -961,7 +1079,7 @@ for (const [b, ids] of bucketed) {
     lines.push(`I[${id}]=${luaRow([it.name, it.q, it.cls, it.sub, it.ilvl, it.rlvl, drops, objs, skin, pick, used, made,
       iq && qlist(iq.reward), iq && qlist(iq.needed), iq && qlist(iq.starts), sold, price ? price.price : null, price && price.stack > 1 ? price.stack : null,
       fished, encodeCounted(itemFromItems.get(id)), encodeCounted(itemContents.get(id)), itemDeId.get(id) || null,
-      de ? encodeCounted(de) : null, itemEvent.get(id) || null])}`);
+      de ? encodeCounted(de) : null, itemEvent.get(id) || null, pools])}`);
   }
   writeData(`Items_${String(b).padStart(2, "0")}`, lines.join("\n") + "\n");
 }
@@ -1069,8 +1187,8 @@ const meta = {
   generated: new Date().toISOString(),
   foreverBuild: FOREVER_BUILD,
   sources: ["cmangos/classic-db (GPLv3)", "Questie/QuestieDB data/Forever (GPLv3)", "wago.tools ItemSparse/Item/UiMap/Spell*/SkillLine* " + FOREVER_BUILD],
-  pruning: { minChance: MIN_CHANCE, keepTop: KEEP_TOP, maxSources: MAX_SOURCES, prunedPairs, longestContainerList: countedMax },
-  counts: { items: items.size, itemsWithAnySource, dropPairs, npcs: npcs.size, npcWithSpawns, npcQuestieOnly, objects: objects.size, classicOnlyItems, orphanLootItems: orphanItems.length, itemsUsedInRecipes, itemsCrafted, npcForeverNew, objectNames: objectNames.size, ...recipeStats, ...questStats, ...vendorStats, itemsSoldEmitted: itemsSold, ...sourceStats, ...eventStats, ...trainerStats },
+  pruning: { minChance: MIN_CHANCE, keepTop: KEEP_TOP, maxSources: Number.isFinite(MAX_SOURCES) ? MAX_SOURCES : 0, prunedPairs, longestContainerList: countedMax }, // maxSources 0 = no cap
+  counts: { items: items.size, itemsWithAnySource, dropPairs, directPairs, ...poolStats, npcs: npcs.size, npcWithSpawns, npcQuestieOnly, objects: objects.size, classicOnlyItems, orphanLootItems: orphanItems.length, itemsUsedInRecipes, itemsCrafted, npcForeverNew, objectNames: objectNames.size, ...recipeStats, ...questStats, ...vendorStats, itemsSoldEmitted: itemsSold, ...sourceStats, ...eventStats, ...trainerStats },
 };
 writeData("Meta", `WoogleData.meta=${JSON.stringify(meta).replace(/"(\w+)":/g, "$1=").replace(/\[/g, "{").replace(/\]/g, "}")}\n`);
 

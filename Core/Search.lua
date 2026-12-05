@@ -88,6 +88,13 @@ function Search.Find(query, limit)
     for i, id in ipairs(ns.DB.ItemsInDisenchantGroup(tonumber(deGroup))) do results[i] = { id = id, name = nameOf(id), score = 1 } end
     return results
   end
+  -- "pool:<id>": every item in a loot pool (a world-drop table many mobs share), most likely first
+  local poolId = query:match("^%s*pool:(%d+)%s*$")
+  if poolId then
+    local pool = ns.DB.GetPool(tonumber(poolId))
+    for i, x in ipairs(pool and pool.items or {}) do results[i] = { id = x.id, name = nameOf(x.id), score = 1 } end
+    return results
+  end
   local linkId = query:match("|Hitem:(%d+)")
   local numId = linkId or query:match("^%s*(%d+)%s*$")
   if numId then

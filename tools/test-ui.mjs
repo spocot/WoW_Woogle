@@ -1025,6 +1025,82 @@ F.nameFilter:SetText(""); F.nameFilter._scripts.OnTextChanged(F.nameFilter)
 WoogleDB.sync.peers = {}
 Woogle.DB.InvalidatePeers()
 
+-- 30. loot pools: the World drop tab lists every mob of the item's pools; an NPC's Drops tab ends
+-- with the pools it rolls on, and clicking one lists the pool's items in the Items view
+UI.Open("8254")
+if not tab("pool") or strip(tab("pool")._text) ~= "World drop" or not tab("drops") then fail("Imperial Red Circlet: Dropped by and World drop tabs") end
+clickTab("pool")
+local poolCount = #Woogle.DB.GetSources(8254, "pool")
+if not strip(F.sourceNote._text):find("^A world drop from " .. poolCount .. " mobs") then fail("World drop note: " .. strip(F.sourceNote._text)) end
+if colLabel("dist") ~= "Dist" or #visibleRows(F.sources) < 5 then fail("World drop rows are mob sources with a Dist column") end
+hover(visibleRows(F.sources)[1])
+-- your kills of its mobs, counted together, scale the whole list (blue) and show in the note
+local topMob = Woogle.DB.GetSources(8254, "pool")[1].id
+WoogleDB.rec.drops[topMob] = { n = 5000, t = 1, i = { [8254] = { 2, 2 } } }
+R.Init(WoogleDB)
+UI.Open("8254")
+clickTab("pool")
+local poolNote = strip(F.sourceNote._text)
+if not poolNote:find("You: 2 in 5000 corpses, Classic data expects") or not poolNote:find("Chances x0%.%d%d from these kills") then fail("World drop note with your counts: " .. poolNote) end
+local scaledRow = visibleRows(F.sources)[1]
+if not scaledRow.right._text:find("33ccff") then fail("scaled World drop rows in blue: " .. scaledRow.right._text) end
+hover(scaledRow)
+WoogleDB.rec.drops[topMob] = nil
+R.Init(WoogleDB)
+local firstPool = Woogle.DB.GetItemPools(8254)[1].pool
+local pm = firstPool.mobs[1].id
+UI.OpenNpcs(tostring(pm))
+if not F.npcFilters._shown or not tab("drops") then fail("pool mob " .. pm .. " opens in NPCs with a Drops tab") end
+clickTab("drops")
+F.nameFilter:SetText(firstPool.label:lower()); F.nameFilter._scripts.OnTextChanged(F.nameFilter)
+local poolRow = visibleRows(F.sources)[1]
+if not poolRow or not strip(poolRow.left._text):find("^Also rolls on: " .. firstPool.label:gsub("%p", "%%%0")) then fail("pool row in NPC drops: " .. tostring(poolRow and strip(poolRow.left._text))) end
+if not strip(F.sourceNote._text):find("world%-drop pool") then fail("NPC drops note names the pools: " .. strip(F.sourceNote._text)) end
+hover(poolRow)
+local npcName = strip(F.header.name._text)
+click(poolRow)
+if F.npcFilters._shown or strip(F.search._text) ~= "pool:" .. firstPool.id or #visibleRows(F.results) < 5 then
+  fail("clicking a pool lists its items in Items: " .. strip(F.search._text) .. ", " .. #visibleRows(F.results))
+end
+F.back._scripts.OnClick(F.back)
+if strip(F.header.name._text) ~= npcName or not F.npcFilters._shown then fail("back returns to the NPC: " .. strip(F.header.name._text)) end
+F.nameFilter:SetText(""); F.nameFilter._scripts.OnTextChanged(F.nameFilter)
+
+-- 31. one NPC in My Loot and in NPCs: right-click (a sidebar row or the header) crosses over, back returns
+WoogleDB.rec.drops[448] = { n = 7, t = (time or os.time)() - 7200, i = { [1931] = { 2, 2 } } }
+R.Init(WoogleDB)
+UI.OpenLoot("hogger")
+if strip(F.header.name._text) ~= "Hogger" or not strip(F.header.info._text):find("right%-click: NPC details") then
+  fail("My Loot header for Hogger: " .. strip(F.header.name._text) .. " / " .. strip(F.header.info._text))
+end
+local lootRow
+for _, r in ipairs(visibleRows(F.results)) do if strip(r.left._text):find("^Hogger") then lootRow = r end end
+if not lootRow then fail("Hogger in the My Loot list") end
+hover(lootRow)
+lootRow._scripts.OnClick(lootRow, "RightButton")
+if not F.npcFilters._shown or strip(F.header.name._text) ~= "Hogger" then fail("right-click in My Loot opens Hogger in NPCs") end
+local npcInfo = strip(F.header.info._text)
+if not npcInfo:find("you looted 7, 2h ago") or not npcInfo:find("right%-click: My Loot") then fail("NPC header shows your record: " .. npcInfo) end
+F.back._scripts.OnClick(F.back)
+if not F.lootFilters._shown or strip(F.header.name._text) ~= "Hogger" then fail("back returns to My Loot") end
+F.header._scripts.OnClick(F.header, "RightButton")
+if not F.npcFilters._shown or strip(F.header.name._text) ~= "Hogger" then fail("header right-click: My Loot to NPCs") end
+F.header._scripts.OnClick(F.header, "RightButton")
+if not F.lootFilters._shown or strip(F.header.name._text) ~= "Hogger" then fail("header right-click: NPCs to My Loot") end
+-- an NPCs sidebar row: right-click opens its loot when you have some; otherwise it just selects
+UI.OpenNpcs("hogger")
+local npcRow = visibleRows(F.results)[1]
+hover(npcRow)
+npcRow._scripts.OnClick(npcRow, "RightButton")
+if not F.lootFilters._shown or strip(F.header.name._text) ~= "Hogger" then fail("NPCs row right-click opens My Loot") end
+WoogleDB.rec.drops[448] = nil
+R.Init(WoogleDB)
+UI.OpenNpcs("hogger")
+if strip(F.header.info._text):find("My Loot") then fail("no My Loot hint without a record") end
+npcRow = visibleRows(F.results)[1]
+npcRow._scripts.OnClick(npcRow, "RightButton")
+if not F.npcFilters._shown or strip(F.header.name._text) ~= "Hogger" then fail("without loot, right-click just selects") end
+
 -- 8. empty recorder message
 R.Reset()
 UI.OpenLoot("")

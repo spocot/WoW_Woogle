@@ -157,6 +157,53 @@ check(recipes.get(424641) && recipes.get(424641)[9] === 1, "Shredder Autosalvage
 check(danglingNpc === 0, `${danglingNpc} drop sources reference unknown NPCs`);
 check(danglingObj === 0, `${danglingObj} object sources reference unknown objects`);
 
+// Loot pools: P[poolId] = {label, minLevel, maxLevel, "item:chance[q][xMin[-Max]];...", "npc:gate[xRolls][q];..."},
+// items field 25 "poolId:chance[q];..." (index 24), both ways consistent
+const pools = loadTable("Pools.lua", "P");
+let poolItemRows = 0, poolMobRows = 0, badPoolTok = 0, danglingPoolItem = 0, danglingPoolMob = 0, poolBackref = 0, itemPoolDangling = 0;
+for (const [id, p] of pools) {
+  check(typeof p[0] === "string" && p[0] && Number.isInteger(p[1]) && Number.isInteger(p[2]), `pool ${id}: bad header`);
+  for (const tok of (p[3] || "").split(";")) {
+    const m = /^(\d+):(\d+(?:\.\d+)?)(q?)(?:x\d+(?:-\d+)?)?$/.exec(tok);
+    if (!m) { badPoolTok++; continue; }
+    poolItemRows++;
+    const it = items.get(+m[1]);
+    if (!it) { danglingPoolItem++; continue; }
+    if (!(it[24] || "").split(";").some((t) => t.split(":")[0] === String(id))) poolBackref++;
+  }
+  for (const tok of (p[4] || "").split(";")) {
+    const m = /^(\d+):(\d+(?:\.\d+)?)(?:x\d+)?q?$/.exec(tok);
+    if (!m) { badPoolTok++; continue; }
+    poolMobRows++;
+    if (!npcs.has(+m[1])) danglingPoolMob++;
+  }
+}
+for (const [id, row] of items) {
+  if (!row[24]) continue;
+  for (const tok of row[24].split(";")) {
+    const m = /^(\d+):(\d+(?:\.\d+)?)q?$/.exec(tok);
+    if (!m) { badPoolTok++; continue; }
+    if (!pools.has(+m[1])) itemPoolDangling++;
+  }
+}
+check(pools.size > 200, `expected 200+ loot pools, got ${pools.size}`);
+check(badPoolTok === 0, `${badPoolTok} bad pool tokens`);
+check(danglingPoolItem === 0 && danglingPoolMob === 0, `pools reference ${danglingPoolItem} unknown items and ${danglingPoolMob} unknown NPCs`);
+check(poolBackref === 0, `${poolBackref} pool items whose field 25 doesn't name the pool`);
+check(itemPoolDangling === 0, `${itemPoolDangling} item pool entries name an unknown pool`);
+{
+  const meta = fs.readFileSync(path.join(dir, "Meta.lua"), "utf8");
+  const pc = /poolCheck=\{checked=(\d+),off=(\d+),missing=(\d+)\}/.exec(meta);
+  check(pc && +pc[1] > 1000000 && pc[2] === "0" && pc[3] === "0", `build's pool self-check: ${pc ? pc[0] : "missing"} (rebuilt chances must match the full expansion)`);
+}
+// a world-drop green: in the level 53-58 pool, which many mobs roll on; nothing pruned any more
+const circlet = items.get(8254);
+check(circlet && /(^|;)6018300:/.test(circlet[24] || "") && pools.get(6018300)[3].includes("8254:"), "Imperial Red Circlet (8254) should be in pool 6018300");
+const greens = pools.get(6019300);
+check(greens && greens[4].split(";").length >= 50 && /mobs level 53-58/.test(greens[0]), "pool 6019300: level 53-58 greens rolled by 50+ mobs");
+check(items.get(7909) && items.get(7909)[6].split(";").length > 1700 && !/;\+\d+$/.test(items.get(7909)[6]), "Aquamarine (7909): all 1,700+ direct sources kept");
+check(![...pools.values()].some((p) => p[4].split(";").length < 10), "pools have at least 10 mobs (smaller shared tables are expanded)");
+
 const spawnRe = /^(\d+):((?:\d+(?:\.\d+)?,\d+(?:\.\d+)?\|?)+)$|^i\d+$/;
 let spawnPts = 0, npcsWithSpawns = 0, badUiMap = 0, outOfRange = 0;
 for (const [id, row] of npcs) {

@@ -371,6 +371,26 @@ check(not M.node.pending["Old-Realm"], "no request to a version below the minimu
 Sync.MIN_VERSION = nil
 local st2 = { peers = { a = { version = "0.13.0-beta1" }, b = {} } }
 check(Sync.Prepare(st2) == 0 and st2.peers.a and st2.peers.b and st2.format == Sync.STORE_FORMAT, "no minimum: everything kept, store format set")
+
+-- WoW: Forever: characters have a first and a last name and the client reports no realm. Names
+-- must stay "Ab Cd" (beta1/2 made "Ab Cd-", which the server rejects: "No player named Ab Cd-")
+check(Sync.FullName("Ab Cd", "") == "Ab Cd" and Sync.FullName("Ab Cd", nil) == "Ab Cd" and Sync.FullName("Ab Cd-", "") == "Ab Cd",
+  "Forever names have no realm and no dangling dash: [" .. Sync.FullName("Ab Cd", "") .. "]")
+check(Sync.FullName("Alice", "Realm") == "Alice-Realm" and Sync.FullName("Bob-Other", "Realm") == "Bob-Other", "realm names as before")
+local st3 = { peers = { ["Ab Cd-"] = { name = "Ab Cd-", t = 5 }, ["Ef Gh-"] = { t = 1 }, ["Ef Gh"] = { t = 9 } } }
+Sync.Prepare(st3)
+check(st3.peers["Ab Cd"] and st3.peers["Ab Cd"].t == 5 and not st3.peers["Ab Cd-"] and st3.peers["Ef Gh"].t == 9 and not st3.peers["Ef Gh-"],
+  "data stored under a dashed name is filed under the plain name")
+local N = player("Nora Vale", {})
+N.node:OnMessage("H^1^0.13.0-beta2^b^Ab Cd-^" .. clock .. "^su^1", "GUILD", "Ab Cd")
+check(N.node.peers["Ab Cd"] and N.node.peers["Ab Cd"].origin == "Ab Cd" and N.node.pending["Ab Cd"].origin == "Ab Cd", "a beta2 hello's dashed origin is the plain name")
+-- two Forever players (names with a space, no realm) sync over guild and whisper
+local fa = player("Tam Orrin", { syncShare = true })
+local fb = player("Lio Senn", {})
+fa.rec.drops[448] = { n = 12, t = clock - 50, i = { [1931] = { 4, 4 } } }
+fa.node:Broadcast("GUILD")
+run()
+check(fb.store.peers["Tam Orrin"] and fb.store.peers["Tam Orrin"].drops[448].n == 12, "Forever-named players sync")
 `);
 // ---- loot recorder: simulate a looting session and check the merged lookups
 run(`
@@ -579,8 +599,13 @@ for _, x in ipairs(DB.GetFoundIn(7971)) do if x.id == 7973 then inClam = true en
 check(inClam and DB.GetItem(7971).hasFoundIn and DB.GetItem(7973).hasContents, "Black Pearl is found in Big-mouth Clams")
 local box, boxMore = DB.GetContents(16885) -- Heavy Junkbox: its rarest greens used to be cut off
 check(#box > 20 and boxMore == 0 and box[#box].chance < 0.05, "container contents keep every row: " .. #box .. " +" .. boxMore)
+-- the "+N not listed" note, for a data build made with pruning on (WOOGLE_MIN_CHANCE / WOOGLE_MAX_SOURCES)
+local realPruning = WoogleData.meta.pruning
+WoogleData.meta.pruning = { minChance = 0.05, maxSources = 120 }
 check(DB.UnlistedNote(25, 30) == "+25 more under 0.05% not listed" and DB.UnlistedNote(0, 30) == "", "unlisted note: " .. DB.UnlistedNote(25, 30))
 check(DB.UnlistedNote(176, 120) == "+176 more not listed: only the 120 most likely are kept", "unlisted note at the row limit: " .. DB.UnlistedNote(176, 120))
+WoogleData.meta.pruning = realPruning
+check(realPruning.prunedPairs == 0 and realPruning.maxSources == 0, "the bundled data prunes nothing")
 local silk = DB.GetFoundIn(4306)
 check(silk[1] and silk[1].min == 2 and silk[1].max == 8 and DB.FormatCount(silk[1].min, silk[1].max) == "2-8", "container counts: 2-8 Silk Cloth")
 local deItem
@@ -628,6 +653,24 @@ local allTrainers = Woogle.Search.FindNpcs("", nil, DB.IsTrainer)
 check(#allTrainers > 400 and #Woogle.Search.FindNpcs("", nil) == 0, "an empty search lists a filter's NPCs only: " .. #allTrainers)
 check(#Woogle.Search.FindNpcs("trains:3839") == #DB.TrainersOf(3839) and Woogle.Search.FindNpcs("198")[1].name == "Khelden Bremen", "trains: and id searches")
 for _, r in ipairs(Woogle.Search.FindNpcs("waypoint", 50)) do check(not r.name:find("Only GM"), "GM/test NPCs are left out") end
+
+-- ---- loot pools: world-drop tables many mobs share, stored once (Data/Pools.lua)
+local function findIn(list, id) for _, x in ipairs(list or {}) do if x.id == id then return x end end end
+local p183
+for _, ip in ipairs(DB.GetItemPools(8254)) do if ip.pool.id == 6018300 then p183 = ip end end
+check(p183 and #p183.pool.mobs >= 10 and p183.chance > 0 and p183.pool.label:find("drops"), "Imperial Red Circlet (8254) is in pool 6018300")
+check(DB.GetItem(8254).hasPool and DB.GetItem(8254).hasDrops, "the circlet: loot pools and a few direct sources")
+local pm = p183.pool.mobs[1]
+local viaPool = DB.GetSources(8254, "pool")
+local pmRow = findIn(viaPool, pm.id)
+check(pmRow and pmRow.pool and pmRow.chance >= DB.PoolMobChance(pm.gate, pm.rolls, p183.chance) - 1e-9, "a pool's mob is a World drop source: gate x chance")
+check(#viaPool >= #p183.pool.mobs, "every mob of the pool is listed: " .. #viaPool)
+for _, s in ipairs(DB.GetSources(8254, "drops")) do check(not s.pool, "Dropped by keeps pool mobs out") end
+check(#S.Find("pool:6018300") == #p183.pool.items and findIn(S.Find("pool:6018300"), 8254), "search pool:<id> lists the pool's items")
+local npcPool
+for _, l in ipairs(DB.GetNpcPools(pm.id)) do if l.pool.id == 6018300 then npcPool = l end end
+check(npcPool and npcPool.gate == pm.gate and npcPool.rolls == pm.rolls, "the NPC knows the pools it rolls on")
+-- (your own loot from a pool's mob: tested at the end, after the recorder is reset)
 
 -- ---- fishing recorder: catches are filed under the zone map, with or without IsFishingLoot
 local function catch(n, item, fishingFlag)
@@ -757,6 +800,119 @@ for (const q of ["chat quest the defias brotherhood", "recorder", "chat 299999",
 run(`Woogle.Recorder.Reset()`);
 const afterReset = slash("chat cruel barb");
 if (!afterReset.some((l) => /Edwin VanCleef.*20%$/.test(l))) { console.error("reset did not restore Classic rate"); failed = true; }
+
+// ---- loot pools and your own loot: an item only in pools lands in its World drop list, never as a
+// recorded-only Dropped by row (the recorder files it under "drops"; DB sorts it out)
+run(`
+local R, DB = Woogle.Recorder, Woogle.DB
+local function check(cond, msg) if not cond then error("pool recorder test: " .. msg, 2) end end
+local function findIn(list, id) for _, x in ipairs(list or {}) do if x.id == id then return x end end end
+local function guid(npc, n) return "Creature-0-1-0-0-" .. npc .. "-" .. n end
+local onlyId
+for id, row in pairs(WoogleData.items) do if row[25] and not row[7] and (not onlyId or id < onlyId) then onlyId = id end end
+local onlyPool = DB.GetItemPools(onlyId)[1]
+local om = onlyPool.pool.mobs[1].id
+for i = 1, 10 do
+  local slots = { { sources = { { guid = guid(om, 7000 + i) } } } }
+  if i == 1 then slots[2] = { itemId = onlyId, name = DB.GetItem(onlyId).name, quality = 2, sources = { { guid = guid(om, 7000 + i) } } } end
+  R.Record({ slots = slots })
+end
+local mine = findIn(DB.GetSources(onlyId, "pool"), om)
+-- 1 in 10 corpses is no rate for a world drop: the row shows your counts and keeps the Classic chance
+-- until enough kills across the pool's mobs add up (POOL_MIN_EXPECTED sightings expected)
+check(mine and mine.looted == 10 and mine.seen == 1 and mine.classicChance and mine.chance == mine.classicChance
+  and not mine.fromRecord and not mine.recordedOnly, "your loot from a pool's mob: your counts on its World drop row")
+local s0 = DB.GetSources(onlyId, "pool").summary
+check(s0 and s0.own.corpses == 10 and s0.own.seen == 1 and s0.own.expected < DB.POOL_MIN_EXPECTED and not s0.source, "too few kills: no pool rate yet")
+check(#(DB.GetSources(onlyId, "drops") or {}) == 0 and not DB.GetItem(onlyId).hasDrops and DB.GetItem(onlyId).hasPool, "and no Dropped by of its own")
+local npcRow = findIn(DB.GetNpcLoot(om, "drops"), onlyId)
+check(npcRow and npcRow.pool and npcRow.classicChance > 0 and not npcRow.recordedOnly, "NPC loot: a pool item you looted has the pool's chance")
+local tip = table.concat(__runTooltip(onlyId), "\\n")
+check(tip:find("World drop") and tip:find(onlyPool.pool.label, 1, true), "tooltip: World drop line with the pool")
+local said, realChat = {}, DEFAULT_CHAT_FRAME
+DEFAULT_CHAT_FRAME = { AddMessage = function(_, t) said[#said + 1] = (t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end }
+SlashCmdList.WOOGLE("chat " .. onlyId)
+DEFAULT_CHAT_FRAME = realChat
+local all = table.concat(said, "\\n")
+check(all:find("World drop %(%d+ mobs in %d+ loot pool") and all:find(onlyPool.pool.label, 1, true), "/woogle chat: World drop lines")
+check(not all:find("0%.00%%"), "tiny chances are not shown as 0.00%")
+-- other players' loot from a pool's mob lands on its World drop row too: sync shares it per mob,
+-- like any drop, and DB sorts it into World drop or Dropped by
+local Sync = Woogle.Sync
+local om2 -- the pool mob most likely to drop it (a realistic farm), other than the one looted above
+for _, s in ipairs(DB.GetSources(onlyId, "pool")) do if s.id ~= om then om2 = s.id break end end
+local inPools = {}
+for _, s in ipairs(DB.GetSources(onlyId, "pool")) do inPools[s.id] = true end
+local outside
+for id in pairs(WoogleData.npcs) do if not inPools[id] and (not outside or id < outside) then outside = id end end
+WoogleDB.sync = { peers = {} }
+for _, who in ipairs({ "P1-Realm", "P2-Realm" }) do
+  local p = Sync.NewPeer(who)
+  Sync.MergePayload(p, "d" .. om2 .. ":20:1:" .. onlyId .. "=2,2~d" .. outside .. ":20:1:" .. onlyId .. "=1,1~e1:1")
+  WoogleDB.sync.peers[who] = p
+end
+DB.InvalidatePeers()
+local theirs = findIn(DB.GetSources(onlyId, "pool"), om2)
+check(theirs and theirs.cLooted == 40 and theirs.cSeen == 4 and theirs.cPlayers == 2 and theirs.classicChance, "other players' loot from a pool's mob is on its World drop row")
+check(not findIn(DB.GetSources(onlyId, "pool"), outside), "a mob outside the pools stays out of World drop")
+local other = findIn(DB.GetSources(onlyId, "drops"), outside)
+check(other and other.peerOnly and other.fromCommunity and other.chance == 5, "and is a pooled Dropped by row (2 of 40)")
+check(not findIn(DB.GetSources(onlyId, "drops"), om2), "the pool's mob is not a Dropped by row")
+local npcPeer = findIn(DB.GetNpcLoot(om2, "drops"), onlyId)
+check(npcPeer and npcPeer.pool and npcPeer.fromCommunity and npcPeer.classicChance > 0, "NPC view: a pool item other players looted, with the pool's chance")
+WoogleDB.sync.peers = {}
+DB.InvalidatePeers()
+R.Reset()
+
+-- ---- loot counted per pool: kills of all an item's pool mobs together scale every row
+local c2 = findIn(DB.GetSources(onlyId, "pool"), om2).chance -- nobody looted: the plain Classic list
+local n2 = math.ceil(2000 / c2) -- about 20 sightings expected
+WoogleDB.rec.drops[om2] = { n = n2, t = 1, i = { [onlyId] = { 5, 5 } } }
+R.Init(WoogleDB)
+local scaled = DB.GetSources(onlyId, "pool")
+local v = scaled.summary
+local want = (5 + DB.POOL_PRIOR) / (n2 * c2 / 100 + DB.POOL_PRIOR)
+check(v and v.source == "own" and v.own.corpses == n2 and v.own.seen == 5 and math.abs(v.ratio - want) < 1e-9, "your pool rate: 5 seen where ~20 expected")
+for _, e in ipairs(scaled) do
+  check(math.abs(e.chance - e.classicChance * v.ratio) < 1e-9 and e.fromRecord and e.poolScaled == "own", "every row scaled, looted or not: " .. e.id)
+end
+check(findIn(scaled, om).looted == nil, "a mob you never looted has no counts but is scaled")
+check(table.concat(__runTooltip(onlyId), "\\n"):find("You: 5 in " .. n2 .. " corpses"), "tooltip: your pool counts")
+local stats = DB.GetPoolStats(onlyPool.pool.id)
+check(stats and stats.own.corpses == n2 and stats.own.seen >= 5 and stats.own.expected > 0 and stats.pool == onlyPool.pool, "pool stats over all its items")
+-- per pool and not per item: the same counts against another item of the pool
+-- other players: their per-mob counts (sync already shares them) give a teal pool rate when yours are too few
+R.Reset()
+WoogleDB.sync = { peers = {} }
+for _, who in ipairs({ "P1-Realm", "P2-Realm" }) do
+  local p = Sync.NewPeer(who)
+  Sync.MergePayload(p, "d" .. om2 .. ":" .. n2 .. ":1:" .. onlyId .. "=3,3~e1:1")
+  WoogleDB.sync.peers[who] = p
+end
+DB.InvalidatePeers()
+local pooled = DB.GetSources(onlyId, "pool")
+local pv = pooled.summary
+check(pv and pv.source == "community" and pv.players == 2 and pv.all.corpses == 2 * n2 and pv.all.seen == 6 and pv.own.corpses == 0,
+  "other players' kills give a pooled rate: " .. tostring(pv and pv.source) .. " players " .. tostring(pv and pv.players)
+  .. " corpses " .. tostring(pv and pv.all.corpses) .. "/" .. 2 * n2 .. " seen " .. tostring(pv and pv.all.seen))
+for _, e in ipairs(pooled) do check(e.fromCommunity and not e.fromRecord, "pooled rows in teal") end
+local ps = DB.GetPoolStats(onlyPool.pool.id)
+check(ps.all.corpses == 2 * n2 and ps.players == 2 and ps.own.corpses == 0, "pool stats with other players")
+-- kills where the item did not drop count too: a recorder with corpses and no items, sent over the
+-- sync protocol itself (BuildPayload -> MergePayload), lowers the pooled rate
+local quiet = { drops = { [om2] = { n = 1000, t = 5, i = {} } }, skin = {}, pick = {}, objs = {}, fish = {}, vend = {}, names = {}, items = {}, pos = {}, opos = {} }
+local payload = Sync.BuildPayload(quiet, 0)
+check(payload:find("^d" .. om2 .. ":1000:5:"), "a mob with kills and no items is in the payload: " .. payload)
+local p3 = Sync.NewPeer("P3-Realm")
+Sync.MergePayload(p3, payload)
+WoogleDB.sync.peers["P3-Realm"] = p3
+DB.InvalidatePeers()
+local pv3 = DB.GetSources(onlyId, "pool").summary
+check(pv3.players == 3 and pv3.all.corpses == 2 * n2 + 1000 and pv3.all.seen == 6 and pv3.ratio < pv.ratio, "empty kills from a third player lower the rate")
+WoogleDB.sync.peers = {}
+DB.InvalidatePeers()
+check(not DB.GetSources(onlyId, "pool").summary, "nobody looted any of them: the plain Classic list")
+`);
 
 if (failed) { console.error("\nTEST FAILED"); process.exit(1); }
 console.log("\ntest-lua: OK");

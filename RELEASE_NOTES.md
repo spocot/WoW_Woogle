@@ -1,3 +1,13 @@
+**New in beta3**
+
+- **Sharing works on WoW: Forever.** Forever has no realm names, and beta1/beta2 addressed players as "First Last-", which the server rejects ("No player named ... is currently playing"), so nothing was ever sent. Everyone testing sharing needs beta3; data from beta1/beta2 players is filed under their plain name.
+- **World drop tab.** Random greens and blues that hundreds of mobs share are now stored once as "loot pools" instead of on every mob, so Woogle lists every one of those mobs with its chance, nearest first if you sort by Dist. Item tooltips and `/woogle chat` show a World drop section.
+- **Nothing is left out of source lists any more.** Dropped by lists every mob (Aquamarine: all 1,769), so the nearest one is really the nearest. The "+N more not listed" notes are gone.
+- **World drop rates from your kills.** Your kills of all the mobs that share a world drop count together: once there are enough, Woogle compares how often the item came with how often Classic data expects it, and adjusts every chance (blue). With sharing, other players' kills count too (teal). Loot you recorded before this version counts as well.
+- **NPCs view:** a mob's Drops tab ends with the world-drop tables it rolls on ("Also rolls on: ..."); click one to list its items.
+- **My Loot and NPCs link both ways:** right-click a mob in My Loot (list or header) to open it in the NPCs view; the NPCs view shows "you looted N" and right-click opens your loot from it.
+- Very small chances show as "0.004%" instead of "0.00%".
+
 **New in beta2**
 
 - Sharing is ready for future versions: each player's shared data remembers which format and Woogle version it came from. When a later version shares something new, players fetch everything again once instead of missing older records. A fixed release can also drop counts sent by a buggy version.

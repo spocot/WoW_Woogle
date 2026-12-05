@@ -1,4 +1,5 @@
 <Ui xmlns="http://www.blizzard.com/wow/ui/">
+  <Script file="Pools.lua"/>
   <Script file="Items_00.lua"/>
   <Script file="Items_01.lua"/>
   <Script file="Items_02.lua"/>

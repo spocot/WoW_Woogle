@@ -27,6 +27,11 @@ WoogleData.spellNames = WoogleData.spellNames or {}     -- [spellId] = {name, ra
 WoogleData.events = WoogleData.events or {}         -- [eventId] = name
 WoogleData.areas = WoogleData.areas or {}           -- [areaId] = {name, zoneName, uiMap} (fishing areas)
 WoogleData.disenchant = WoogleData.disenchant or {} -- [disenchantId] = {description, "itemId:chance[xmin[-max]];..."}
+-- Loot pools: shared loot tables many mobs roll on (world drops), stored once instead of on every mob.
+-- [poolId] = {label, minMobLevel, maxMobLevel, "itemId:chance[q][xmin[-max]];...", "npcId:gate[xRolls][q];..."}
+-- (chance per roll and gate in percent; a mob's chance = gate * (1 - (1 - chance)^rolls)).
+-- items 25 pools "poolId:chance[q];..." (the pools an item is in; item field 7 drops leaves pools out)
+WoogleData.pools = WoogleData.pools or {}
 
 ns.name = ADDON
 ns.data = WoogleData

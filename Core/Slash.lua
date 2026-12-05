@@ -14,7 +14,10 @@ end
 local function fmtChance(c)
   if c >= 10 then return string.format("%d%%", math.floor(c + 0.5)) end
   if c >= 1 then return string.format("%.1f%%", c) end
-  return string.format("%.2f%%", c)
+  -- world drops (loot pools) go far below 0.01%: "0.004%", not "0.00%"
+  if c >= 0.01 or c <= 0 then return string.format("%.2f%%", c) end
+  if c >= 0.001 then return string.format("%.3f%%", c) end
+  return "<0.001%"
 end
 
 -- "12% (you 3/25)" when your own loot is the source of the rate, "12%" otherwise
@@ -93,6 +96,25 @@ local function showItem(id, maxRows)
         msg("    " .. describeSource(list[i], kind[3]))
       end
       if #list > maxRows then msg(string.format("    ... %d more (/woogle %d opens the full list)", #list - maxRows, id)) end
+    end
+    if kind[1] == "drops" and item.hasPool then
+      -- world drop: one line per loot pool rather than hundreds of mobs
+      local pools = DB.GetItemPools(id)
+      local mobs = #(DB.GetSources(id, "pool") or {})
+      shown = true
+      msg(string.format("  |cffffd100World drop|r (%d mobs in %d loot %s):", mobs, #pools, #pools == 1 and "pool" or "pools"))
+      -- kills of these mobs counted together (yours, else with other players') scale the chances
+      local v = (DB.GetSources(id, "pool") or {}).summary
+      local ratio = v and v.ratio or 1
+      local tint = v and (v.source == "own" and "|cff33ccff" or v.source == "community" and "|cff40e0d0") or ""
+      for i = 1, math.min(maxRows, #pools) do
+        local p = pools[i]
+        local lo, hi = fmtChance(p.low * ratio), fmtChance(p.high * ratio)
+        msg(string.format("    %s, %d mobs: %s%s%s per kill%s", p.pool.label, #p.pool.mobs, tint, lo, hi ~= lo and ("-" .. hi) or "", tint ~= "" and "|r" or ""))
+      end
+      if v and v.own.corpses > 0 then msg("    |cff33ccffYou: " .. DB.DescribePoolCounts(v.own) .. "|r") end
+      if v and v.all.corpses > v.own.corpses then msg("    |cff40e0d0With " .. v.players .. " players: " .. DB.DescribePoolCounts(v.all) .. "|r") end
+      if v and v.ratio then msg(string.format("    chances x%.2f from these kills", v.ratio)) end
     end
   end
   local vendors, hidden = DB.GetVendors(id)

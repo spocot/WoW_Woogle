@@ -87,6 +87,17 @@ function Sync.Trustworthy(version)
   return not Sync.MIN_VERSION or Sync.CompareVersions(version or "0", Sync.MIN_VERSION) >= 0
 end
 
+-- A player's name as whispers need it: "Name-Realm", or the bare name when there is no realm.
+-- WoW: Forever reports no realm and gives characters a first and a last name ("Ab Cd"): appending
+-- "-" there made "Ab Cd-", a player the server doesn't know, so every whisper failed.
+-- `name` may already carry a realm ("Ab-Other"); a dangling "-" is dropped.
+function Sync.FullName(name, realm)
+  name = (tostring(name or ""):gsub("%-+$", ""))
+  if name:find("-", 1, true) then return name end
+  if type(realm) == "string" and realm ~= "" then return name .. "-" .. realm end
+  return name
+end
+
 -- How an origin reads in lists: "Name-Realm", or "anonymous ab12" for an anonymous id
 function Sync.DisplayName(origin)
   local anon = tostring(origin or ""):match("^anon%-(%w+)$")
@@ -371,6 +382,8 @@ function Node:OnHello(f, channel, sender)
     return
   end
   local proto, version, origin, t, flags = num(f[2]), unesc(f[3]), unesc(f[5]), num(f[6]), f[7] or ""
+  -- 0.13.0-beta1/2 on Forever announced "Ab Cd-": the same player as "Ab Cd" (one origin, not two)
+  origin = (origin:gsub("%-+$", ""))
   if proto < 1 or origin == "" then return end
   -- the format both of us understand: what their payload can say, and what we can read of it
   local format = min(num(f[8]), Sync.FORMAT)
@@ -495,6 +508,14 @@ function Sync.Prepare(store)
   store.peers = store.peers or {}
   -- (store.format nil = 0.13.0-beta1; its shape is format 1)
   store.format = Sync.STORE_FORMAT
+  -- 0.13.0-beta1/2 named Forever players "Ab Cd-" (no realm): file such data under "Ab Cd"
+  local renamed = {}
+  for origin in pairs(store.peers) do if origin:find("%-$") then renamed[#renamed + 1] = origin end end
+  for _, origin in ipairs(renamed) do
+    local clean = (origin:gsub("%-+$", ""))
+    if store.peers[clean] == nil then store.peers[clean] = store.peers[origin] end
+    store.peers[origin] = nil
+  end
   local dropped = 0
   for origin, p in pairs(store.peers) do
     if type(p) ~= "table" or not Sync.Trustworthy(p.version) then
@@ -545,18 +566,20 @@ local node
 local plain = function(v) if type(issecretvalue) == "function" and issecretvalue(v) then return nil end return v end
 local function opt(key) return ns.Options and ns.Options.Get(key) end
 
+local function realmName()
+  local r = GetNormalizedRealmName and plain(GetNormalizedRealmName())
+  return type(r) == "string" and r or nil
+end
+
 local function myName()
   local name, realm = UnitFullName("player")
-  realm = (realm and realm ~= "") and realm or (GetNormalizedRealmName and GetNormalizedRealmName()) or ""
-  return (name or "?") .. "-" .. realm
+  return Sync.FullName(plain(name) or "?", plain(realm) or realmName())
 end
 
 local function fullSender(sender)
   sender = plain(sender)
-  if type(sender) ~= "string" then return nil end
-  if sender:find("-", 1, true) then return sender end
-  local realm = GetNormalizedRealmName and GetNormalizedRealmName() or ""
-  return sender .. "-" .. realm
+  if type(sender) ~= "string" or sender == "" then return nil end
+  return Sync.FullName(sender, realmName())
 end
 
 local function version()

@@ -24,7 +24,10 @@ end
 local function fmtChance(c)
   if c >= 10 then return string.format("%d%%", math.floor(c + 0.5)) end
   if c >= 1 then return string.format("%.1f%%", c) end
-  return string.format("%.2f%%", c)
+  -- world drops (loot pools) go far below 0.01%: "0.004%", not "0.00%"
+  if c >= 0.01 or c <= 0 then return string.format("%.2f%%", c) end
+  if c >= 0.001 then return string.format("%.3f%%", c) end
+  return "<0.001%"
 end
 
 local OTHER_LINES = 2 -- "Fished" / "Found in"
@@ -45,15 +48,17 @@ local function onItemTooltip(tooltip, tooltipData)
   local hasDrops = list ~= nil and #list > 0
   local item = DB.GetItem(id)
   local showDrops = hasDrops and opt("tipDrops") ~= false
+  -- a world drop: the loot pools it is in, one line each (they hold hundreds of mobs)
+  local pools = item.hasPool and opt("tipDrops") ~= false and DB.GetItemPools(id) or nil
   -- the vendor lines skip an open merchant window by default (the item is right there)
   local atMerchant = MerchantFrame and MerchantFrame:IsShown()
   local showVendors = item.hasVendors and opt("tipVendors") ~= false and (not atMerchant or opt("tipVendorsAtMerchant") == true)
   -- nothing drops or sells it: say where it is fished or which container holds it instead
-  local other = not hasDrops and not item.hasVendors and opt("tipOther") ~= false
+  local other = not hasDrops and not item.hasPool and not item.hasVendors and opt("tipOther") ~= false
   local fished = other and item.hasFished and DB.GetFished(id) or nil
   local foundIn = other and not fished and item.hasFoundIn and DB.GetFoundIn(id) or nil
   local event = item.eventName and opt("tipEvent") ~= false and item.eventName or nil
-  if not showDrops and not showVendors and not fished and not foundIn and not event then return end
+  if not showDrops and not pools and not showVendors and not fished and not foundIn and not event then return end
   tooltip:AddLine(" ")
   if event then tooltip:AddLine("|cffff9933Only during " .. event .. "|r") end
   if showVendors then addVendors(tooltip, id, opt("tipVendorLines") or 2) end
@@ -74,21 +79,41 @@ local function onItemTooltip(tooltip, tooltipData)
     end
     if #foundIn > OTHER_LINES then tooltip:AddLine("  |cff666666+" .. (#foundIn - OTHER_LINES) .. " more: /woogle " .. id .. "|r") end
   end
-  if not showDrops then return end
-  local max = opt("tipDropLines") or 3
-  list = DB.SortSources(list)
-  tooltip:AddLine("|cff33ccffDropped by|r", 1, 1, 1)
-  for i = 1, math.min(max, #list) do
-    local s = list[i]
-    local n = DB.GetNpc(s.id)
-    if n then
-      local where = DB.DescribeLocation(n)
-      tooltip:AddDoubleLine("  " .. n.name .. " |cff888888(" .. where .. ")|r", fmtChance(s.chance), 0.8, 0.8, 0.8, rateColor(s))
+  if showDrops then
+    local max = opt("tipDropLines") or 3
+    list = DB.SortSources(list)
+    tooltip:AddLine("|cff33ccffDropped by|r", 1, 1, 1)
+    for i = 1, math.min(max, #list) do
+      local s = list[i]
+      local n = DB.GetNpc(s.id)
+      if n then
+        local where = DB.DescribeLocation(n)
+        tooltip:AddDoubleLine("  " .. n.name .. " |cff888888(" .. where .. ")|r", fmtChance(s.chance), 0.8, 0.8, 0.8, rateColor(s))
+      end
+    end
+    local rest = #list - max + (more or 0)
+    if rest > 0 then
+      tooltip:AddLine("  |cff666666+" .. rest .. " more: /woogle " .. id .. "|r")
     end
   end
-  local rest = #list - max + (more or 0)
-  if rest > 0 then
-    tooltip:AddLine("  |cff666666+" .. rest .. " more: /woogle " .. id .. "|r")
+  if pools and #pools > 0 then
+    -- your (or other players') kills of the pools' mobs, counted together, scale the chances
+    local v = (DB.GetSources(id, "pool") or {}).summary
+    local ratio = v and v.ratio or 1
+    local cr, cg, cb = 1, 1, 1
+    if v and v.source == "own" then cr, cg, cb = 0.2, 0.8, 1 elseif v and v.source == "community" then cr, cg, cb = 0.25, 0.88, 0.82 end
+    tooltip:AddLine("|cff33ccffWorld drop|r", 1, 1, 1)
+    for i = 1, math.min(OTHER_LINES, #pools) do
+      local p = pools[i]
+      local lo, hi = fmtChance(p.low * ratio), fmtChance(p.high * ratio)
+      tooltip:AddDoubleLine("  " .. p.pool.label .. " |cff888888(" .. #p.pool.mobs .. " mobs)|r", (p.low > 0 and lo ~= hi) and (lo .. "-" .. hi) or hi,
+        0.8, 0.8, 0.8, cr, cg, cb)
+    end
+    if #pools > OTHER_LINES then tooltip:AddLine("  |cff666666+" .. (#pools - OTHER_LINES) .. " more: /woogle " .. id .. "|r") end
+    if v and v.own.corpses > 0 then tooltip:AddLine("  You: " .. DB.DescribePoolCounts(v.own), 0.2, 0.8, 1) end
+    if v and v.all.corpses > v.own.corpses then
+      tooltip:AddLine("  With " .. v.players .. " players: " .. DB.DescribePoolCounts(v.all), 0.25, 0.88, 0.82)
+    end
   end
 end
 

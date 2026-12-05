@@ -66,7 +66,8 @@ Each `Data/*.lua` file is a list of assignments into `WoogleData.*` (created by
 
 - `Items_NN.lua` (ids NN*10000..): `I[id]={name, quality, classId, subclassId, itemLevel, reqLevel, drops, objs, skin, pick}`
   where each source field is a string `"npcId:chance[q];npcId:chance;...;+N"` sorted by chance
-  (percent, 2 decimals), `q` = quest-only drop, `+N` = pruned rarer sources.
+  (percent, 2 decimals), `q` = quest-only drop, `+N` = pruned rarer sources (only with pruning
+  turned on, see below). Drops leave out loot pools (field 25).
 - `Npcs.lua`: `N[id]={name, minLvl, maxLvl, rank, spawns, zoneUiMap, subName}` with spawns
   `"uiMapId:x,y|x,y;uiMapId:...;i<areaId>"` (`i` = inside that instance area).
 - Item field 11 `usedIn`: `"recipeSpellId:reagentCount;..."`; field 12 `createdBy`: `"recipeSpellId;..."`.
@@ -99,6 +100,13 @@ Each `Data/*.lua` file is a list of assignments into `WoogleData.*` (created by
   seasons are left out); item field 24, NPC field 11, object field 5 and quest field 24 hold the
   event id. An NPC or object is an event one when every CMaNGOS spawn of it belongs to the event;
   an item when every drop, object, vendor (or event-condition vendor row) and quest-reward source is.
+- Loot pools (world drops): `Pools.lua`: `P[poolId]={label, minMobLevel, maxMobLevel,
+  "itemId:chance[q][xMin[-Max]];...", "npcId:gate[xRolls][q];..."}` with poolId = refId * 100 + groupId
+  (stable across builds). chance = the item's chance per roll of the pool, gate = the mob's chance to
+  roll it, both percent with 3 significant digits; a mob's chance for the item is
+  `gate * (1 - (1 - chance)^rolls)`. Item field 25 `"poolId:chance[q];..."` lists the pools an item is
+  in; item field 7 (drops) leaves pools out. The label is generated: the items' main quality, and the
+  one dungeon or zone the mobs are in, else their level range.
 
 ## Loot resolution
 
@@ -108,10 +116,18 @@ item (explicit chances first, equal-chanced rows share the remainder); reference
 to the row's `groupid` inside the referenced template. Negative chances are quest-only.
 Stack sizes (`mincountOrRef`..`maxcount`) are carried through for the container and disenchant lists.
 
-Pruning (see `build.mjs`): keep sources >= 0.05%, always the top 20, at most 120 per item.
-Container (foundIn, contents) and disenchant lists are not pruned: they are short (at most a few
-hundred rows), so they never end in `+N`.
-Without pruning the shared world-drop reference tables produce 1.3M pairs.
+Loot pools: a reference table that at least `POOL_MIN_MOBS` (10) creatures roll on directly becomes
+a pool instead of being expanded onto each of them. Expanded, the shared world-drop tables produce
+1.3M item-mob pairs; as 308 pools they are about 49,000 rows, and 146,000 direct pairs remain.
+Smaller shared tables (a few dungeon bosses sharing one, gate 100%) are still expanded, so they show
+under Dropped by. `build.mjs` checks itself: rebuilding every mob's chance from its direct drop and
+its pools, with the rounded numbers and the addon's formula, must match the full expansion
+(`poolCheck` in `Meta.lua`, which `validate.mjs` requires to be all matches).
+
+Pruning: off since loot pools (every source is kept; about 1 MB). Before, lists kept sources
+>= 0.05%, always the top 20, and at most 120 per item; `WOOGLE_MIN_CHANCE` and
+`WOOGLE_MAX_SOURCES` bring that back, and the UI then shows "+N more ... not listed".
+Container (foundIn, contents) and disenchant lists were never pruned.
 
 ## Licensing
 

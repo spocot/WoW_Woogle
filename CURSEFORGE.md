@@ -14,7 +14,8 @@ Search any item, quest, mob or vendor: who drops it, who sells it, where to find
 
 Search by name, any part of a word (`thick clam` finds *Thick-shelled Clam*), an item link or an id. Each item has tabs for every way to get it:
 
-- **Dropped by**: every mob with its drop chance, level and zone. Mobs you can farm come first, and the zone filter, name filter and "Hide friendly" narrow the list.
+- **Dropped by**: every mob with its drop chance, level and zone, with nothing left out. Mobs you can farm come first, and the zone filter, name filter and "Hide friendly" narrow the list.
+- **World drop**: for random greens and blues from loot tables that hundreds of mobs share, every one of those mobs with its chance. Sort by distance for the nearest one. Your kills of all those mobs count together: once there are enough, Woogle compares how often the item came with how often Classic data expects, and adjusts every chance (with other players' kills too when you share).
 - **Contained in**, **Skinned**, **Pickpocket**: chests, herbs, ore, skinning and pickpocket sources.
 - **Fished**: the zones and subzones where it is fished, with chances. Click one to open its map.
 - **Found in** and **Contents**: which clams, lockboxes and sacks hold an item, and what opening a container gives (with stack sizes).
@@ -42,7 +43,7 @@ Search any NPC by name or by title ("mage trainer"), or pick Vendors, Trainers, 
 
 ### My Loot
 
-Woogle records what you loot, from which mob or node, and where, and what you catch fishing in each zone. The My Loot view lists every mob, node, vendor and fishing zone you have met, newest first with when you were last there. Search it by name, filter by type (mobs, nodes and chests, vendors, fishing) and by time (last hour to last 30 days), or sort by most looted or name. You see the items you got from each, how often, and your own drop rate. After 10 corpses your own rate replaces the Classic one. Visiting a vendor records its stock and prices, including mobs, items and vendors that are new in Forever. Reputation discounts are recognised, so lists show the base price and tooltips show what you paid.
+Woogle records what you loot, from which mob or node, and where, and what you catch fishing in each zone. The My Loot view lists every mob, node, vendor and fishing zone you have met, newest first with when you were last there. Search it by name, filter by type (mobs, nodes and chests, vendors, fishing) and by time (last hour to last 30 days), or sort by most looted or name. You see the items you got from each, how often, and your own drop rate. After 10 corpses your own rate replaces the Classic one. Right-click a mob (in the list or its header) to open everything about it in the NPCs view, and right-click an NPC there to get back to your loot from it. Visiting a vendor records its stock and prices, including mobs, items and vendors that are new in Forever. Reputation discounts are recognised, so lists show the base price and tooltips show what you paid.
 
 ### Sharing with other players
 

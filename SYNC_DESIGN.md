@@ -167,3 +167,12 @@ changes to sync itself, `Recorder/Sync.lua` has three switches:
 
 Hello fields are only ever added at the end. Data stored by 0.13.0-beta1 has no format or
 version: it reads as format 0 and is fetched again once.
+
+## 11. Loot pools (world drops)
+
+World drops are stored as loot pools in the bundled data (`Data/Pools.lua`), and their rates
+are counted per pool: all of an item's pool mobs together (`Core/DB.lua`, `poolList` and
+`DB.GetPoolStats`). Sync needed no change for that. It already shares every mob's corpse count,
+including mobs whose corpses held nothing worth recording (a source with an empty item list),
+and the per-pool sums are made from those per-mob counts when someone looks an item up. So
+`Sync.FORMAT` stays 1, and beta1/beta2 players' data counts in the pools as it is.

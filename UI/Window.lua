@@ -27,6 +27,8 @@ local QUALITY_HEX = { [0] = "9d9d9d", "ffffff", "1eff00", "0070dd", "a335ee", "f
 -- has no tabs: a grid of panels (renderQuestGrid) replaces the list while a quest is shown.
 local KINDS = { -- `npcLabel`: the NPCs view
   { key = "drops", label = "Dropped by", mobLabel = "Loot", npcLabel = "Drops" },
+  -- every mob that drops it through a loot pool (a world-drop table many mobs share, DB.GetItemPools)
+  { key = "pool", label = "World drop" },
   { key = "objs", label = "Contained in", mobLabel = "Gathered" },
   { key = "skin", label = "Skinned", mobLabel = "Skinned", npcLabel = "Skinning" },
   { key = "pick", label = "Pickpocket", mobLabel = "Pickpocket", npcLabel = "Pickpocket" },
@@ -160,7 +162,10 @@ end
 local function fmtChance(c)
   if c >= 10 then return string.format("%d%%", math.floor(c + 0.5)) end
   if c >= 1 then return string.format("%.1f%%", c) end
-  return string.format("%.2f%%", c)
+  -- world drops (loot pools) go far below 0.01%: "0.004%", not "0.00%"
+  if c >= 0.01 or c <= 0 then return string.format("%.2f%%", c) end
+  if c >= 0.001 then return string.format("%.3f%%", c) end
+  return "<0.001%"
 end
 local function qcolor(name, q) return "|cff" .. (QUALITY_HEX[q or 1] or "ffffff") .. name .. "|r" end
 local function itemIcon(id)
@@ -184,6 +189,7 @@ local function itemTag(item)
   if item.isQuestItem then return "|cffffd100quest item|r" end
   if item.event then return "|cff" .. EVENT_HEX .. "event|r" end
   if item.hasDrops then return "" end
+  if item.hasPool then return "|cffa0a0ffworld drop|r" end
   if item.hasVendors then return "|cff5fd35fvendor|r" end
   if item.isQuestReward then return "|cffc8a85aquest reward|r" end
   if item.hasCreatedBy then return "|cffb57cffcrafted|r" end
@@ -255,7 +261,8 @@ local function enrich(s, isObject, from)
   local e = isObject and DB.GetObject(s.id) or DB.GetNpc(s.id)
   local entry = { id = s.id, chance = s.chance, quest = s.quest, isObject = isObject, zones = {},
                   classicChance = s.classicChance, seen = s.seen, looted = s.looted, fromRecord = s.fromRecord, recordedOnly = s.recordedOnly,
-                  fromCommunity = s.fromCommunity, cSeen = s.cSeen, cLooted = s.cLooted, cPlayers = s.cPlayers, peerOnly = s.peerOnly }
+                  fromCommunity = s.fromCommunity, cSeen = s.cSeen, cLooted = s.cLooted, cPlayers = s.cPlayers, peerOnly = s.peerOnly,
+                  pool = s.pool }
   if not e then
     entry.name, entry.lname, entry.level, entry.levelText, entry.zone, entry.rankName = "#" .. s.id, "#" .. s.id, 0, "", "", ""
     return entry
@@ -871,6 +878,7 @@ local function buildSources()
   else
     local list, more = DB.GetSources(state.item.id, state.kind)
     state.more = more or 0
+    state.poolSummary = state.kind == "pool" and list and list.summary or nil -- World drop: kills counted together
     local isObject = state.kind == "objs"
     local from = playerPosition()
     for i, s in ipairs(list or {}) do state.all[i] = enrich(s, isObject, from) end
@@ -1267,6 +1275,17 @@ local function refreshSources()
       note = string.format("What disenchanting it gives%s. Click a row to look it up.", desc and (" (" .. desc .. ")") or "")
     elseif mode() == "defrom" then
       note = string.format("Disenchanting items from these %d groups%s gives it. Click a group to list its items.", #state.all, filtered)
+    elseif state.kind == "pool" then
+      local pools = DB.GetItemPools(state.item.id)
+      local first = pools[1] and pools[1].pool.label or ""
+      local v = state.poolSummary
+      local counts = ""
+      if v and v.own.corpses > 0 then counts = " |cff33ccffYou: " .. DB.DescribePoolCounts(v.own) .. ".|r" end
+      if v and v.all.corpses > v.own.corpses then counts = counts .. " |cff40e0d0With " .. v.players .. " players: " .. DB.DescribePoolCounts(v.all) .. ".|r" end
+      if v and v.ratio then counts = counts .. string.format(" Chances x%.2f from these kills.", v.ratio) end
+      note = string.format("A world drop from %d mobs%s, in %s%s.%s%s", #state.all, filtered, first,
+        #pools > 1 and (" and " .. (#pools - 1) .. " more loot " .. (#pools > 2 and "pools" or "pool")) or "",
+        counts ~= "" and counts or " Sort by Dist for the nearest. Click a row to show spawn points.", legend(state.all, "loot"))
     else
       note = string.format("%d sources%s%s. Click a row to show spawn points on the map.%s", #state.all, filtered,
         state.more > 0 and (" (" .. DB.UnlistedNote(state.more, #state.all) .. ")") or "", legend(state.all, "loot"))
@@ -1350,7 +1369,7 @@ local function selectKind(kind)
 end
 
 local function kindHasData(item, kind)
-  return (kind == "drops" and item.hasDrops) or (kind == "objs" and item.hasObjects) or (kind == "skin" and item.hasSkinning)
+  return (kind == "drops" and item.hasDrops) or (kind == "pool" and item.hasPool) or (kind == "objs" and item.hasObjects) or (kind == "skin" and item.hasSkinning)
     or (kind == "pick" and item.hasPickpocket) or (kind == "made" and item.hasCreatedBy) or (kind == "used" and item.hasUsedIn)
     or (kind == "quests" and item.hasQuests) or (kind == "vend" and item.hasVendors)
     or (kind == "fish" and item.hasFished) or (kind == "found" and item.hasFoundIn) or (kind == "contents" and item.hasContents)
@@ -1498,7 +1517,7 @@ local function selectMob(kind, id, restoring)
   end
   local last = R and R.LastUpdated(kind, id) or 0
   if last > 0 then parts[#parts + 1] = "last " .. fmtAgo(last) end
-  frame.header.info:SetText(table.concat(parts, "  ·  ") .. "  |cff888888click: map|r")
+  frame.header.info:SetText(table.concat(parts, "  ·  ") .. "  |cff888888click: map" .. (kind == "npc" and "  ·  right-click: NPC details" or "") .. "|r")
   local mob = state.mob
   selectKind(layoutTabs(function(k) return mobKindHasData(mob, k) end, state.kind))
   refreshResults()
@@ -1987,13 +2006,23 @@ local function sourceTooltip(e)
   GameTooltip:AddLine(" ")
   if e.looted then
     GameTooltip:AddLine(string.format("Your loot: %d of %d corpses (%s)", e.seen or 0, e.looted, fmtChance((e.seen or 0) / e.looted * 100)), 0.2, 0.8, 1)
-    if not e.fromRecord then
+    if e.pool then -- a world drop: counted with the other mobs of its pools, never alone
+      if not e.poolScaled then GameTooltip:AddLine("Counted with the other mobs of its loot pools (see the note below the list)", 0.5, 0.5, 0.5, true) end
+    elseif not e.fromRecord then
       GameTooltip:AddLine(string.format("Used once you have looted %d", ns.Recorder and ns.Recorder.MIN_SAMPLES or 10), 0.5, 0.5, 0.5)
     end
   end
   communityLine(e, "corpses")
   if e.classicChance then
     GameTooltip:AddLine("Classic data: " .. fmtChance(e.classicChance) .. (e.quest and " (quest drop)" or ""), 0.9, 0.9, 0.9)
+    local pool = e.pool and DB.GetPool(e.pool)
+    if pool then GameTooltip:AddLine("World drop: " .. pool.label .. " (" .. #pool.mobs .. " mobs share it)", 0.63, 0.63, 1, true) end
+    local v = e.poolScaled and state.poolSummary
+    if v then
+      GameTooltip:AddLine(string.format("Chance x%.2f: %s across this item's world-drop mobs (%s)", v.ratio,
+        v.source == "own" and "your kills" or "kills by you and other players", DB.DescribePoolCounts(v.source == "own" and v.own or v.all)),
+        v.source == "own" and 0.2 or 0.25, v.source == "own" and 0.8 or 0.88, v.source == "own" and 1 or 0.82, true)
+    end
   elseif e.peerOnly then
     GameTooltip:AddLine("Not in the bundled data: seen by other players", 0.6, 0.6, 0.6)
   elseif e.recordedOnly then
@@ -2248,12 +2277,14 @@ end
 -- Everything shown for one NPC, built once per selection.
 function Npc.load(id)
   state.npcData = { drops = DB.GetNpcLoot(id, "drops"), skin = DB.GetNpcLoot(id, "skin"), pick = DB.GetNpcLoot(id, "pick"),
+                    pools = DB.GetNpcPools(id),
                     wares = DB.GetNpcWares(id), trainer = DB.GetTrainer(id), quests = DB.QuestsForNpc(id) }
 end
 
 function Npc.hasKind(kind)
   local d = state.npcData
   if not d then return false end
+  if kind == "drops" and #d.pools > 0 then return true end
   if kind == "drops" or kind == "skin" or kind == "pick" then return #d[kind] > 0 end
   if kind == "vend" then return #d.wares > 0 end
   if kind == "trains" then return d.trainer ~= nil end
@@ -2292,7 +2323,13 @@ function Npc.select(id, restoring)
   elseif n.friendlyHorde then parts[#parts + 1] = "|cffff3333Horde|r" end
   if d.trainer then parts[#parts + 1] = "|cffffd100" .. d.trainer.label .. "|r" end
   if n.eventName then parts[#parts + 1] = "|cff" .. EVENT_HEX .. n.eventName .. "|r" end
-  frame.header.info:SetText(table.concat(parts, "  ·  ") .. "  |cff888888click: map|r")
+  -- your record of it (My Loot): corpses looted and when
+  local R, mine = recorder(), Npc.hasLoot(id)
+  if mine then
+    local looted, ago = R.GetLooted("drops", id), fmtAgo(R.LastUpdated("npc", id))
+    parts[#parts + 1] = "|cff33ccff" .. (looted > 0 and ("you looted " .. looted) or "in My Loot") .. (ago ~= "" and (", " .. ago) or "") .. "|r"
+  end
+  frame.header.info:SetText(table.concat(parts, "  ·  ") .. "  |cff888888click: map" .. (mine and "  ·  right-click: My Loot" or "") .. "|r")
   selectKind(layoutTabs(Npc.hasKind, state.kind))
   refreshResults()
 end
@@ -2319,6 +2356,16 @@ function Npc.rows(kind)
       e.fromCommunity, e.cSeen, e.cLooted, e.cPlayers = x.fromCommunity, x.cSeen, x.cLooted, x.cPlayers
       e.level, e.levelText = 0, ""
       state.all[i] = e
+    end
+    -- the world-drop pools it rolls on: one row each (click lists the pool's items)
+    if kind == "drops" then
+      for _, l in ipairs(d.pools) do
+        local p = l.pool
+        state.all[#state.all + 1] = { id = p.id, isPoolRow = true, poolLink = l, zones = {}, located = true, rankName = "",
+          name = "|cffa0a0ffAlso rolls on:|r " .. p.label, lname = string.lower(p.label), level = 0, levelText = "",
+          zone = #p.items .. " items", zoneSort = string.format("%05d", #p.items), order = 1e6,
+          chance = -1, rightText = "|cffa0a0ff" .. fmtChance(l.gate) .. (l.rolls > 1 and (" x" .. l.rolls) or "") .. "|r" } -- listed after the items
+      end
     end
   elseif kind == "vend" then
     for i, w in ipairs(d.wares) do
@@ -2354,10 +2401,35 @@ function Npc.note(filtered)
   end
   if k == "quests" then return string.format("%d quests%s. Click a quest to open it.", n, filtered) end
   if k == "vend" then return string.format("%d items%s. Click an item to look it up.", n, filtered) end
+  local pools = k == "drops" and state.npcData and #state.npcData.pools or 0
+  if pools > 0 then
+    return string.format("%d items%s, and %d world-drop %s (click one to list its items).%s", n - pools, filtered, pools,
+      pools == 1 and "pool" or "pools", legend(state.all, "loot"))
+  end
   return string.format("%d items%s. Click an item to look it up.%s", n, filtered, legend(state.all, "loot"))
 end
 
 function Npc.rowTooltip(e)
+  if e.isPoolRow then
+    local l, p = e.poolLink, e.poolLink.pool
+    GameTooltip:SetText(p.label, 0.63, 0.63, 1, 1, true)
+    GameTooltip:AddLine(string.format("A world-drop table %d mobs share: %d items.", #p.mobs, #p.items), 1, 1, 1, true)
+    GameTooltip:AddLine(string.format("This mob rolls on it %s%s.", l.rolls > 1 and (l.rolls .. " times, each ") or "", fmtChance(l.gate) .. " of kills"), 0.8, 0.8, 0.8, true)
+    local top = p.items[1]
+    if top then
+      local it = DB.GetItem(top.id)
+      GameTooltip:AddLine(string.format("Most likely: %s, %s per kill", it and it.name or ("item " .. top.id),
+        fmtChance(DB.PoolMobChance(l.gate, l.rolls, top.chance))), 0.8, 0.8, 0.8, true)
+    end
+    -- kills of all its mobs, and how many of its items came (Classic data's count for comparison)
+    local st = DB.GetPoolStats(p.id)
+    if st and st.own.corpses > 0 then GameTooltip:AddLine("Its items from your kills of its mobs: " .. DB.DescribePoolCounts(st.own), 0.2, 0.8, 1, true) end
+    if st and st.all.corpses > st.own.corpses then
+      GameTooltip:AddLine("With " .. st.players .. " players: " .. DB.DescribePoolCounts(st.all), 0.25, 0.88, 0.82, true)
+    end
+    GameTooltip:AddLine("Click to list its items", 0.5, 0.8, 1)
+    return
+  end
   if e.isTrainSpell then
     local s = e.spell
     if s.recipe then
@@ -2418,6 +2490,56 @@ function Npc.open(id)
   FauxScrollFrame_SetOffset(frame.results.scroll, 0)
   Npc.select(id, true)
   updateBackButton()
+end
+
+-- Have you recorded anything from this NPC (loot, skinning, pickpocket, its wares)? Then it is in My Loot.
+function Npc.hasLoot(id)
+  local R = recorder()
+  if not R then return false end
+  -- (not LastUpdated: sources recorded before 0.13 have no time)
+  return R.HasSourceData("drops", id) or R.HasSourceData("skin", id) or R.HasSourceData("pick", id) or R.GetVendor(id) ~= nil
+end
+
+-- From the NPCs view: the same NPC in My Loot (its name as the search; one back step returns).
+function Npc.openLoot(id)
+  pushHistory()
+  setView("mobs")
+  local ent = sourceEntity("npc", id)
+  state.query = ent and ent.name or ""
+  setSearchText(state.query)
+  state.results = mobSearch(state.query)
+  FauxScrollFrame_SetOffset(frame.results.scroll, 0)
+  selectMob("npc", id, true)
+  updateBackButton()
+end
+
+-- The header (selected item, mob, quest or NPC). Click: the map (or link an item); right-click
+-- crosses between My Loot and NPCs for the same NPC. File-level, not in build() (upvalue limit).
+local function headerClick(_, button)
+  if button == "RightButton" then
+    if state.view == "mobs" and state.mob and state.mob.kind == "npc" then Npc.open(state.mob.id)
+    elseif state.view == "npcs" and state.npc and Npc.hasLoot(state.npc.id) then Npc.openLoot(state.npc.id) end
+    return
+  end
+  if state.view == "quests" and state.quest and ns.Map then
+    -- pin where the quest starts (first NPC, else first object)
+    local q = state.quest
+    local ok, err
+    if q.starts.npcs[1] then ok, err = ns.Map.ShowNpc(q.starts.npcs[1])
+    elseif q.starts.objects[1] then ok, err = ns.Map.ShowObject(q.starts.objects[1]) end
+    if ok == false and err then UIErrorsFrame:AddMessage("Woogle: " .. err, 1, 0.5, 0) end
+  elseif state.view == "mobs" and state.mob and state.mob.kind == "fish" then
+    openZoneMap(state.mob.id)
+  elseif state.view == "npcs" and state.npc and ns.Map then
+    local ok, err = ns.Map.ShowNpc(state.npc.id)
+    if not ok and err then UIErrorsFrame:AddMessage("Woogle: " .. err, 1, 0.5, 0) end
+  elseif state.view == "mobs" and state.mob and ns.Map then
+    local ok, err
+    if state.mob.kind == "obj" then ok, err = ns.Map.ShowObject(state.mob.id) else ok, err = ns.Map.ShowNpc(state.mob.id) end
+    if not ok and err then UIErrorsFrame:AddMessage("Woogle: " .. err, 1, 0.5, 0) end
+  elseif state.item and IsModifiedClick("CHATLINK") then
+    ChatEdit_InsertLink(itemLink(state.item))
+  end
 end
 
 -- Created By: list the trainers who teach a recipe, nearest first ("trains:<spell>").
@@ -2487,17 +2609,23 @@ local function wireWindowEvents()
   screenWatch:SetScript("OnEvent", fitToScreen)
 end
 
--- Disenchanted from: list the group's items in the search results (searches "de:<group>"; back returns).
-local function listDisenchantGroup(deId)
+-- List a group of items in the Items view's search results; back returns. q = "de:<group>" (a
+-- Disenchanted from row) or "pool:<id>" (a world-drop pool row in the NPCs view).
+local function listItemGroup(q)
   pushHistory()
-  local q = "de:" .. deId
+  if state.view ~= "items" then setView("items") end
   setSearchText(q)
   runSearch(q)
   updateBackButton()
 end
 
--- Search result rows (left sidebar): click selects, hover explains.
-local function resultRowClick(row)
+-- Search result rows (left sidebar): click selects, hover explains. Right-click crosses between the
+-- two views of one NPC: a mob in My Loot opens in NPCs, an NPC you have loot from opens in My Loot.
+local function resultRowClick(row, button)
+  if button == "RightButton" then
+    if row.src and row.src.kind == "npc" then Npc.open(row.src.id) return end
+    if row.npcId and Npc.hasLoot(row.npcId) then Npc.openLoot(row.npcId) return end
+  end
   if row.npcId then Npc.select(row.npcId)
   elseif row.questId then selectQuest(row.questId)
   elseif row.src then selectMob(row.src.kind, row.src.id)
@@ -2508,6 +2636,7 @@ local function resultRowEnter(row)
   if row.npcId then
     GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
     sourceTooltip({ id = row.npcId, dist = row.npcDist, distMap = row.npcDistMap, inNpcView = true })
+    if Npc.hasLoot(row.npcId) then GameTooltip:AddLine("Right-click: your loot from it (My Loot)", 0.5, 0.8, 1) end
     GameTooltip:Show()
   elseif row.questId then
     GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
@@ -2526,6 +2655,7 @@ local function resultRowEnter(row)
       GameTooltip:AddLine(string.format("%d %s, %d different items", row.src.looted, row.src.kind == "obj" and "opened" or row.src.kind == "fish" and "catches" or "corpses looted", row.src.items), 0.8, 0.8, 0.8)
     end
     if (row.src.sells or 0) > 0 then GameTooltip:AddLine("Vendor: " .. row.src.sells .. " items seen for sale", 0.8, 0.8, 0.8) end
+    if row.src.kind == "npc" then GameTooltip:AddLine("Right-click: NPC details", 0.5, 0.8, 1) end
     GameTooltip:Show()
   end
 end
@@ -2597,7 +2727,8 @@ local function sourceRowClick(row, button)
     end
     if e.isInfo then return end
     if e.isTrainSpell then Npc.clickSpell(e) return end
-    if e.isDeGroup then listDisenchantGroup(e.id) return end
+    if e.isDeGroup then listItemGroup("de:" .. e.id) return end
+    if e.isPoolRow then listItemGroup("pool:" .. e.id) return end
     if e.isFish then openZoneMap(e.uiMap) return end
     if e.isLoot or e.isReward or e.isSold or e.isItemRef then
       if IsModifiedClick("CHATLINK") and e.item then ChatEdit_InsertLink(itemLink(e.item)) return end
@@ -2643,7 +2774,7 @@ local function sourceRowEnter(row)
     GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
     if e.isInfo then GameTooltip:SetText(e.name, 1, 1, 1)
     elseif e.isFish then fishTooltip(e)
-    elseif e.isTrainSpell or e.npcItem then Npc.rowTooltip(e)
+    elseif e.isTrainSpell or e.npcItem or e.isPoolRow then Npc.rowTooltip(e)
     elseif e.isItemRef then itemRefTooltip(e)
     elseif e.isDeGroup then
       GameTooltip:SetText(e.name, 1, 1, 1, 1, true)
@@ -2871,27 +3002,8 @@ local function build()
     end
   end)
   header:SetScript("OnLeave", function() GameTooltip:Hide() end)
-  header:SetScript("OnClick", function()
-    if state.view == "quests" and state.quest and ns.Map then
-      -- pin where the quest starts (first NPC, else first object)
-      local q = state.quest
-      local ok, err
-      if q.starts.npcs[1] then ok, err = ns.Map.ShowNpc(q.starts.npcs[1])
-      elseif q.starts.objects[1] then ok, err = ns.Map.ShowObject(q.starts.objects[1]) end
-      if ok == false and err then UIErrorsFrame:AddMessage("Woogle: " .. err, 1, 0.5, 0) end
-    elseif state.view == "mobs" and state.mob and state.mob.kind == "fish" then
-      openZoneMap(state.mob.id)
-    elseif state.view == "npcs" and state.npc and ns.Map then
-      local ok, err = ns.Map.ShowNpc(state.npc.id)
-      if not ok and err then UIErrorsFrame:AddMessage("Woogle: " .. err, 1, 0.5, 0) end
-    elseif state.view == "mobs" and state.mob and ns.Map then
-      local ok, err
-      if state.mob.kind == "obj" then ok, err = ns.Map.ShowObject(state.mob.id) else ok, err = ns.Map.ShowNpc(state.mob.id) end
-      if not ok and err then UIErrorsFrame:AddMessage("Woogle: " .. err, 1, 0.5, 0) end
-    elseif state.item and IsModifiedClick("CHATLINK") then
-      ChatEdit_InsertLink(itemLink(state.item))
-    end
-  end)
+  header:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+  header:SetScript("OnClick", headerClick)
   header:Hide()
   frame.header = header
 

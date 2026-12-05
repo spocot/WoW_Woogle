@@ -86,6 +86,29 @@ Forever build.
 23. **Loot pools for world drops** (M–L, two sessions; after the sync beta). Every source of a
     world drop, without pruning and with less data than now. Designed 2026-12-04.
 
+    **Built (branch `feature/loot-pools`)**, with these changes from the design below:
+    - Pools are tables **10+** mobs roll on (308 pools). Below that, shared tables are mostly a few
+      bosses with a 100% roll (Zul'Gurub, Ruins of Ahn'Qiraj), which belong under Dropped by.
+    - Mobs live only in the pool row (`P[id][5]`), not in a new NPC field: the NPC side
+      (`DB.GetNpcPools`) scans the 308 pool strings, which is cheap.
+    - The World drop list is its own **tab** next to Dropped by, listing every mob of the item's pools
+      (with distance, zone filter and your own rates), rather than one row per pool that opens a list.
+      The NPCs view does use pool rows ("Also rolls on: ..."), which list the pool's items.
+    - **Pruning is off.** What is left after pools (146,000 direct pairs; cloth and gems sit in
+      1,700 mobs' own loot) costs about 1 MB, so every source is kept: 9.6 MB of data in all, against
+      8.9 MB with pruning before.
+    - Your loot from a pool's mob shows in the World drop list (not as "recorded only").
+    - **Loot counted per pool** (item 4 below), built without new recording or sync changes: the
+      recorder already counts corpses and items per mob, and sync already shares those per-mob
+      counts (including kills with nothing on them). `Core/DB.lua` sums them over an item's pool
+      mobs when you look it up: seen, corpses, and how many sightings the Classic chances expect.
+      Their ratio, pulled towards 1 by 5 expected sightings (`DB.POOL_PRIOR`), scales every row of
+      the World drop list once 3 sightings were expected (`DB.POOL_MIN_EXPECTED`): your kills
+      first (blue), else with other players' (teal, "players needed" option). Per-mob own rates no
+      longer apply to world drops (1 drop in 10 corpses read as 10%). Loot recorded before pools
+      existed counts too. `DB.GetPoolStats` does the same over all of a pool's items (NPC view pool
+      row tooltip).
+
     *Why the data balloons.* CMaNGOS doesn't give each mob its own random greens: a mob's loot
     says "5% to roll once on reference table 60193", and that table holds about 300 level 30-35
     greens. `build.mjs` (`resolve`) expands every such roll into item-mob pairs. Measured on the
