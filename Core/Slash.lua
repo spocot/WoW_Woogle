@@ -1,5 +1,6 @@
 -- /woogle <item name | item link | item id>   prints where an item comes from
 -- /woogle npc <name or title>                   opens the NPCs view
+-- /woogle zone [name]                           opens the Zones view (no name: the zone you are in)
 -- /woogle stats                               data counts
 local ADDON, ns = ...
 local DB, Search = ns.DB, ns.Search
@@ -274,7 +275,7 @@ end
 local function handler(input)
   input = (input or ""):gsub("^%s+", ""):gsub("%s+$", "")
   if input == "help" then
-    msg("usage: /woogle [item name|link|id] opens the window  |  /woogle loot [mob] opens My Loot  |  /woogle quest <name> opens Quests  |  /woogle npc <name> opens NPCs  |  /woogle chat <query> or chat quest <name> prints to chat  |  /woogle stats  |  /woogle recorder  |  /woogle minimap shows or hides the minimap button  |  /woogle reset restores the window's default size and position  |  /woogle options opens the options  |  /woogle sync shows what other players shared")
+    msg("usage: /woogle [item name|link|id] opens the window  |  /woogle loot [mob] opens My Loot  |  /woogle quest <name> opens Quests  |  /woogle npc <name> opens NPCs  |  /woogle zone [name] opens Zones (your zone without a name)  |  /woogle chat <query> or chat quest <name> prints to chat  |  /woogle stats  |  /woogle recorder  |  /woogle minimap shows or hides the minimap button  |  /woogle reset restores the window's default size and position  |  /woogle options opens the options  |  /woogle sync shows what other players shared")
     return
   end
   local syncArgs = input:match("^sync%s*(.*)$")
@@ -331,6 +332,11 @@ local function handler(input)
     if not ns.MinimapButton then msg("the minimap button is not available") return end
     local shown = ns.MinimapButton.Toggle()
     msg(shown and "minimap button shown" or "minimap button hidden (/woogle minimap shows it again)")
+    return
+  end
+  local zoneQuery = input == "zone" and "" or input:match("^zone%s+(.+)$")
+  if zoneQuery then
+    if ns.UI and ns.UI.OpenZones then ns.UI.OpenZones(zoneQuery) else msg("the window is not available") end
     return
   end
   local npcQuery = input:match("^npc%s*(.*)$")

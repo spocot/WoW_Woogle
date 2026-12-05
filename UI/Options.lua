@@ -17,7 +17,7 @@ Options.DEFAULTS = {
   tipOther = true,             -- "Fished" / "Found in" when nothing drops or sells the item
   tipEvent = true,             -- "Only during Hallow's End"
   -- window
-  openView = "last",           -- "last" | "items" | "mobs" | "quests" | "npcs"
+  openView = "last",           -- "last" | "items" | "mobs" | "quests" | "npcs" | "zones"
   scale = 1,
   escapeCloses = true,
   -- recorder
@@ -162,7 +162,7 @@ function Options.BuildPanel()
     { default = true }, minimapShown,
     function(v) if ns.MinimapButton and minimapShown() ~= v then ns.MinimapButton.Toggle() end end)
   addControl("dropdown", "openView", "Open on", "Which view the window opens on from the minimap button or /woogle.",
-    { choices = { { "last", "The last one used" }, { "items", "Items" }, { "mobs", "My Loot" }, { "quests", "Quests" }, { "npcs", "NPCs" } } })
+    { choices = { { "last", "The last one used" }, { "items", "Items" }, { "mobs", "My Loot" }, { "quests", "Quests" }, { "npcs", "NPCs" }, { "zones", "Zones" } } })
   addControl("slider", "scale", "Window scale", "Size of the Woogle window.",
     { min = 0.7, max = 1.3, step = 0.05, fmt = function(v) return string.format("%d%%", math.floor(v * 100 + 0.5)) end })
   addControl("check", "escapeCloses", "Close with Escape", "Pressing Escape closes the Woogle window.")

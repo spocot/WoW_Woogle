@@ -16,7 +16,7 @@ local SIDEBAR_W = 270            -- default sidebar width; drag the divider to c
 local SIDEBAR_MIN, DETAILS_MIN = 180, 440
 local PAD_L, PAD_R, GAP = 20, 20, 16 -- window edge, window edge, sidebar-to-details gap
 local TAB_H, TAB_GAP = 22, 4
-local RESULT_RIGHT_W = { items = 72, mobs = 78, quests = 104 } -- right-hand text in result rows
+local RESULT_RIGHT_W = { items = 72, mobs = 78, quests = 104, zones = 74 } -- right-hand text in result rows
 local HISTORY_MAX = 50
 local RESULT_H = 20
 local SOURCE_H = 22
@@ -42,6 +42,12 @@ local KINDS = { -- `npcLabel`: the NPCs view
   { key = "de", label = "Disenchants" },
   { key = "defrom", label = "Disenchanted from" },
   { key = "quests", label = "Quests", npcLabel = "Quests" },
+  -- the Zones view (`zoneLabel`): a zone's quests, mobs, NPCs with a role, herbs/veins/chests, fish
+  { key = "zquests", zoneLabel = "Quests" },
+  { key = "zmobs", zoneLabel = "Mobs" },
+  { key = "znpcs", zoneLabel = "NPCs" },
+  { key = "zgather", zoneLabel = "Gathering" },
+  { key = "zfish", zoneLabel = "Fishing" },
 }
 -- The NPCs view (search any NPC; its drops, wares, trainer spells, quests). Its functions are
 -- defined further down; one table rather than many locals (Lua 5.1 allows 200 per file chunk).
@@ -49,6 +55,8 @@ local Npc = {}
 -- The Quests view's sidebar filters: your quest log (search within it, by zone and status) or all
 -- quests. One table, like Npc, to spare file-level locals.
 local QuestLog = {}
+-- The Zones view (a zone's or instance's quests, mobs, NPCs, herbs/veins/chests and fish).
+local Zone = {}
 -- Items-view tabs whose rows are other items (click opens that item) or disenchant groups
 local ITEM_LIST_KINDS = { found = true, contents = true, de = true, defrom = true }
 -- Column header labels per mode.
@@ -68,6 +76,11 @@ local COLUMN_LABELS = {
   npcloot = { name = "Item", level = "", zone = "Also from", chance = "Chance" },
   npcvend = { name = "Item", level = "Stock", zone = "Requires", chance = "Price" },
   trains = { name = "Spell", level = "Lvl", zone = "Skill", chance = "Cost" },
+  zquests = { name = "Quest", level = "Lvl", req = "Req", zone = "Starts at", chance = "Side" },
+  zmobs = { name = "Mob", level = "Lvl", zone = "Rank", dist = "Dist", chance = "" },
+  znpcs = { name = "NPC", level = "Lvl", zone = "Role", dist = "Dist", chance = "" },
+  zgather = { name = "Herb, vein or chest", level = "", zone = "Spawns here", dist = "Dist", chance = "" },
+  zfish = { name = "Catch", level = "", zone = "Where", chance = "Chance" },
   -- quest Details: no column header bar (each section row labels its own columns); Req column shown
   qdetail = { name = "", level = "", req = "", zone = "", chance = "" },
 }
@@ -111,7 +124,7 @@ end
 
 local frame
 local state = {
-  view = "items",            -- "items" | "mobs" | "quests" | "npcs"
+  view = "items",            -- "items" | "mobs" | "quests" | "npcs" | "zones"
   results = {},              -- current view's search results
   item = nil,                -- selected item (Items view)
   mob = nil,                 -- selected source (My Loot view): { kind = "npc"|"obj", id =, name = }
@@ -122,9 +135,12 @@ local state = {
   -- Quests sidebar: "log" (your quest log, searched and filtered here) or "all" (every quest);
   -- zone = one of the log's headers ("" all); status = "all" | "ready" | "active" (scope, status saved)
   questFilter = { scope = "log", zone = "", status = "all" },
+  zone = nil,                -- selected zone (Zones view), from DB.GetZone
+  zoneData = nil,            -- its lists, built once per selection (Zone.load)
+  zoneFilter = "all",        -- Zones sidebar filter: "all" | "zone" | "instance" | "city" (saved)
   kind = "drops",            -- current tab
-  kinds = { items = "drops", mobs = "drops", quests = "qdetail", npcs = "drops" },
-  query = "", queries = { items = "", mobs = "", quests = "", npcs = "" },
+  kinds = { items = "drops", mobs = "drops", quests = "qdetail", npcs = "drops", zones = "zquests" },
+  query = "", queries = { items = "", mobs = "", quests = "", npcs = "", zones = "" },
   all = {},                  -- every row of the current item/source and tab, enriched
   sources = {},              -- after filter + sort
   more = 0,
@@ -134,8 +150,10 @@ local state = {
             quests = { key = "chance", desc = false }, qdetail = { key = "order", desc = false },
             fish = { key = "chance", desc = true }, found = { key = "chance", desc = true }, contents = { key = "chance", desc = true },
             de = { key = "chance", desc = true }, defrom = { key = "chance", desc = true },
-            npcloot = { key = "chance", desc = true }, npcvend = { key = "name", desc = false }, trains = { key = "order", desc = false } },
-  filter = { zone = nil, text = "", hideFriendly = false, hideSoD = false, hideOtherFaction = false },
+            npcloot = { key = "chance", desc = true }, npcvend = { key = "name", desc = false }, trains = { key = "order", desc = false },
+            zquests = { key = "level", desc = false }, zmobs = { key = "level", desc = false }, znpcs = { key = "zone", desc = false },
+            zgather = { key = "name", desc = false }, zfish = { key = "chance", desc = true } },
+  filter = { zone = nil, text = "", hideFriendly = false, hideSoD = false, hideOtherFaction = false, hideDone = false },
   loot = { kind = "all", within = 0, sort = "recent" }, -- My Loot sidebar filters (saved)
   lootTotal = 0,             -- My Loot sources before filters
   history = {},              -- { view, id, mobKind, kind, query }, newest last
@@ -143,7 +161,7 @@ local state = {
 
 local function mode()
   if state.view == "mobs" then return state.kind == "vend" and "mobvend" or "mob" end
-  if state.view == "quests" then return state.kind end
+  if state.view == "quests" or state.view == "zones" then return state.kind end
   if state.view == "npcs" then
     if state.kind == "vend" then return "npcvend" end
     if state.kind == "trains" or state.kind == "quests" then return state.kind end
@@ -850,6 +868,10 @@ local function buildSources()
     if state.npc then Npc.rows(state.kind) end
     return
   end
+  if state.view == "zones" then
+    if state.zone then Zone.rows(state.kind) end
+    return
+  end
   if state.view == "items" and state.kind == "quests" then
     if not state.item then return end
     for i, r in ipairs(DB.QuestsForItem(state.item.id)) do state.all[i] = enrichQuestRef(r.id, nil, i, r.rel) end
@@ -924,7 +946,9 @@ local function applyFilterSort()
     local ok = true
     if itemsView and f.zone and not e.zones[f.zone] then ok = false end
     if ok and text and not e.lname:find(text, 1, true) then ok = false end
-    if ok and itemsView and f.hideFriendly and e.farmable == false then ok = false end
+    if ok and (itemsView or state.view == "zones") and f.hideFriendly and e.farmable == false and not e.isQuest then ok = false end
+    if ok and state.view == "zones" and f.hideDone and e.isQuest and e.status == "done" then ok = false end
+    if ok and state.view == "zones" and f.hideOtherFaction and e.isQuest and Zone.otherSide(e.quest) then ok = false end
     if ok and itemsView and f.hideSoD and e.isSoD then ok = false end
     if ok and itemsView and f.hideOtherFaction and e.otherFaction then ok = false end
     if ok then out[#out + 1] = e end
@@ -1078,7 +1102,8 @@ local function layoutSidebar()
   if frame.lootFilters then frame.lootFilters:SetShown(loot) end
   if frame.npcFilters then frame.npcFilters:SetShown(npcs) end
   if frame.questFilters then frame.questFilters:SetShown(quests) end
-  local h = (loot or npcs) and LOOT_FILTER_H or (quests and frame.questFilters and QuestLog.filterHeight()) or 0
+  if frame.zoneFilters then frame.zoneFilters:SetShown(state.view == "zones") end
+  local h = (loot or npcs or state.view == "zones") and LOOT_FILTER_H or (quests and frame.questFilters and QuestLog.filterHeight()) or 0
   -- the quest strip shrinks with its zone row (All quests), so its count stays above the results
   if frame.questFilters then frame.questFilters:SetHeight(QuestLog.filterHeight()) end
   frame.resultsPanel:ClearAllPoints()
@@ -1109,10 +1134,13 @@ local function refreshResults()
   for i = 1, list.visible do
     local row = list.rows[i]
     local r = state.results[i + offset]
-    row.item, row.src, row.questId, row.npcId = nil, nil, nil, nil
+    row.item, row.src, row.questId, row.npcId, row.zoneKey = nil, nil, nil, nil, nil
     row.right:SetWidth(rightW)
     if r and state.view == "npcs" then
       Npc.resultRow(row, r)
+      row:Show()
+    elseif r and state.view == "zones" then
+      Zone.resultRow(row, r)
       row:Show()
     elseif r and questsView and r.header then
       -- quest log heading (the log's zone headers, and "Your quest log (N)" on top)
@@ -1171,6 +1199,10 @@ local function refreshResults()
       or (state.query ~= "" and "Nothing you recorded matches." or "Nothing recorded matches these filters."))
     refreshLootFilters()
     frame.resultsEmpty:SetShown(total == 0)
+  elseif state.view == "zones" then
+    frame.resultsEmpty:SetText("No zone matches.")
+    frame.resultsEmpty:SetShown(total == 0)
+    Zone.refreshFilters()
   elseif state.view == "npcs" then
     frame.resultsEmpty:SetText((state.query == "" and state.npcFilter == "all")
       and "Type an NPC's name or title, or pick Vendors, Trainers or Quest givers above to list the nearest."
@@ -1258,6 +1290,8 @@ local function refreshSources()
     end
   elseif state.view == "npcs" then
     if state.npc then note = Npc.note(filtered) end
+  elseif state.view == "zones" then
+    if state.zone then note = Zone.note(filtered) end
   elseif state.view == "mobs" then
     if state.mob then
       if #state.all == 0 then note = "Nothing recorded of this kind."
@@ -1361,10 +1395,15 @@ local function updateFilterControls()
   local itemList = itemsView and ITEM_LIST_KINDS[state.kind]
   frame.zoneDropdown:SetShown(itemsView and not itemList)
   local cb = frame.hideFriendly
-  cb:SetShown(itemsView and not itemList and state.kind ~= "objs" and state.kind ~= "quests" and state.kind ~= "fish")
+  -- Zones: "Hide completed" on its quests, "Hide friendly" on its mobs and NPCs
+  local zoneCheck = state.view == "zones" and (state.kind == "zquests" or state.kind == "zmobs" or state.kind == "znpcs")
+  cb:SetShown((itemsView and not itemList and state.kind ~= "objs" and state.kind ~= "quests" and state.kind ~= "fish") or zoneCheck)
   if isRecipeMode() then
     cb.label:SetText("Hide SoD")
     cb:SetChecked(state.filter.hideSoD)
+  elseif mode() == "zquests" then
+    cb.label:SetText("Hide completed")
+    cb:SetChecked(state.filter.hideDone)
   elseif isVendorMode() then
     cb.label:SetText("Hide other faction")
     cb:SetChecked(state.filter.hideOtherFaction)
@@ -1372,6 +1411,9 @@ local function updateFilterControls()
     cb.label:SetText("Hide friendly")
     cb:SetChecked(state.filter.hideFriendly)
   end
+  -- Zones quests also get "Hide other faction" (the vendor lists' preference)
+  frame.hideOtherSide:SetShown(zoneCheck and state.kind == "zquests")
+  frame.hideOtherSide:SetChecked(state.filter.hideOtherFaction)
   local questsView = state.view == "quests"
   frame.nameFilter:SetShown(not questsView)
   frame.questText:SetShown(questsView and state.quest ~= nil and state.quest.text ~= nil)
@@ -1422,7 +1464,8 @@ local function layoutTabs(has, preferred)
   local x, rows = 0, 1
   for i, tab in ipairs(frame.tabs) do
     local k = KINDS[i]
-    local label = (state.view == "mobs" and k.mobLabel) or (state.view == "items" and k.label) or (state.view == "npcs" and k.npcLabel) or nil
+    local label = (state.view == "mobs" and k.mobLabel) or (state.view == "items" and k.label) or (state.view == "npcs" and k.npcLabel)
+      or (state.view == "zones" and k.zoneLabel) or nil
     local show = label ~= nil and has(tab.kind)
     if label then tab:SetText(label) end
     -- size each tab to its label so seven fit on narrow windows
@@ -1470,6 +1513,10 @@ local function currentEntry()
   if state.view == "npcs" then
     if not state.npc then return nil end
     return { view = "npcs", id = state.npc.id, kind = state.kind, query = state.query }
+  end
+  if state.view == "zones" then
+    if not state.zone then return nil end
+    return { view = "zones", id = state.zone.key, kind = state.kind, query = state.query }
   end
   if not state.item then return nil end
   return { view = "items", id = state.item.id, kind = state.kind, query = state.query }
@@ -1695,7 +1742,7 @@ local function questSearch(text)
   return Search.FindQuests(text, 60, faction)
 end
 
-local VIEW_HINT = { items = "Item name, link or id", mobs = "Mob, node, vendor or zone", quests = "Quest name or id", npcs = "NPC name or title" }
+local VIEW_HINT = { items = "Item name, link or id", mobs = "Mob, node, vendor or zone", quests = "Quest name or id", npcs = "NPC name or title", zones = "Zone or dungeon name" }
 
 -- Switch between the Items, My Loot and Quests views, keeping each view's search and selection.
 local function setView(view)
@@ -1723,6 +1770,10 @@ local function setView(view)
   elseif view == "npcs" then
     state.results = Npc.search(state.query)
     if state.npc then Npc.select(state.npc.id, true) else clearSelectionDisplay() refreshResults() end
+  elseif view == "zones" then
+    state.results = Zone.search(state.query)
+    local here = not state.zone and DB.CurrentZoneKey()
+    if state.zone or here then Zone.select(state.zone and state.zone.key or here, true) else clearSelectionDisplay() refreshResults() end
   else
     state.results = state.query ~= "" and Search.Find(state.query, 60) or {}
     if state.item then selectItem(state.item.id, true) else clearSelectionDisplay() refreshResults() end
@@ -1750,6 +1801,9 @@ local function goBack()
   elseif entry.view == "npcs" then
     state.results = Npc.search(state.query)
     Npc.select(entry.id, true)
+  elseif entry.view == "zones" then
+    state.results = Zone.search(state.query)
+    Zone.select(entry.id, true)
   else
     state.results = state.query ~= "" and Search.Find(state.query, 60) or {}
     selectItem(entry.id, true)
@@ -1771,6 +1825,13 @@ local function runSearch(text)
     refreshResults()
     local first = state.results[1]
     if first and (first.score == 3 or #state.results == 1) then selectQuest(first.id) end
+    return
+  end
+  if state.view == "zones" then
+    state.results = Zone.search(state.query)
+    refreshResults()
+    local first = state.results[1]
+    if first and state.query ~= "" and (first.score == 3 or #state.results == 1) then Zone.select(first.key) end
     return
   end
   if state.view == "npcs" then
@@ -1850,6 +1911,7 @@ local function applySidebarWidth()
   if frame.layoutLootFilters then frame.layoutLootFilters(w) end
   if frame.layoutNpcFilters then frame.layoutNpcFilters(w) end
   if frame.layoutQuestFilters then frame.layoutQuestFilters(w) end
+  if frame.layoutZoneFilters then frame.layoutZoneFilters(w) end
   frame.header:ClearAllPoints()
   frame.header:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD_L + w + GAP, -40)
   frame.header:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -PAD_R, -40)
@@ -1960,6 +2022,8 @@ local function restoreLayout()
   state.loot.within = ui.lootWithin or state.loot.within
   state.loot.sort = ui.lootSort or state.loot.sort
   state.npcFilter = ui.npcFilter or state.npcFilter
+  state.zoneFilter = ui.zoneFilter or state.zoneFilter
+  state.filter.hideDone = ui.hideDone and true or false
   state.questFilter.scope = ui.questScope or state.questFilter.scope
   state.questFilter.status = ui.questStatus or state.questFilter.status
 end
@@ -1972,6 +2036,7 @@ local function savePrefs()
   ui.hideOtherFaction = state.filter.hideOtherFaction
   ui.lootKind, ui.lootWithin, ui.lootSort = state.loot.kind, state.loot.within, state.loot.sort
   ui.npcFilter = state.npcFilter
+  ui.zoneFilter, ui.hideDone = state.zoneFilter, state.filter.hideDone
   ui.questScope, ui.questStatus = state.questFilter.scope, state.questFilter.status
 end
 
@@ -2617,6 +2682,18 @@ end
 
 -- The header (selected item, mob, quest or NPC). Click: the map (or link an item); right-click
 -- crosses between My Loot and NPCs for the same NPC. File-level, not in build() (upvalue limit).
+-- The filter row's checkbox: what it hides depends on the list (SoD recipes, other-faction
+-- vendors, completed quests in a zone, else friendly mobs). File-level, not in build().
+local function filterCheckClick(self)
+  local on = self:GetChecked() and true or false
+  if isRecipeMode() then state.filter.hideSoD = on
+  elseif isVendorMode() then state.filter.hideOtherFaction = on
+  elseif mode() == "zquests" then state.filter.hideDone = on
+  else state.filter.hideFriendly = on end
+  savePrefs()
+  rebuildSourceView(true)
+end
+
 local function headerClick(_, button)
   if button == "RightButton" then
     if state.view == "mobs" and state.mob and state.mob.kind == "npc" then Npc.open(state.mob.id)
@@ -2632,6 +2709,8 @@ local function headerClick(_, button)
     if ok == false and err then UIErrorsFrame:AddMessage("Woogle: " .. err, 1, 0.5, 0) end
   elseif state.view == "mobs" and state.mob and state.mob.kind == "fish" then
     openZoneMap(state.mob.id)
+  elseif state.view == "zones" and state.zone then
+    openZoneMap(state.zone.uiMap) -- an instance opens the map of the zone outside it
   elseif state.view == "npcs" and state.npc and ns.Map then
     local ok, err = ns.Map.ShowNpc(state.npc.id)
     if not ok and err then UIErrorsFrame:AddMessage("Woogle: " .. err, 1, 0.5, 0) end
@@ -2739,6 +2818,247 @@ function Npc.refreshFilters()
   nf.count:SetText(n == 0 and "" or (n .. (n == 1 and " NPC" or " NPCs") .. (nearest and ", nearest first" or "")))
 end
 
+---------------------------------------------------------------- Zones view
+-- Pick a zone (or a dungeon or raid) in the sidebar, lowest level first with the zone you are in
+-- on top; its tabs list its quests, mobs, NPCs with a role, herbs/veins/chests and fish.
+Zone.FILTERS = { { "all", "All zones" }, { "zone", "Zones" }, { "instance", "Dungeons & raids" }, { "city", "Cities & battlegrounds" } }
+Zone.KIND_SHORT = { city = "City", battleground = "PvP", instance = "Instance" }
+Zone.ICON = "Interface\\Icons\\INV_Misc_Map_01"
+Zone.ICON_INSTANCE = "Interface\\Icons\\INV_Misc_Key_04"
+Zone.FLIGHT = { "Flight Master", "Gryphon Master", "Wind Rider Master", "Hippogryph Master", "Bat Handler" }
+
+-- "30-40" (cities and battlegrounds have no level range: "")
+function Zone.levelText(z)
+  if not z or z.kind == "city" or z.kind == "battleground" or not z.minLevel then return "" end
+  return z.minLevel == z.maxLevel and tostring(z.minLevel) or (z.minLevel .. "-" .. z.maxLevel)
+end
+
+-- Zones matching every word of the text and the sidebar filter; the one you are in first.
+function Zone.search(text)
+  local here = DB.CurrentZoneKey()
+  local f = state.zoneFilter
+  local q = string.lower((text or ""):match("^%s*(.-)%s*$"))
+  local words = {}
+  for w in q:gmatch("%S+") do words[#words + 1] = w end
+  local out, mine = {}, nil
+  for _, z in ipairs(DB.GetZones()) do
+    local ok = f == "all" or z.kind == f or (f == "city" and z.kind == "battleground")
+    if ok then for _, w in ipairs(words) do if not z.lname:find(w, 1, true) then ok = false break end end end
+    if ok then
+      local r = { key = z.key, zone = z, name = z.name, here = z.key == here, score = (q ~= "" and z.lname == q) and 3 or 1 }
+      if r.here then mine = r else out[#out + 1] = r end
+    end
+  end
+  if mine then table.insert(out, 1, mine) end
+  return out
+end
+
+function Zone.resultRow(row, r)
+  local z = r.zone
+  row.zoneKey = r.key
+  local lv = Zone.levelText(z)
+  row.left:SetText((r.here and "|cff33ff99> |r" or "") .. z.name .. (lv ~= "" and (" |cff888888[" .. lv .. "]|r") or ""))
+  row.right:SetText("|cff888888" .. (Zone.KIND_SHORT[z.kind] or (z.quests .. " quests")) .. "|r")
+  if state.zone and state.zone.key == r.key then row:LockHighlight() else row:UnlockHighlight() end
+end
+
+function Zone.tooltip(key)
+  local z = DB.GetZone(key)
+  if not z then return end
+  GameTooltip:SetText(z.name, 1, 0.82, 0)
+  local lv = Zone.levelText(z)
+  GameTooltip:AddLine(DB.ZONE_KIND[z.kind] .. (lv ~= "" and ("  ·  level " .. lv) or ""), 0.8, 0.8, 0.8)
+  if z.kind == "instance" and z.uiMap then GameTooltip:AddLine("Entrance in " .. DB.GetMapName(z.uiMap), 0.8, 0.8, 0.8) end
+  GameTooltip:AddLine(string.format("%d quests  ·  %d mobs  ·  %d NPCs with a role", z.quests, z.mobs, z.npcs - z.mobs), 1, 1, 1)
+  if key == DB.CurrentZoneKey() then GameTooltip:AddLine("You are here", 0.2, 1, 0.6) end
+end
+
+-- What an NPC does, for the NPCs tab's Role column
+function Zone.role(n)
+  local tr = DB.GetTrainer(n.id)
+  if tr then return tr.label end
+  local sub = n.subName or ""
+  for _, f in ipairs(Zone.FLIGHT) do if sub:find(f, 1, true) then return "|cff66ccffFlight master|r" end end
+  if sub ~= "" then return sub end
+  if DB.IsVendor(n.id) then return "Vendor" end
+  if DB.IsQuestGiver(n.id) then return "Quest giver" end
+  return ""
+end
+
+-- The selected zone's lists: quests, mobs (no role), NPCs with a role, objects with loot
+function Zone.load(z)
+  local d = { quests = DB.ZoneQuests(z.key), mobs = {}, npcs = {}, nodes = {} }
+  for _, id in ipairs(DB.ZoneNpcs(z.key)) do
+    local n = DB.GetNpc(id)
+    if n and n.hasNpcFunction then d.npcs[#d.npcs + 1] = id else d.mobs[#d.mobs + 1] = id end
+  end
+  for _, id in ipairs(DB.ZoneObjects(z.key)) do if DB.ObjectHasLoot(id) then d.nodes[#d.nodes + 1] = id end end
+  state.zoneData = d
+end
+
+function Zone.hasKind(kind)
+  local d = state.zoneData
+  if not d then return false end
+  if kind == "zquests" then return #d.quests > 0 end
+  if kind == "zmobs" then return #d.mobs > 0 end
+  if kind == "znpcs" then return #d.npcs > 0 end
+  if kind == "zgather" then return #d.nodes > 0 end
+  if kind == "zfish" then return #DB.ZoneFishing(state.zone.key) > 0 end
+  return false
+end
+
+-- Show a zone (Zones view). Records the previous selection for the back button unless restoring.
+function Zone.select(key, restoring)
+  if not restoring and (not state.zone or state.zone.key ~= key) then pushHistory() end
+  local z = DB.GetZone(key)
+  state.zone = z
+  updateBackButton()
+  if not z then
+    state.zoneData = nil
+    clearSelectionDisplay()
+    refreshResults()
+    return
+  end
+  Zone.load(z)
+  local d = state.zoneData
+  frame.header:Show()
+  frame.header.icon:SetTexture(z.kind == "instance" and Zone.ICON_INSTANCE or Zone.ICON)
+  frame.header.name:SetText(z.name)
+  local parts = {}
+  local lv = Zone.levelText(z)
+  if lv ~= "" then parts[#parts + 1] = "Level " .. lv end
+  parts[#parts + 1] = DB.ZONE_KIND[z.kind] .. ((z.kind == "instance" and z.uiMap) and (" in " .. DB.GetMapName(z.uiMap)) or "")
+  parts[#parts + 1] = string.format("%d quests  ·  %d mobs  ·  %d NPCs", #d.quests, #d.mobs, #d.npcs)
+  if key == DB.CurrentZoneKey() then parts[#parts + 1] = "|cff33ff99you are here|r" end
+  frame.header.info:SetText(table.concat(parts, "  ·  ") .. (z.uiMap and "  |cff888888click: map|r" or ""))
+  selectKind(layoutTabs(Zone.hasKind, state.kind))
+  refreshResults()
+end
+
+-- True for a quest only the other faction can take (side 1 Alliance, 2 Horde, 0 both).
+function Zone.otherSide(q)
+  if not q or (q.side or 0) == 0 then return false end
+  local faction = UnitFactionGroup and UnitFactionGroup("player") or nil
+  local mine = faction == "Alliance" and 1 or faction == "Horde" and 2 or nil
+  return mine ~= nil and q.side ~= mine
+end
+
+-- The Quests tab's second checkbox, after the first one's label. Built here, not in build()
+-- (upvalue limit).
+function Zone.buildSideCheck(first)
+  local cb = CreateFrame("CheckButton", nil, first:GetParent(), "UICheckButtonTemplate")
+  cb:SetSize(24, 24)
+  cb:SetPoint("LEFT", first.label, "RIGHT", 10, 0)
+  cb.label = cb:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+  cb.label:SetPoint("LEFT", cb, "RIGHT", 2, 0)
+  cb.label:SetText("Hide other faction")
+  cb:SetScript("OnClick", function(self)
+    state.filter.hideOtherFaction = self:GetChecked() and true or false
+    savePrefs()
+    rebuildSourceView(true)
+  end)
+  cb:Hide()
+  return cb
+end
+
+-- Rows of the selected zone's tab (buildSources)
+function Zone.rows(kind)
+  local d, z = state.zoneData, state.zone
+  if not d then return end
+  local from = playerPosition()
+  local function add(e) e.zones = {} state.all[#state.all + 1] = e end
+  if kind == "zquests" then
+    for i, qid in ipairs(d.quests) do
+      -- the Starts at column: its first NPC, object or item
+      local q, giver = DB.GetQuest(qid), ""
+      if q then
+        local n = q.starts.npcs[1] and DB.GetNpc(q.starts.npcs[1])
+        local o = not n and q.starts.objects[1] and DB.GetObject(q.starts.objects[1])
+        local it = not n and not o and q.starts.items and q.starts.items[1] and DB.GetItem(q.starts.items[1])
+        giver = (n and n.name) or (o and o.name) or (it and it.name) or ""
+      end
+      add(enrichQuestRef(qid, giver, i))
+    end
+  elseif kind == "zmobs" or kind == "znpcs" then
+    for _, id in ipairs(kind == "zmobs" and d.mobs or d.npcs) do
+      local e = enrich({ id = id, chance = 0 }, false, from)
+      local n = e.entity
+      if kind == "zmobs" then
+        e.zone = (n and n.rankName ~= "") and ("|cffff8800" .. n.rankName .. "|r") or ""
+        e.zoneSort = tostring(n and n.rank or 0)
+      else
+        e.zone = n and Zone.role(n) or ""
+        e.zoneSort = (e.zone:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
+      end
+      e.chance, e.rightText = 0, ""
+      add(e)
+    end
+  elseif kind == "zgather" then
+    for _, id in ipairs(d.nodes) do
+      local e = enrich({ id = id, chance = 0 }, true, from)
+      local pts = z.kind ~= "instance" and e.entity and e.entity.spawns and e.entity.spawns[z.uiMap]
+      local n = pts and #pts or 0
+      e.zone, e.zoneSort = n > 0 and tostring(n) or "", string.format("%05d", n)
+      e.chance, e.rightText = 0, ""
+      add(e)
+    end
+  elseif kind == "zfish" then
+    for _, f in ipairs(DB.ZoneFishing(z.key)) do
+      local e = enrichItemRef({ id = f.id, chance = f.chance, quest = f.quest })
+      e.zone, e.zoneSort, e.level, e.levelText = f.areaName or "", f.areaName or "", 0, ""
+      add(e)
+    end
+  end
+end
+
+function Zone.note(filtered)
+  local k, n = state.kind, #state.all
+  if n == 0 then return "Nothing known of this kind here." end
+  if k == "zquests" then
+    local done = 0
+    for _, e in ipairs(state.all) do if e.status == "done" then done = done + 1 end end
+    return string.format("%d quests%s%s. Click one to open it in the Quests view.", n, filtered,
+      done > 0 and (", " .. done .. " completed") or "")
+  end
+  if k == "zmobs" then return string.format("%d mobs%s. Click one to show it on the map; right-click opens it in NPCs.", n, filtered) end
+  if k == "znpcs" then
+    return string.format("%d NPCs%s: vendors, trainers, flight masters, quest givers. Click one to show it on the map; right-click opens it in NPCs.", n, filtered)
+  end
+  if k == "zgather" then return string.format("%d herbs, veins and chests%s. Click one to show where it spawns.", n, filtered) end
+  return string.format("%d catches%s (each where its chance is best). Click one to look it up.", n, filtered)
+end
+
+-- Sidebar filter (All zones, Zones, Dungeons & raids, Cities & battlegrounds) and the count
+function Zone.buildFilters()
+  local zf = CreateFrame("Frame", nil, frame)
+  zf:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD_L, -74)
+  zf:SetSize(SIDEBAR_W, LOOT_FILTER_H)
+  zf.kind = makeChoiceDropdown(zf, Zone.FILTERS, function() return state.zoneFilter end, function(v)
+    state.zoneFilter = v
+    savePrefs()
+    state.results = Zone.search(state.query)
+    FauxScrollFrame_SetOffset(frame.results.scroll, 0)
+    refreshResults()
+  end)
+  zf.kind:SetPoint("TOPLEFT", zf, "TOPLEFT", 0, 0)
+  zf.count = zf:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+  zf.count:SetPoint("BOTTOMLEFT", zf, "BOTTOMLEFT", 4, 6)
+  function frame.layoutZoneFilters(w)
+    zf:SetWidth(w)
+    zf.kind:SetWidth(w)
+  end
+  zf:Hide()
+  frame.zoneFilters = zf
+end
+
+function Zone.refreshFilters()
+  local zf = frame.zoneFilters
+  if not zf then return end
+  zf.kind:Refresh()
+  local n = #state.results
+  zf.count:SetText(n == 0 and "" or (n .. (n == 1 and " zone" or " zones") .. ", lowest level first"))
+end
+
 -- Showing the window refreshes it; so does closing a loot or merchant window while it is open;
 -- moving zones updates distances; a new resolution or UI scale changes how big the window may be.
 local function wireWindowEvents()
@@ -2753,7 +3073,12 @@ local function wireWindowEvents()
   end)
   local zoneWatch = CreateFrame("Frame")
   for _, ev in ipairs({ "ZONE_CHANGED", "ZONE_CHANGED_NEW_AREA", "ZONE_CHANGED_INDOORS" }) do zoneWatch:RegisterEvent(ev) end
-  zoneWatch:SetScript("OnEvent", function() if frame:IsShown() then updateDistances() end end)
+  zoneWatch:SetScript("OnEvent", function()
+    if not frame:IsShown() then return end
+    updateDistances()
+    -- the Zones list marks and leads with the zone you are in
+    if state.view == "zones" then state.results = Zone.search(state.query) refreshResults() end
+  end)
   -- the recorder files loot as the window opens (LOOT_READY) and stock while the merchant is open
   local lootWatch = CreateFrame("Frame")
   for _, ev in ipairs({ "LOOT_CLOSED", "MERCHANT_CLOSED" }) do lootWatch:RegisterEvent(ev) end
@@ -2791,13 +3116,18 @@ local function resultRowClick(row, button)
     if row.npcId and Npc.hasLoot(row.npcId) then Npc.openLoot(row.npcId) return end
   end
   if row.npcId then Npc.select(row.npcId)
+  elseif row.zoneKey then Zone.select(row.zoneKey)
   elseif row.questId then selectQuest(row.questId)
   elseif row.src then selectMob(row.src.kind, row.src.id)
   elseif row.item then selectItem(row.item.id) end
 end
 
 local function resultRowEnter(row)
-  if row.npcId then
+  if row.zoneKey then
+    GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+    Zone.tooltip(row.zoneKey)
+    GameTooltip:Show()
+  elseif row.npcId then
     GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
     sourceTooltip({ id = row.npcId, dist = row.npcDist, distMap = row.npcDistMap, inNpcView = true })
     if Npc.hasLoot(row.npcId) then GameTooltip:AddLine("Right-click: your loot from it (My Loot)", 0.5, 0.8, 1) end
@@ -2996,12 +3326,12 @@ local function build()
   local close = CreateFrame("Button", nil, frame, "UIPanelCloseButton")
   close:SetPoint("TOPRIGHT", -6, -6)
 
-  -- view switch: Items | My Loot | Quests | NPCs
+  -- view switch: Items | My Loot | Quests | NPCs | Zones
   frame.viewButtons = {}
   local prevView
-  for _, v in ipairs({ { "items", "Items" }, { "mobs", "My Loot" }, { "quests", "Quests" }, { "npcs", "NPCs" } }) do
+  for _, v in ipairs({ { "items", "Items" }, { "mobs", "My Loot" }, { "quests", "Quests" }, { "npcs", "NPCs" }, { "zones", "Zones" } }) do
     local b = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-    b:SetSize(64, 20)
+    b:SetSize(60, 20) -- five fit left of the title at the window's minimum width
     b:SetText(v[2])
     b.view = v[1]
     if prevView then b:SetPoint("LEFT", prevView, "RIGHT", 4, 0) else b:SetPoint("TOPLEFT", 18, -14) end
@@ -3234,18 +3564,9 @@ local function build()
   hideFriendly.label = hideFriendly:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
   hideFriendly.label:SetPoint("LEFT", hideFriendly, "RIGHT", 2, 0)
   hideFriendly.label:SetText("Hide friendly")
-  hideFriendly:SetScript("OnClick", function(self)
-    if isRecipeMode() then
-      state.filter.hideSoD = self:GetChecked() and true or false
-    elseif isVendorMode() then
-      state.filter.hideOtherFaction = self:GetChecked() and true or false
-    else
-      state.filter.hideFriendly = self:GetChecked() and true or false
-    end
-    savePrefs()
-    rebuildSourceView(true)
-  end)
+  hideFriendly:SetScript("OnClick", filterCheckClick)
   frame.hideFriendly = hideFriendly
+  frame.hideOtherSide = Zone.buildSideCheck(hideFriendly)
 
   -- column headers
   local colRow = buildColumnHeaders(filterRow)
@@ -3291,6 +3612,7 @@ local function build()
   buildLootFilters()
   Npc.buildFilters()
   QuestLog.buildFilters()
+  Zone.buildFilters()
   restoreLayout()
   applySidebarWidth()
   layoutSidebar()
@@ -3336,6 +3658,19 @@ function UI.OpenNpcs(query)
   setSearchText(query or "")
   runSearch(query or "")
   if not query or query == "" then frame.search:SetFocus() end
+end
+
+-- The Zones view: a zone by name, or with no name the zone you are in
+function UI.OpenZones(query)
+  if not frame then build() end
+  frame:Show()
+  setView("zones")
+  setSearchText(query or "")
+  runSearch(query or "")
+  if not query or query == "" then
+    local here = DB.CurrentZoneKey()
+    if here then Zone.select(here) end
+  end
 end
 
 function UI.OpenLoot(query)

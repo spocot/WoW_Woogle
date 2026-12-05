@@ -1523,6 +1523,206 @@ function DB.FormatDistance(d)
   return string.format("%dk yd", math.floor(d / 1000 + 0.5))
 end
 
+---------------------------------------------------------------- zones (the Zones view)
+-- A zone is a map (zone, city or battleground: key = its uiMap) or an instance (dungeon or raid:
+-- key = -(its area id); areas that are aliases of one instance share it). Built once on first use
+-- from the spawn strings and quest zones: NPCs, objects and quests per zone.
+local CONTINENTS = { [947] = true, [1414] = true, [1415] = true, [1463] = true, [1464] = true }
+local CITIES = { [1453] = true, [1454] = true, [1455] = true, [1456] = true, [1457] = true, [1458] = true }
+local BATTLEGROUNDS = { [1459] = true, [1460] = true, [1461] = true }
+DB.ZONE_KIND = { zone = "Zone", city = "City", battleground = "Battleground", instance = "Dungeon or raid" }
+local zoneIdx
+
+-- the value at fraction p (0..1) of { { value, weight }, ... } (sorted in place), weights summed
+local function quantile(list, p)
+  if #list == 0 then return nil end
+  table.sort(list, function(a, b) return a[1] < b[1] end)
+  local total = 0
+  for _, x in ipairs(list) do total = total + x[2] end
+  local acc = 0
+  for _, x in ipairs(list) do
+    acc = acc + x[2]
+    if acc >= p * total then return x[1] end
+  end
+  return list[#list][1]
+end
+
+local function zoneIndex()
+  if zoneIdx then return zoneIdx end
+  local idx = { list = {}, byKey = {}, npcs = {}, objs = {}, quests = {}, fish = {}, points = {} }
+  -- maps: one per name (Zephras Isle has two map ids), the smallest id
+  local mapByName = {}
+  for uiMap, name in pairs(data.uiMapNames) do
+    if not CONTINENTS[uiMap] and (not mapByName[name] or uiMap < mapByName[name]) then mapByName[name] = uiMap end
+  end
+  local function mapKey(uiMap) local name = data.uiMapNames[uiMap] return name and mapByName[name] or uiMap end
+  -- instances: one per name (Dire Maul, Scholomance and Stratholme have several area ids and
+  -- tables), keyed by its smallest area id; an instance named like a map (a battleground) is that map
+  local instByName = {}
+  for area, t in pairs(data.instances) do
+    if not instByName[t[1]] or area < instByName[t[1]] then instByName[t[1]] = area end
+  end
+  local function instanceKey(name) return mapByName[name] or (instByName[name] and -instByName[name]) end
+  local function add(bucket, key, id)
+    local l = bucket[key]
+    if not l then l = {} bucket[key] = l end
+    l[#l + 1] = id
+  end
+  -- "uiMap:x,y|...;i<area>" -> every zone key the spawns touch, once each; `points` (NPCs) counts
+  -- the spawn points per zone ([key][id]), so a zone's level range follows what you meet there
+  local function spread(bucket, id, spawns, points)
+    if not spawns then return end
+    local seen = {}
+    for token in gmatch(spawns, "[^;]+") do
+      local m, pts = token:match("^(%d+):(.*)$")
+      local key = m and mapKey(tonumber(m))
+      if not key then
+        local area = tonumber(token:match("^i(%d+)$") or "")
+        local t = area and data.instances[area]
+        key = area and ((t and instanceKey(t[1])) or -area)
+        pts = ""
+      end
+      if key then
+        if not seen[key] then seen[key] = true add(bucket, key, id) end
+        if points then
+          local byId = points[key]
+          if not byId then byId = {} points[key] = byId end
+          local _, bars = (pts or ""):gsub("|", "")
+          byId[id] = (byId[id] or 0) + bars + 1
+        end
+      end
+    end
+  end
+  for id, row in pairs(data.npcs) do spread(idx.npcs, id, row[5], idx.points) end
+  for id, row in pairs(data.objects) do spread(idx.objs, id, row[2]) end
+  -- a quest belongs to its zone map, or to the dungeon its zone names (dungeon quests carry the
+  -- map of the zone outside as their map)
+  for id, row in pairs(data.quests) do
+    local key = (row[6] and instanceKey(row[6])) or (row[7] and mapKey(row[7]))
+    if key and (key < 0 or not CONTINENTS[key]) then add(idx.quests, key, id) end
+  end
+  for _, l in pairs(idx.quests) do table.sort(l) end
+  -- level range: the middle of its hostile mobs' levels (no vendor role, friendly to nobody;
+  -- level 2 to 63, which leaves out critters, triggers and placeholder levels), else of its quests'
+  local function levelRange(key, inInstance)
+    local lo, hi = {}, {}
+    local pts = idx.points[key] or {}
+    for _, n in ipairs(idx.npcs[key] or {}) do
+      local row = data.npcs[n]
+      local a, b = row[2] or 0, row[3] or row[2] or 0
+      -- inside an instance spawns are not listed by point: each mob counts once
+      local w = inInstance and 1 or (pts[n] or 1)
+      -- (world-event mobs, such as invasions at 60 all over, are left out: row[11] = event id; so
+      -- are elites and rares outside instances: a zone's range is its normal mobs')
+      if not row[8] and not row[11] and a >= 2 and b <= 63 and (inInstance or (row[4] or 0) == 0) then
+        lo[#lo + 1] = { a, w } hi[#hi + 1] = { b, w }
+      end
+    end
+    if #lo < 4 then
+      lo, hi = {}, {}
+      for _, q in ipairs(idx.quests[key] or {}) do
+        local lv = data.quests[q][2] or 0
+        if lv > 0 then lo[#lo + 1] = { lv, 1 } hi[#hi + 1] = { lv, 1 } end
+      end
+    end
+    local p = inInstance and 0.05 or 0.1
+    return quantile(lo, p), quantile(hi, 1 - p)
+  end
+  local function record(z)
+    local n, mobs = idx.npcs[z.key] or {}, 0
+    for _, id in ipairs(n) do if floor((data.npcs[id][8] or 0) / 4) % 2 == 0 then mobs = mobs + 1 end end
+    z.quests, z.npcs, z.mobs, z.objects = #(idx.quests[z.key] or {}), #n, mobs, #(idx.objs[z.key] or {})
+    z.minLevel, z.maxLevel = levelRange(z.key, z.kind == "instance")
+    z.lname = string.lower(z.name)
+    idx.list[#idx.list + 1] = z
+    idx.byKey[z.key] = z
+  end
+  for uiMap, name in pairs(data.uiMapNames) do
+    if not CONTINENTS[uiMap] and (idx.npcs[uiMap] or idx.quests[uiMap]) then
+      record({ key = uiMap, uiMap = uiMap, name = name,
+               kind = CITIES[uiMap] and "city" or BATTLEGROUNDS[uiMap] and "battleground" or "zone" })
+    end
+  end
+  for name, area in pairs(instByName) do
+    if not mapByName[name] and (idx.npcs[-area] or idx.quests[-area]) then
+      record({ key = -area, area = area, name = name, kind = "instance", uiMap = data.instances[area][2] })
+    end
+  end
+  table.sort(idx.list, function(a, b)
+    if (a.minLevel or 99) ~= (b.minLevel or 99) then return (a.minLevel or 99) < (b.minLevel or 99) end
+    if a.name ~= b.name then return a.name < b.name end
+    return a.key < b.key
+  end)
+  zoneIdx = idx
+  return idx
+end
+
+-- Every zone, lowest level first: { { key, name, kind = "zone"|"city"|"battleground"|"instance",
+--   uiMap (the zone, or the map outside an instance), area (instances), minLevel, maxLevel,
+--   quests, npcs, mobs (NPCs without a vendor/trainer/... role), objects, lname }, ... }
+function DB.GetZones() return zoneIndex().list end
+function DB.GetZone(key) return key and zoneIndex().byKey[key] or nil end
+-- Ids in a zone (shared lists: don't modify): quests by id, NPCs, objects (herbs, ore, chests)
+function DB.ZoneQuests(key) return zoneIndex().quests[key] or {} end
+function DB.ZoneNpcs(key) return zoneIndex().npcs[key] or {} end
+function DB.ZoneObjects(key) return zoneIndex().objs[key] or {} end
+
+-- What is fished in a zone (its own area and its subzones): { { id = itemId, chance, quest,
+-- area = areaId, areaName }, ... } by chance; an item fished in several places once, where its
+-- chance is best.
+function DB.ZoneFishing(key)
+  local idx = zoneIndex()
+  local cached = idx.fish[key]
+  if cached then return cached end
+  local out = {}
+  local z = idx.byKey[key]
+  if z and z.kind ~= "instance" then
+    local areas = {}
+    for areaId, a in pairs(data.areas) do if a[3] == z.uiMap then areas[areaId] = a end end
+    local best = {}
+    for itemId, row in pairs(data.items) do
+      if row[19] then
+        for _, s in ipairs((decodeSources(row[19]))) do
+          local a = areas[s.id]
+          if a and (not best[itemId] or s.chance > best[itemId].chance) then
+            best[itemId] = { id = itemId, chance = s.chance, quest = s.quest, area = s.id, areaName = a[1] }
+          end
+        end
+      end
+    end
+    for _, e in pairs(best) do out[#out + 1] = e end
+    table.sort(out, function(a, b) if a.chance ~= b.chance then return a.chance > b.chance end return a.id < b.id end)
+  end
+  idx.fish[key] = out
+  return out
+end
+
+-- Does an object hold loot (herb, vein, chest)? Rather than a quest object you only click.
+-- (A set of every object in item field 8, built once.)
+local lootObjects
+function DB.ObjectHasLoot(id)
+  if not lootObjects then
+    lootObjects = {}
+    for _, row in pairs(data.items) do
+      if row[8] then for o in gmatch(row[8], "(%d+):") do lootObjects[tonumber(o)] = true end end
+    end
+  end
+  return lootObjects[id] == true
+end
+
+-- The zone you are in (a key for DB.GetZone), or nil: your map, else an instance named like the
+-- zone you are in.
+function DB.CurrentZoneKey()
+  local pos = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+  local idx = zoneIndex()
+  if pos and not secret(pos) and idx.byKey[pos] then return pos end
+  local name = GetRealZoneText and GetRealZoneText()
+  if type(name) == "string" and not secret(name) then
+    for _, z in ipairs(idx.list) do if z.kind == "instance" and z.name == name then return z.key end end
+  end
+  return nil
+end
+
 function DB.Stats()
   local m = data.meta or {}
   return m.counts or {}, m

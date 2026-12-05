@@ -41,6 +41,10 @@ Quests you have completed get a check mark, quests in your log a grey ?, and que
 
 Search any NPC by name or by title ("mage trainer"), or pick Vendors, Trainers, Quest givers or Rares & elites to list them nearest first. Each NPC shows its level, location, distance and faction, and tabs for what it **drops**, is **skinned** or **pickpocketed** for, **sells** (with prices and stock), **trains** (every spell with rank, required level and skill, and cost) and the **quests** it starts and ends. Click the header to pin it on the map. Right-click any NPC in another list (a drop source, a vendor, a quest giver) to open it here, and click a recipe taught by trainers in Created By to list them, nearest first.
 
+### Zones
+
+Pick a zone, or a dungeon or raid, to see everything in it. The list runs from the lowest level up, with the zone you are in at the top, and can be narrowed to zones, dungeons and raids, or cities and battlegrounds. Each zone shows its level range and tabs for its **quests** (where each one starts; completed ones and the other faction's can be hidden), **mobs** (with rank and distance), **NPCs** (vendors, trainers, flight masters, quest givers), **gathering** (herbs, veins and chests) and **fishing**. Click a row to see it on the map or open it; right-click a mob or NPC to open it in the NPCs view. `/woogle zone` opens the zone you are in.
+
 ### My Loot
 
 Woogle records what you loot, from which mob or node, and where, and what you catch fishing in each zone. The My Loot view lists every mob, node, vendor and fishing zone you have met, newest first with when you were last there. Search it by name, filter by type (mobs, nodes and chests, vendors, fishing) and by time (last hour to last 30 days), or sort by most looted or name. You see the items you got from each, how often, and your own drop rate. After 10 corpses your own rate replaces the Classic one. Right-click a mob (in the list or its header) to open everything about it in the NPCs view, and right-click an NPC there to get back to your loot from it. Visiting a vendor records its stock and prices, including mobs, items and vendors that are new in Forever. Reputation discounts are recognised, so lists show the base price and tooltips show what you paid.
@@ -64,6 +68,7 @@ Options > AddOns > Woogle (or `/woogle options`):
 - `/woogle <item>`: open the window on an item
 - `/woogle quest <name or id>`: open a quest
 - `/woogle npc <name or title>`: open the NPCs view
+- `/woogle zone [name]`: open the Zones view (without a name: the zone you are in)
 - `/woogle loot [mob]`: open My Loot
 - `/woogle chat <item>` and `/woogle chat quest <name>`: print to chat
 - `/woogle recorder [on|off]`: loot and vendor recorder status

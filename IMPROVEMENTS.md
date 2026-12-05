@@ -41,7 +41,7 @@ Forever build.
    only the reverse indexes are missing.
 7. **Done: Trainers** (M). Which trainer teaches a recipe, and where. "Learned from a trainer" in
    Created By would pin the trainers on the map.
-8. **Zone guide** (M–L). For a zone: mobs by level, rares, vendors, trainers, quests and
+8. **Zone guide** (M–L). **Phase 1 done** (branch `feature/zones`): a Zones view with quests, mobs, NPCs, gathering and fishing per zone or instance; still open: a Drops tab (notable drops and world-drop pools of the zone's mobs) and level suggestions. For a zone: mobs by level, rares, vendors, trainers, quests and
    herb/ore nodes.
 9. **Reputation grinding** (S). "+5 Timbermaw" on mob tooltips, and a "where to grind this
    faction" lookup.

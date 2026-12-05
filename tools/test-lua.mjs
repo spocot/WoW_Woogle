@@ -59,6 +59,12 @@ for (const f of files) {
   if (lua.lua_pcall(L, 2, 0, 0) !== lua.LUA_OK) throw new Error(`runtime in ${path.relative(root, f)}: ` + to_jsstring(lua.lua_tostring(L, -1)));
 }
 console.log(`loaded ${files.length} files in ${Date.now() - t0} ms`);
+// WOOGLE_RUN=<file.lua> node test-lua.mjs: run that Lua once the addon is loaded (a quick look at
+// lookups while developing; print() writes to the console), then stop without the tests
+if (process.env.WOOGLE_RUN) {
+  run(fs.readFileSync(process.env.WOOGLE_RUN, "utf8"));
+  process.exit(0);
+}
 
 function run(code) {
   if (lauxlib.luaL_dostring(L, to_luastring(code)) !== lua.LUA_OK) throw new Error("run: " + to_jsstring(lua.lua_tostring(L, -1)));
@@ -682,6 +688,26 @@ local npcPool
 for _, l in ipairs(DB.GetNpcPools(pm.id)) do if l.pool.id == 6018300 then npcPool = l end end
 check(npcPool and npcPool.gate == pm.gate and npcPool.rolls == pm.rolls, "the NPC knows the pools it rolls on")
 -- (your own loot from a pool's mob: tested at the end, after the recorder is reset)
+
+-- ---- zones (the Zones view): maps and instances with their quests, NPCs, objects and fish
+local zones = DB.GetZones()
+local byName = {}
+for _, z in ipairs(zones) do byName[z.name] = (byName[z.name] or 0) + 1 end
+check(#zones > 60 and byName["Dire Maul"] == 1 and byName["Alterac Valley"] == 1 and byName["Zephras Isle"] == 1 and not byName["Kalimdor"],
+  "one entry per zone and instance, no continents: " .. #zones)
+local elwynn, vc = DB.GetZone(1429), DB.GetZone(-1581)
+check(elwynn and elwynn.kind == "zone" and elwynn.minLevel <= 6 and elwynn.maxLevel <= 15 and elwynn.quests > 50,
+  "Elwynn Forest: a low-level zone with its quests: " .. tostring(elwynn and elwynn.minLevel) .. "-" .. tostring(elwynn and elwynn.maxLevel))
+check(vc and vc.kind == "instance" and vc.name == "The Deadmines" and vc.uiMap == 1436 and vc.minLevel >= 15 and vc.maxLevel <= 25, "The Deadmines: an instance in Westfall")
+local function has(list, id) for _, x in ipairs(list) do if x == id then return true end end return false end
+check(has(DB.ZoneQuests(1429), 176) and has(DB.ZoneQuests(-1581), 166) and not has(DB.ZoneQuests(1436), 166),
+  "quests: Hogger in Elwynn; a Deadmines quest in the Deadmines, not in Westfall")
+check(has(DB.ZoneNpcs(-1581), 639) and has(DB.ZoneNpcs(1429), 198), "NPCs: Edwin VanCleef in the Deadmines, Khelden Bremen in Elwynn")
+local copper
+for _, id in ipairs(DB.ZoneObjects(1429)) do local o = DB.GetObject(id) if o and o.name == "Copper Vein" then copper = id end end
+check(copper and DB.ObjectHasLoot(copper), "objects: Copper Vein in Elwynn, with loot")
+local fish = DB.ZoneFishing(1429)
+check(#fish > 3 and fish[1].areaName and fish[1].chance >= fish[#fish].chance and #DB.ZoneFishing(-1581) == 0, "fishing in Elwynn, none in an instance")
 
 -- ---- fishing recorder: catches are filed under the zone map, with or without IsFishingLoot
 local function catch(n, item, fishingFlag)

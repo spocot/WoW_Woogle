@@ -1219,6 +1219,94 @@ if strip(QF.scope._text) ~= "All quests" or not strip(visibleRows(F.results)[1].
 if WoogleDB.ui.questScope ~= "log" then fail("the scope you picked is saved; an automatic switch is not: " .. tostring(WoogleDB.ui.questScope)) end
 C_QuestLog = nil
 
+-- 34. Zones view: zones by level (yours on top), a zone's quests, mobs, NPCs, gathering and fishing
+do
+  local ZB = F.viewButtons[5]
+  if strip(ZB._text) ~= "Zones" then fail("fifth view button is Zones") end
+  C_Map.GetBestMapForUnit = function() return 1429 end
+  C_QuestLog = { IsQuestFlaggedCompleted = function(id) return id == 176 end }
+  ZB._scripts.OnClick(ZB)
+  if not F.zoneFilters._shown or strip(F.search.Instructions._text) ~= "Zone or dungeon name" then fail("Zones sidebar") end
+  -- opening the view shows the zone you are in, first in the list and marked
+  if strip(F.header.name._text) ~= "Elwynn Forest" or not strip(F.header.info._text):find("you are here") then
+    fail("Zones opens on your zone: " .. strip(F.header.name._text) .. " / " .. strip(F.header.info._text))
+  end
+  local first = strip(visibleRows(F.results)[1].left._text)
+  if not first:find("^> Elwynn Forest %[%d+%-%d+%]$") then fail("your zone leads the list: " .. first) end
+  if not strip(F.zoneFilters.count._text):find("zones, lowest level first") then fail("zone count: " .. strip(F.zoneFilters.count._text)) end
+  hover(visibleRows(F.results)[1])
+  for _, k in ipairs({ "zquests", "zmobs", "znpcs", "zgather", "zfish" }) do if not tab(k) then fail("Elwynn tab " .. k) end end
+  if strip(tab("zquests")._text) ~= "Quests" or strip(tab("zgather")._text) ~= "Gathering" then fail("zone tab labels") end
+  -- Quests: Starts at, Side; completed ones can be hidden
+  clickTab("zquests")
+  if colLabel("name") ~= "Quest" or colLabel("zone") ~= "Starts at" then fail("zone quest columns") end
+  local function rowsWith(pat) local n = 0 for _, l in ipairs(rowTexts()) do if l:find(pat) then n = n + 1 end end return n end
+  F.nameFilter:SetText("hogger"); F.nameFilter._scripts.OnTextChanged(F.nameFilter)
+  if rowsWith('WANTED: "Hogger"') ~= 1 or not rowTexts()[1]:find("| Wanted Poster |") then fail("Hogger in Elwynn's quests, started at the Wanted Poster: " .. table.concat(rowTexts(), " / ")) end
+  if not F.hideFriendly._shown or strip(F.hideFriendly.label._text) ~= "Hide completed" then fail("Hide completed checkbox") end
+  F.hideFriendly:SetChecked(true); F.hideFriendly._scripts.OnClick(F.hideFriendly)
+  if rowsWith("Hogger") ~= 0 then fail("completed quests hidden") end
+  F.hideFriendly:SetChecked(false); F.hideFriendly._scripts.OnClick(F.hideFriendly)
+  -- and so can the other faction's (Hogger is Alliance: hidden for a Horde player only)
+  local HS = F.hideOtherSide
+  if not HS._shown or strip(HS.label._text) ~= "Hide other faction" then fail("Hide other faction checkbox on zone quests") end
+  HS:SetChecked(true); HS._scripts.OnClick(HS)
+  if rowsWith("Hogger") ~= 1 or not WoogleDB.ui.hideOtherFaction then fail("own faction's quests stay") end
+  local realFaction = UnitFactionGroup
+  UnitFactionGroup = function() return "Horde" end
+  F.nameFilter:SetText("hogge"); F.nameFilter._scripts.OnTextChanged(F.nameFilter)
+  if rowsWith("Hogger") ~= 0 then fail("other faction's quests hidden") end
+  UnitFactionGroup = realFaction
+  HS:SetChecked(false); HS._scripts.OnClick(HS)
+  F.nameFilter:SetText(""); F.nameFilter._scripts.OnTextChanged(F.nameFilter)
+  -- Mobs: rank and distance; right-click opens the NPC
+  clickTab("zmobs")
+  if colLabel("name") ~= "Mob" or colLabel("zone") ~= "Rank" or colLabel("dist") ~= "Dist" or #visibleRows(F.sources) < 5 then fail("zone mobs") end
+  if strip(F.hideFriendly.label._text) ~= "Hide friendly" then fail("Hide friendly on mobs") end
+  if F.hideOtherSide._shown then fail("Hide other faction is for zone quests only") end
+  local mobRow = visibleRows(F.sources)[1]
+  hover(mobRow)
+  mobRow._scripts.OnClick(mobRow, "RightButton")
+  if not F.npcFilters._shown then fail("right-click a zone mob opens NPCs") end
+  F.back._scripts.OnClick(F.back)
+  if strip(F.header.name._text) ~= "Elwynn Forest" or not F.zoneFilters._shown then fail("back returns to the zone") end
+  -- NPCs: roles
+  clickTab("znpcs")
+  F.nameFilter:SetText("khelden"); F.nameFilter._scripts.OnTextChanged(F.nameFilter)
+  if not (rowTexts()[1] or ""):find("Khelden Bremen.*| Mage trainer |") then fail("Khelden Bremen, Mage trainer: " .. tostring(rowTexts()[1])) end
+  F.nameFilter:SetText(""); F.nameFilter._scripts.OnTextChanged(F.nameFilter)
+  -- Gathering and Fishing
+  clickTab("zgather")
+  if rowsWith("^Copper Vein") ~= 1 then fail("Copper Vein in Elwynn's gathering") end
+  clickTab("zfish")
+  local fishRow = visibleRows(F.sources)[1]
+  local fishName = strip(fishRow.left._text)
+  click(fishRow)
+  if strip(F.header.name._text) ~= fishName or F.zoneFilters._shown then fail("a catch opens the item: " .. strip(F.header.name._text)) end
+  F.back._scripts.OnClick(F.back)
+  if strip(F.header.name._text) ~= "Elwynn Forest" then fail("back to the zone from an item") end
+  -- Dungeons & raids filter; an instance's quests and mobs
+  pick(F.zoneFilters.kind, "Dungeons & raids")
+  for _, r in ipairs(visibleRows(F.results)) do if strip(r.right._text) ~= "Instance" then fail("only instances: " .. strip(r.left._text)) end end
+  F.search:SetText("deadmines"); F.search._scripts.OnTextChanged(F.search, true)
+  if strip(F.header.name._text) ~= "The Deadmines" or not strip(F.header.info._text):find("Dungeon or raid in Westfall") then
+    fail("The Deadmines: " .. strip(F.header.name._text) .. " / " .. strip(F.header.info._text))
+  end
+  clickTab("zquests")
+  if rowsWith("The Defias Brotherhood") < 1 then fail("Deadmines quests") end
+  clickTab("zmobs")
+  F.nameFilter:SetText("vancleef"); F.nameFilter._scripts.OnTextChanged(F.nameFilter)
+  if rowsWith("Edwin VanCleef") ~= 1 then fail("Edwin VanCleef in the Deadmines") end
+  F.nameFilter:SetText(""); F.nameFilter._scripts.OnTextChanged(F.nameFilter)
+  pick(F.zoneFilters.kind, "All zones")
+  -- /woogle zone <name>, and /woogle zone for the one you are in
+  SlashCmdList.WOOGLE("zone westfall")
+  if strip(F.header.name._text) ~= "Westfall" then fail("/woogle zone westfall: " .. strip(F.header.name._text)) end
+  SlashCmdList.WOOGLE("zone")
+  if strip(F.header.name._text) ~= "Elwynn Forest" then fail("/woogle zone: your zone") end
+  C_Map.GetBestMapForUnit, C_QuestLog = nil, nil
+end
+
 -- 8. empty recorder message
 R.Reset()
 UI.OpenLoot("")
