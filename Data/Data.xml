@@ -32,6 +32,7 @@
   <Script file="Quests_07.lua"/>
   <Script file="Quests_08.lua"/>
   <Script file="Quests_09.lua"/>
+  <Script file="Quests_10.lua"/>
   <Script file="VendorConds.lua"/>
   <Script file="Factions.lua"/>
   <Script file="Events.lua"/>

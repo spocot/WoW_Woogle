@@ -22,6 +22,7 @@ local function addVendors(tooltip, id, max)
 end
 
 local function fmtChance(c)
+  if c < 0 then return "?" end -- a source without a known chance (DB.UNKNOWN_CHANCE)
   if c >= 10 then return string.format("%d%%", math.floor(c + 0.5)) end
   if c >= 1 then return string.format("%.1f%%", c) end
   -- world drops (loot pools) go far below 0.01%: "0.004%", not "0.00%"

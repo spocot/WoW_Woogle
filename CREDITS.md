@@ -16,7 +16,9 @@ The lookup tables in `Data/` are generated from the projects below by the pipeli
 ## Questie / QuestieDB
 
 - What Woogle uses: WoW: Forever NPC, object and quest data with Forever corrections
-  (spawn coordinates, quest givers, objectives and chains), zone and dungeon tables.
+  (spawn coordinates, quest givers, objectives and chains), Forever item corrections (which
+  NPCs and objects drop an item, which vendors sell it and which quests reward it), zone and
+  dungeon tables.
 - Source: <https://github.com/Questie/QuestieDB> (content imported from
   <https://github.com/Questie/Questie>)
 - Licence: per QuestieDB's `LICENSE.md`, the Questie team permits copying under the GPLv3

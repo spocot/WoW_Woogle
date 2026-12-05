@@ -1,3 +1,13 @@
+**New in beta4**
+
+- **Zones view.** A fifth view lists zones, dungeons and raids by level, with the zone you are in at the top. Each zone shows its level range and tabs for its quests (where each starts; hide completed ones or the other faction's), mobs (rank and distance), NPCs (vendors, trainers, flight masters, quest givers), gathering (herbs, veins, chests) and fishing. `/woogle zone [name]` opens it.
+- **More of WoW: Forever's new content.** Woogle now reads QuestieDB's Forever item data: who drops, sells or rewards an item in Forever. That adds about 17,700 drop sources, 1,000 object sources and 3,350 vendor listings involving Forever-new mobs, objects or items, and reward items for 263 Forever-new quests. Items with any known source went from 8,178 to 9,870.
+- **"?" chances.** Open data has no drop chance for these Forever sources, so they show "?" and sort last. Your own loot gives them a rate from the first corpse (no 10-corpse wait, as there is no Classic rate to replace), and so do players sharing with you.
+- **Rewards of Forever-new quests** list their items ("items only, from QuestieDB"): whether an item is a choice, how many you get, and money are not in any open data yet.
+- **My quest log** in the Quests view: the sidebar can show just your quest log, grouped like the game's, searchable on its own and filtered by zone and status.
+- **Quest markers:** dungeon, raid, group (elite) and repeatable quests say so after their name; "Dungeon*" means it was deduced from the quest's zone. Quests in your log now have a grey "?" so they no longer look like quests ready to turn in (yellow "?").
+- Data refreshed: WoW: Forever client build 1.60.1.71309 and QuestieDB's latest Forever corrections (5 Dec).
+
 **New in beta3**
 
 - **Sharing works on WoW: Forever.** Forever has no realm names, and beta1/beta2 addressed players as "First Last-", which the server rejects ("No player named ... is currently playing"), so nothing was ever sent. Everyone testing sharing needs beta3; data from beta1/beta2 players is filed under their plain name.

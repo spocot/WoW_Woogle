@@ -10,7 +10,7 @@ WoogleData.objects = WoogleData.objects or {}     -- [objId]  = {name, spawns}
 WoogleData.instances = WoogleData.instances or {} -- [areaId] = {name, parentUiMap, entrances}
 WoogleData.uiMapNames = WoogleData.uiMapNames or {} -- [uiMapId] = name
 -- [questId] = {name, level, reqLevel, side(0 any,1 A,2 H), classes, zoneName, zoneUiMap, starts, ends, objectives,
---              objectiveText, pre, preAll, next, rewards, money, rep, origin(0 Classic,1 changed,2 Forever), flags(1 repeatable,2 dungeon,4 raid,8 group,16 kind from zone),
+--              objectiveText, pre, preAll, next, rewards("i|c|r:id:count", r = QuestieDB, count unknown), money, rep, origin(0 Classic,1 changed,2 Forever), flags(1 repeatable,2 dungeon,4 raid,8 group,16 kind from zone),
 --              sourceItem, skill, breadcrumbFor, spell}
 WoogleData.quests = WoogleData.quests or {}
 WoogleData.factions = WoogleData.factions or {}     -- [factionId] = name

@@ -595,7 +595,7 @@ let questStats = {};
       next: q.nextQuestInChain || 0, rewards, money, rep: repRewards, origin,
       flags: ((q.specialFlags || 0) & 1) | kind, sourceItem: q.sourceItemId || 0,
       skill: typeof skill[0] === "number" ? `${skill[0]}:${skill[1] || 0}` : null,
-      breadcrumbFor: q.breadcrumbForQuestId || 0, spell,
+      breadcrumbFor: q.breadcrumbForQuestId || 0, spell, classic: !!t,
     });
   }
   questStats = { quests: quests.size, questsForeverNew: foreverNew, questsWithObjectives: withObjectives, questsWithRewards: withRewards, questKinds: kindStats };
@@ -746,6 +746,67 @@ let vendorStats = {};
   }
   vendorStats = { vendors: vendorsKept.size, vendorPairs: pairs, itemsSold: itemVendors.size, vendorLimited: limited, vendorConditional: conditional, vendorsSkipped: skippedVendors };
 }
+// ---------------------------------------------------------------- QuestieDB item sources (Forever)
+// QuestieDB's Forever item corrections (a generated base, player traces, authored fixes) say who
+// drops, sells or rewards an item in Forever, but not how often, at what price or how many. Only
+// pairs CMaNGOS cannot have are added: a Forever-new NPC or object, or a Forever-new item. Drops
+// get an unknown chance ("npc:?"), vendors no stock limit, and quest rewards (for quests CMaNGOS
+// lacks) the kind "r" with count 0: reward or choice is not known.
+let questieStats = {};
+{
+  const classicNpc = new Set(creatureTemplate.rows.map((r) => creatureTemplate.col(r, "Entry")));
+  const classicObj = new Set(gameobjectTemplate.rows.map((r) => gameobjectTemplate.col(r, "entry")));
+  const classicItem = new Set(itemTemplate.rows.map((r) => itemTemplate.col(r, "entry")));
+  const ids = (v) => seq(v).filter((x) => typeof x === "number" && x > 0);
+  const rewards = new Map(); // questId -> [itemId]
+  let dropPairs = 0, objPairs = 0, vendPairs = 0, rewardPairs = 0;
+  for (const [idStr, r] of Object.entries(corrected.item.rows)) {
+    const id = Number(idStr);
+    if (!items.has(id)) continue;
+    const newItem = !classicItem.has(id);
+    const s = () => src(id);
+    for (const npc of ids(r.npcDrops)) {
+      if (!npcs.has(npc) || (!newItem && classicNpc.has(npc))) continue;
+      if (s().direct.some((x) => x.id === npc)) continue;
+      s().direct.push({ id: npc, p: 0, unknown: true });
+      dropPairs++;
+    }
+    for (const obj of ids(r.objectDrops)) {
+      if (!newItem && classicObj.has(obj)) continue;
+      if (!objects.has(obj) && !ensureObject(obj)) continue;
+      if (s().objs.some((x) => x.id === obj)) continue;
+      s().objs.push({ id: obj, p: 0, unknown: true });
+      objPairs++;
+    }
+    for (const npc of ids(r.vendors)) {
+      if (!npcs.has(npc) || (!newItem && classicNpc.has(npc))) continue;
+      const list = itemVendors.get(id) || itemVendors.set(id, []).get(id);
+      if (list.some((x) => x.npc === npc)) continue;
+      list.push({ npc, max: 0, incr: 0, cond: 0, ev: 0 });
+      vendPairs++;
+    }
+    for (const qid of ids(r.questRewards)) {
+      const q = quests.get(qid);
+      if (!q || q.classic) continue;
+      (rewards.get(qid) || rewards.set(qid, []).get(qid)).push(id);
+      let e = itemQuests.get(id);
+      if (!e) { e = { reward: new Set(), needed: new Set(), starts: new Set(), ends: new Set() }; itemQuests.set(id, e); }
+      e.reward.add(qid);
+      rewardPairs++;
+    }
+  }
+  for (const [qid, list] of rewards) quests.get(qid).rewards = list.sort((a, b) => a - b).map((i) => `r:${i}:0`).join(";");
+  // prices for the items these vendors add (Forever client)
+  const h = itemSparse.header;
+  const iId = csvIndex(h, "ID"), iBuy = csvIndex(h, "BuyPrice"), iStack = csvIndex(h, "VendorStackCount");
+  for (const r of itemSparse.rows) {
+    const id = Number(r[iId]);
+    if (itemVendors.has(id) && !itemPrice.has(id)) itemPrice.set(id, { price: Number(r[iBuy]) || 0, stack: Number(r[iStack]) || 1 });
+  }
+  questieStats = { questieDropPairs: dropPairs, questieObjectPairs: objPairs, questieVendorPairs: vendPairs,
+                   questieRewardPairs: rewardPairs, questieRewardQuests: rewards.size };
+}
+
 function encodeVendors(itemId) {
   const list = itemVendors.get(itemId);
   if (!list) return null;
@@ -941,16 +1002,17 @@ function encodeSources(list, itemId, allowWowhead) {
   const wh = USE_WOWHEAD && allowWowhead ? wowheadDrops[itemId] : null;
   const parts = list
     .map((s) => {
+      if (s.unknown) return { id: s.id, chance: -1, flag: "", unknown: true }; // QuestieDB: no chance known
       let chance = pct(s.p), flag = "";
       if (wh && wh[s.id] != null) { chance = Math.round(wh[s.id] * 100) / 100; flag += "w"; }
       if (s.quest) flag += "q";
       return { id: s.id, chance, flag };
     })
     .sort((a, b) => b.chance - a.chance || a.id - b.id);
-  const kept = parts.filter((p, i) => i < KEEP_TOP || p.chance >= MIN_CHANCE).slice(0, MAX_SOURCES);
+  const kept = parts.filter((p, i) => i < KEEP_TOP || p.unknown || p.chance >= MIN_CHANCE).slice(0, MAX_SOURCES);
   const dropped = parts.length - kept.length;
   prunedPairs += dropped;
-  return kept.map((p) => `${p.id}:${luaNumber(p.chance)}${p.flag}`).join(";") + (dropped ? `;+${dropped}` : "");
+  return kept.map((p) => p.unknown ? `${p.id}:?` : `${p.id}:${luaNumber(p.chance)}${p.flag}`).join(";") + (dropped ? `;+${dropped}` : "");
 }
 function encodeSpawns(entity) {
   const parts = [];
@@ -1200,7 +1262,7 @@ const meta = {
   foreverBuild: FOREVER_BUILD,
   sources: ["cmangos/classic-db (GPLv3)", "Questie/QuestieDB data/Forever (GPLv3)", "wago.tools ItemSparse/Item/UiMap/Spell*/SkillLine* " + FOREVER_BUILD],
   pruning: { minChance: MIN_CHANCE, keepTop: KEEP_TOP, maxSources: Number.isFinite(MAX_SOURCES) ? MAX_SOURCES : 0, prunedPairs, longestContainerList: countedMax }, // maxSources 0 = no cap
-  counts: { items: items.size, itemsWithAnySource, dropPairs, directPairs, ...poolStats, npcs: npcs.size, npcWithSpawns, npcQuestieOnly, objects: objects.size, classicOnlyItems, orphanLootItems: orphanItems.length, itemsUsedInRecipes, itemsCrafted, npcForeverNew, objectNames: objectNames.size, ...recipeStats, ...questStats, ...vendorStats, itemsSoldEmitted: itemsSold, ...sourceStats, ...eventStats, ...trainerStats },
+  counts: { items: items.size, itemsWithAnySource, dropPairs, directPairs, ...poolStats, npcs: npcs.size, npcWithSpawns, npcQuestieOnly, objects: objects.size, classicOnlyItems, orphanLootItems: orphanItems.length, itemsUsedInRecipes, itemsCrafted, npcForeverNew, objectNames: objectNames.size, ...recipeStats, ...questStats, ...vendorStats, ...questieStats, itemsSoldEmitted: itemsSold, ...sourceStats, ...eventStats, ...trainerStats },
 };
 writeData("Meta", `WoogleData.meta=${JSON.stringify(meta).replace(/"(\w+)":/g, "$1=").replace(/\[/g, "{").replace(/\]/g, "}")}\n`);
 

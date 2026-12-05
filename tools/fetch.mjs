@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const CACHE = path.join(here, ".cache");
-export const FOREVER_BUILD = process.env.FOREVER_BUILD || "1.60.1.70938";
+export const FOREVER_BUILD = process.env.FOREVER_BUILD || "1.60.1.71309";
 // Classic Era client, used only to tell Classic/SoD recipes apart from Forever-new ones.
 export const ERA_BUILD = process.env.ERA_BUILD || "1.15.9.70576";
 const force = process.argv.includes("--force");
@@ -51,6 +51,11 @@ export const INPUTS = {
   qQuestMeta: { url: `${QDB}/src/meta/questMeta.lua`, dir: "questiedb/meta", file: "questMeta.lua" },
   qNpcMeta: { url: `${QDB}/src/meta/npcMeta.lua`, dir: "questiedb/meta", file: "npcMeta.lua" },
   qObjectMeta: { url: `${QDB}/src/meta/objectMeta.lua`, dir: "questiedb/meta", file: "objectMeta.lua" },
+  // items: who drops, sells or rewards Forever items (no chances or prices)
+  qItemBase: { url: `${QDB}/src/corrections/Forever/generated/foreverBaseItem.lua`, dir: "questiedb/corrections", file: "foreverBaseItem.lua" },
+  qItemTraces: { url: `${QDB}/src/corrections/Forever/traces/foreverItemTraces.lua`, dir: "questiedb/corrections", file: "foreverItemTraces.lua" },
+  qItemFixes: { url: `${QDB}/src/corrections/Forever/foreverItemFixes.lua`, dir: "questiedb/corrections", file: "foreverItemFixes.lua" },
+  qItemMeta: { url: `${QDB}/src/meta/itemMeta.lua`, dir: "questiedb/meta", file: "itemMeta.lua" },
   qEnumIcons: { url: `${QDB}/src/corrections/enum/icons.lua`, dir: "questiedb/enum", file: "icons.lua" },
   qEnumItems: { url: `${QDB}/src/corrections/enum/items.lua`, dir: "questiedb/enum", file: "items.lua" },
   qEnumNpcs: { url: `${QDB}/src/corrections/enum/npcs.lua`, dir: "questiedb/enum", file: "npcs.lua" },

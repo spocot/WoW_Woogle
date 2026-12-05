@@ -1,7 +1,7 @@
-// Resolves QuestieDB's Forever quests, NPCs and objects: raw Forever data plus the Forever
+// Resolves QuestieDB's Forever quests, NPCs, objects and items: raw Forever data plus the Forever
 // correction providers (generated delta-base -> player traces -> [quest relation traces] ->
 // authored fixes), applied with QuestieDB's own TablePatch module inside the fengari Lua VM.
-// Writes tools/.cache/corrected.json ({ quest, npc, object }) for build.mjs.
+// Writes tools/.cache/corrected.json ({ quest, npc, object, item }) for build.mjs.
 //   node corrections.mjs
 import fs from "node:fs";
 import path from "node:path";
@@ -40,7 +40,7 @@ for _, key in ipairs({ "qEnumConstants", "qEnumExpansions", "qEnumFactions", "qE
                        "qEnumZones", "qEnumIcons", "qEnumItems", "qEnumNpcs", "qEnumPhases", "qEnumWaypoints" }) do
   run(key, "QuestieDB", Lib)
 end
-for _, key in ipairs({ "qQuestMeta", "qNpcMeta", "qObjectMeta" }) do run(key, "QuestieDB", Lib) end
+for _, key in ipairs({ "qQuestMeta", "qNpcMeta", "qObjectMeta", "qItemMeta" }) do run(key, "QuestieDB", Lib) end
 run("qNormalize", "QuestieDB", Lib)
 local patch = run("qTablePatch", "QuestieDB", Lib)
 
@@ -62,7 +62,7 @@ local QuestieDBModule = {
   raceKeys = ex.Forever.raceKeys, classKeys = ex.Forever.classKeys or ex.Classic.classKeys,
   npcFlags = ex.Forever.npcFlags or ex.Classic.npcFlags, npcRanks = E.npcRanks,
   sortKeys = E.sortKeys, specialFlags = E.specialFlags, questFlags = E.questFlags, factionIDs = E.factionIDs,
-  waypointPresets = E.waypointPresets,
+  waypointPresets = E.waypointPresets, itemClasses = E.itemClasses,
 }
 local modules = {
   QuestieDB = QuestieDBModule,
@@ -86,6 +86,8 @@ local entities = {
     providers = { { "qNpcBase", "ForeverBaseNpc" }, { "qNpcTraces", "ForeverNpcTraces" }, { "qNpcFixes", "ForeverNpcFixes" } } },
   { name = "object", meta = "Object", raw = "qObject", dataKey = "objectData", keysKey = "objectKeys",
     providers = { { "qObjectBase", "ForeverBaseObject" }, { "qObjectTraces", "ForeverObjectTraces" }, { "qObjectFixes", "ForeverObjectFixes" } } },
+  { name = "item", meta = "Item", raw = "qItem", dataKey = "itemData", keysKey = "itemKeys",
+    providers = { { "qItemBase", "ForeverBaseItem" }, { "qItemTraces", "ForeverItemTraces" }, { "qItemFixes", "ForeverItemFixes" } } },
 }
 
 -- Raw data first: each raw file overwrites its key table, so install the alias tables afterwards.
@@ -164,7 +166,7 @@ const json = JSON.parse(to_jsstring(lua.lua_tostring(L, -1)));
 
 // Positional Lua rows -> objects keyed by field name.
 const out = { stats: json.stats, raceMasks: json.raceMasks };
-for (const kind of ["quest", "npc", "object"]) {
+for (const kind of ["quest", "npc", "object", "item"]) {
   const { rows, origin, keys } = json[kind];
   const named = {};
   for (const [id, row] of Object.entries(rows)) {
@@ -176,7 +178,7 @@ for (const kind of ["quest", "npc", "object"]) {
 }
 fs.writeFileSync(path.join(CACHE, "corrected.json"), JSON.stringify(out));
 const summary = {};
-for (const kind of ["quest", "npc", "object"]) {
+for (const kind of ["quest", "npc", "object", "item"]) {
   const o = Object.values(out[kind].origin);
   summary[kind] = { total: o.length, foreverNew: o.filter((x) => x === 2).length, changed: o.filter((x) => x === 1).length };
 }

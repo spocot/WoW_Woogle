@@ -46,6 +46,7 @@ to check every file.
 | `SkillLineAbility` CSV (Era) | wago.tools, `wow_classic_era` build `ERA_BUILD` | recipe origin: Classic vs Season of Discovery vs new in Forever |
 | `npc_trainer*`, `spell_template`, recipe items | CMaNGOS dump | recipe learn-at skill and the pattern/plans item that teaches it |
 | `foreverQuestDB.lua` + `src/corrections/Forever/{generated,traces}/*` and `forever*Fixes.lua` | QuestieDB | quests (incl. ~1,830 Forever-new), ~5,440 Forever-new NPCs, ~800 objects, with spawns |
+| `src/corrections/Forever/generated/foreverBaseItem.lua`, `traces/foreverItemTraces.lua`, `foreverItemFixes.lua` (on `foreverItemDB.lua`) | QuestieDB | who drops, sells or rewards items in Forever (no chances, prices or counts); only pairs with a Forever-new NPC, object or item are added |
 | `src/meta/*Meta.lua`, `normalize.lua`, `corrections/tablePatch.lua`, `corrections/enum/*` | QuestieDB | schemas, merge rules and constants the correction files need |
 | `quest_template` | CMaNGOS dump | Classic quest rewards (items, choices, money, spell) and objective counts |
 | `AreaTable`, `QuestSort`, `Faction`, `QuestV2` CSV | wago.tools, `wowf` build | quest zone/category names, reputation faction names, quest id list |
@@ -67,7 +68,8 @@ Each `Data/*.lua` file is a list of assignments into `WoogleData.*` (created by
 - `Items_NN.lua` (ids NN*10000..): `I[id]={name, quality, classId, subclassId, itemLevel, reqLevel, drops, objs, skin, pick}`
   where each source field is a string `"npcId:chance[q];npcId:chance;...;+N"` sorted by chance
   (percent, 2 decimals), `q` = quest-only drop, `+N` = pruned rarer sources (only with pruning
-  turned on, see below). Drops leave out loot pools (field 25).
+  turned on, see below). Drops leave out loot pools (field 25). `npcId:?` is a source QuestieDB
+  lists for Forever without a chance (sorted last; your own loot gives it a rate from the first corpse).
 - `Npcs.lua`: `N[id]={name, minLvl, maxLvl, rank, spawns, zoneUiMap, subName}` with spawns
   `"uiMapId:x,y|x,y;uiMapId:...;i<areaId>"` (`i` = inside that instance area).
 - Item field 11 `usedIn`: `"recipeSpellId:reagentCount;..."`; field 12 `createdBy`: `"recipeSpellId;..."`.
@@ -78,7 +80,7 @@ Each `Data/*.lua` file is a list of assignments into `WoogleData.*` (created by
   `UiMaps.lua`: `M[uiMapId]=name`; `Factions.lua`: `F[factionId]=name`; `Meta.lua`: build info and counts.
 - `Quests_NN.lua`: `Q[id]={name, level, reqLevel, side(0 any/1 A/2 H), classes, zoneName, zoneUiMap,
   starts "n:ids;o:ids;i:ids", ends "n:ids;o:ids", objectives "n|o|i|k:id:count;r:faction:value",
-  objectiveText, pre "ids", preAll "ids", next, rewards "i|c:id:count", money, rep "faction:value",
+  objectiveText, pre "ids", preAll "ids", next, rewards "i|c|r:id:count" (r: QuestieDB reward item of a Forever-new quest, reward or choice not known, count 0), money, rep "faction:value",
   origin(0 Classic/1 changed/2 Forever), flags(1 repeatable, 2 dungeon, 4 raid, 8 group: CMaNGOS
   quest Type 81/62/1, else a dungeon or raid zone; 16 = deduced from the zone), sourceItem, skill "id:value",
   breadcrumbFor, spell}`.

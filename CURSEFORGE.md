@@ -81,7 +81,7 @@ The minimap button opens Woogle (left-click) or My Loot (right-click) and can be
 
 ### Data sources
 
-Drop, fishing, container and disenchanting rates, vendors, world events and Classic quest data come from [CMaNGOS classic-db](https://github.com/cmangos/classic-db) (GPLv3). Forever spawns, quests and NPCs come from [QuestieDB](https://github.com/Questie/QuestieDB). Item, map and recipe data comes from the WoW: Forever client via [wago.tools](https://wago.tools). Drop chances are Classic server data and may differ in Forever. Your own recorded rates show in blue.
+Drop, fishing, container and disenchanting rates, vendors, world events and Classic quest data come from [CMaNGOS classic-db](https://github.com/cmangos/classic-db) (GPLv3). Forever spawns, quests and NPCs, and who drops, sells or rewards Forever items, come from [QuestieDB](https://github.com/Questie/QuestieDB). Item, map and recipe data comes from the WoW: Forever client via [wago.tools](https://wago.tools). Drop chances are Classic server data and may differ in Forever; Forever sources with no known chance show "?" until you (or players sharing with you) loot them. Your own recorded rates show in blue.
 
 Woogle is free software under the GNU GPL v3.
 

@@ -65,7 +65,7 @@ const factions = loadTable("Factions.lua", "F");
     for (const m of tokens(q[7], /^([noi]):([\d,]+)$/)) for (const x of m[2].split(",").map(Number)) if (!has[m[1]](x)) danglingQ++;
     for (const m of tokens(q[8], /^([no]):([\d,]+)$/)) for (const x of m[2].split(",").map(Number)) if (!has[m[1]](x)) danglingQ++;
     tokens(q[9], /^([noikr]):(\d+):(-?\d+(?:\.\d+)?)$/);
-    tokens(q[14], /^([ic]):(\d+):(\d+)$/);
+    tokens(q[14], /^([icr]):(\d+):(\d+)$/); // r: a QuestieDB reward, choice or not unknown
   }
   check(badTok === 0, `${badTok} malformed quest tokens`);
   // a few dangling starters/finishers are expected (QuestieDB ids with no NPC/object row); flag a jump
@@ -105,7 +105,7 @@ const factions = loadTable("Factions.lua", "F");
 }
 
 // Structural checks
-const sourceRe = /^(\d+):(\d+(?:\.\d+)?)([wq]*)$/;
+const sourceRe = /^(\d+):(?:(\d+(?:\.\d+)?)([wq]*)|\?)$/; // "npc:?": a QuestieDB source, chance unknown
 let pairs = 0, danglingNpc = 0, danglingObj = 0;
 function checkSources(str, table, label, id) {
   if (!str) return;
@@ -215,6 +215,19 @@ const greens = pools.get(6019300);
 check(greens && greens[4].split(";").length >= 50 && /mobs level 53-58/.test(greens[0]), "pool 6019300: level 53-58 greens rolled by 50+ mobs");
 check(items.get(7909) && items.get(7909)[6].split(";").length > 1700 && !/;\+\d+$/.test(items.get(7909)[6]), "Aquamarine (7909): all 1,700+ direct sources kept");
 check(![...pools.values()].some((p) => p[4].split(";").length < 10), "pools have at least 10 mobs (smaller shared tables are expanded)");
+
+// QuestieDB's Forever item sources: who drops, sells or rewards Forever items (no chances)
+{
+  const meta = fs.readFileSync(path.join(dir, "Meta.lua"), "utf8");
+  const n = (k) => +((new RegExp(k + "=(\\d+)").exec(meta) || [])[1] || 0);
+  check(n("questieDropPairs") > 10000 && n("questieVendorPairs") > 1000 && n("questieRewardQuests") > 200,
+    `QuestieDB item sources: ${n("questieDropPairs")} drops, ${n("questieVendorPairs")} vendor pairs, ${n("questieRewardQuests")} quests with rewards`);
+  const fin = items.get(253710);
+  check(fin && fin[6] === "209797:?" && fin[13] === "92706", "Bruuz's Dorsal Fin (253710): dropped by Bruuz (209797), chance unknown; needed for WANTED: Bruuz (92706)");
+  const rew = (quests.get(97222) || [])[14] || "";
+  check(/(^|;)r:414:0(;|$)/.test(rew), "Gatehouse Goods (97222, Forever-new) rewards Dalaran Sharp (414) as kind r: " + rew);
+  check(/(^|;)97222(;|$)/.test(String((items.get(414) || [])[12] || "")), "Dalaran Sharp (414) lists Gatehouse Goods (97222) as a reward quest");
+}
 
 const spawnRe = /^(\d+):((?:\d+(?:\.\d+)?,\d+(?:\.\d+)?\|?)+)$|^i\d+$/;
 let spawnPts = 0, npcsWithSpawns = 0, badUiMap = 0, outOfRange = 0;

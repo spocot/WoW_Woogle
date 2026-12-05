@@ -950,6 +950,30 @@ check(pv3.players == 3 and pv3.all.corpses == 2 * n2 + 1000 and pv3.all.seen == 
 WoogleDB.sync.peers = {}
 DB.InvalidatePeers()
 check(not DB.GetSources(onlyId, "pool").summary, "nobody looted any of them: the plain Classic list")
+
+-- ---- QuestieDB Forever sources without a chance ("npc:?"): Bruuz's Dorsal Fin from Bruuz
+R.Reset()
+local fin = DB.GetSources(253710, "drops")
+check(#fin == 1 and fin[1].id == 209797 and fin[1].unknown and fin[1].chance == DB.UNKNOWN_CHANCE, "Bruuz drops the fin, chance unknown")
+check(DB.GetItem(253710).hasDrops, "an item with only unknown-chance sources has drops")
+local finTip = table.concat(__runTooltip(253710), " | ")
+check(finTip:find("Bruuz") and finTip:find("%?"), "tooltip lists Bruuz with a ?: " .. finTip)
+local bruuzLoot = findIn(DB.GetNpcLoot(209797, "drops"), 253710)
+check(bruuzLoot and bruuzLoot.unknown and bruuzLoot.chance == DB.UNKNOWN_CHANCE, "NPC view: Bruuz's fin, chance unknown")
+-- your own loot counts from the first corpse (no Classic chance to wait for)
+WoogleDB.rec.drops[209797] = { n = 2, t = 1, i = { [253710] = { 1, 1 } } }
+R.Init(WoogleDB)
+local own = DB.GetSources(253710, "drops")[1]
+check(own.fromRecord and own.chance == 50 and own.classicChance == DB.UNKNOWN_CHANCE, "own rate after 2 corpses: " .. tostring(own.chance))
+check(findIn(DB.GetNpcLoot(209797, "drops"), 253710).fromRecord, "NPC view: own rate after 2 corpses")
+R.Reset()
+-- reward items of a Forever-new quest (QuestieDB: no counts, reward or choice not known)
+local gate = DB.GetQuest(97222)
+local sharp
+for _, r in ipairs(gate.rewards) do if r.id == 414 then sharp = r end end
+check(gate.isNewInForever and sharp and sharp.kind == "reward" and sharp.count == 0, "Gatehouse Goods rewards Dalaran Sharp (kind reward, no count)")
+local sharpQuest = findIn(DB.QuestsForItem(414), 97222)
+check(sharpQuest and sharpQuest.rel == "reward", "Dalaran Sharp lists Gatehouse Goods as a reward quest")
 `);
 
 if (failed) { console.error("\nTEST FAILED"); process.exit(1); }

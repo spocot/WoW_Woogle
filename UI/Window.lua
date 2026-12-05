@@ -184,12 +184,21 @@ local function db()
 end
 
 local function fmtChance(c)
+  if c < 0 then return "?" end -- a source without a known chance (DB.UNKNOWN_CHANCE)
   if c >= 10 then return string.format("%d%%", math.floor(c + 0.5)) end
   if c >= 1 then return string.format("%.1f%%", c) end
   -- world drops (loot pools) go far below 0.01%: "0.004%", not "0.00%"
   if c >= 0.01 or c <= 0 then return string.format("%.2f%%", c) end
   if c >= 0.001 then return string.format("%.3f%%", c) end
   return "<0.001%"
+end
+-- "Classic data: 12%" in a source tooltip; sources QuestieDB lists without a chance say so instead
+local function classicDataLine(c, quest)
+  if c < 0 then
+    GameTooltip:AddLine("No drop chance in open data yet (Forever source from QuestieDB)", 0.6, 0.6, 0.6, true)
+  else
+    GameTooltip:AddLine("Classic data: " .. fmtChance(c) .. (quest and " (quest drop)" or ""), 0.9, 0.9, 0.9)
+  end
 end
 local function qcolor(name, q) return "|cff" .. (QUALITY_HEX[q or 1] or "ffffff") .. name .. "|r" end
 local function itemIcon(id)
@@ -625,7 +634,7 @@ local function questRewardRows(q)
     rows[#rows + 1] = { id = r.id, isReward = true, item = it, order = i, zones = {}, located = true, rankName = "",
       name = it and qcolor(it.name, it.quality) or ("item " .. r.id), lname = string.lower(it and it.name or ""),
       level = r.kind == "choice" and 2 or 1, levelText = r.kind == "choice" and "Choice" or "Reward",
-      zone = "", chance = r.count, rightText = "x" .. r.count }
+      zone = "", chance = r.count, rightText = r.count > 0 and ("x" .. r.count) or "" } -- count 0: unknown (QuestieDB)
   end
   if (q.money or 0) > 0 then
     rows[#rows + 1] = { id = 0, isMoney = true, order = 90, zones = {}, located = true, rankName = "", name = fmtMoney(q.money),
@@ -829,7 +838,8 @@ local function renderQuestGrid(q)
     rew = q.isNewInForever and { infoRow("Not in any open data yet (new in Forever)") } or {}
     P.rew.title:SetText("Rewards")
   else
-    P.rew.title:SetText("Rewards" .. (q.isNewInForever and "" or " |cff888888(Classic data)|r"))
+    -- Forever-new quests: reward items from QuestieDB (rewarded or a choice; no counts or money)
+    P.rew.title:SetText("Rewards" .. (q.isNewInForever and " |cff888888(items only, from QuestieDB)|r" or " |cff888888(Classic data)|r"))
   end
   P.rew.data = rew
   local chain = DB.GetQuestChain(q.id)
@@ -1270,7 +1280,7 @@ local function refreshSources()
       elseif e.isLoot then
         row.right:SetText("|cff33ccff" .. fmtChance(e.chance) .. "|r")
       else
-        local chance = fmtChance(e.chance)
+        local chance = e.chance < 0 and "|cff888888?|r" or fmtChance(e.chance) -- "?": no chance known yet
         if e.fromRecord then chance = "|cff33ccff" .. chance .. "|r" -- your own loot
         elseif e.fromCommunity then chance = "|cff40e0d0" .. chance .. "|r" end -- pooled with other players
         row.right:SetText(chance .. (e.quest and " |cffffff00Q|r" or ""))
@@ -2102,7 +2112,7 @@ local function lootTooltip(e)
   local when = fmtWhen(e.lastGot)
   if when then GameTooltip:AddLine("Last got " .. when .. " (" .. fmtAgo(e.lastGot) .. ")", 0.6, 0.8, 1) end
   local classic = state.mob and classicChanceFor(e.id, state.kind, state.mob.id)
-  if classic then GameTooltip:AddLine("Classic data: " .. fmtChance(classic), 0.9, 0.9, 0.9) end
+  if classic then classicDataLine(classic) end
   GameTooltip:AddLine("Click to look up this item", 0.5, 0.8, 1)
 end
 
@@ -2178,7 +2188,7 @@ local function sourceTooltip(e)
   end
   communityLine(e, "corpses")
   if e.classicChance then
-    GameTooltip:AddLine("Classic data: " .. fmtChance(e.classicChance) .. (e.quest and " (quest drop)" or ""), 0.9, 0.9, 0.9)
+    classicDataLine(e.classicChance, e.quest)
     local pool = e.pool and DB.GetPool(e.pool)
     if pool then GameTooltip:AddLine("World drop: " .. pool.label .. " (" .. #pool.mobs .. " mobs share it)", 0.63, 0.63, 1, true) end
     local v = e.poolScaled and state.poolSummary
@@ -2626,7 +2636,7 @@ function Npc.rowTooltip(e)
         fmtChance((e.seen or 0) / e.looted * 100)), 0.2, 0.8, 1)
     end
     communityLine(e, state.kind == "skin" and "skins" or "corpses")
-    if e.classicChance then GameTooltip:AddLine("Classic data: " .. fmtChance(e.classicChance) .. (e.quest and " (quest drop)" or ""), 0.9, 0.9, 0.9) end
+    if e.classicChance then classicDataLine(e.classicChance, e.quest) end
   end
   GameTooltip:AddLine("Click to look up this item", 0.5, 0.8, 1)
 end

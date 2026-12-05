@@ -8,6 +8,7 @@ local tonumber, strsplit, gmatch, floor = tonumber, strsplit, string.gmatch, mat
 
 DB.RANK = { [0] = "", [1] = "Elite", [2] = "Rare Elite", [3] = "Boss", [4] = "Rare" }
 DB.KIND = { drops = 7, objs = 8, skin = 9, pick = 10 } -- source kinds; recipe usage is DB.GetUsedIn, vendors DB.GetVendors
+DB.UNKNOWN_CHANCE = -1 -- a source without a known chance ("npc:?" in the data); shown as "?"
 
 -- Parse "npc:chance[flags];npc:chance;+N" into { {id=, chance=, quest=bool}, ... }, more
 local sourceCache = {}
@@ -20,6 +21,10 @@ local function decodeSources(str)
     local id, chance, flags = token:match("^(%d+):([%d%.]+)(%a*)$")
     if id then
       list[#list + 1] = { id = tonumber(id), chance = tonumber(chance), quest = flags:find("q") ~= nil, wowhead = flags:find("w") ~= nil }
+    elseif token:match("^%d+:%?$") then
+      -- "npc:?": QuestieDB says this source has it in Forever, but no open data gives a chance.
+      -- chance -1 sorts it last and shows as "?" until your own (or pooled) loot gives a rate.
+      list[#list + 1] = { id = tonumber(token:match("^%d+")), chance = DB.UNKNOWN_CHANCE, unknown = true }
     else
       local n = token:match("^%+(%d+)$")
       if n then more = tonumber(n) end
@@ -617,11 +622,12 @@ function DB.GetQuest(id)
       q.objectives[#q.objectives + 1] = { kind = OBJECTIVE_KIND[kind], id = tonumber(oid), count = tonumber(count), killCredit = kind == "k" }
     end
   end
-  -- rewards: { kind = "item"|"choice", id =, count = }
+  -- rewards: { kind = "item"|"choice"|"reward", id =, count = }; "reward" (QuestieDB, Forever-new
+  -- quests): rewarded or offered as a choice, count unknown (0)
   q.rewards = {}
   if row[15] then
     for kind, iid, count in gmatch(row[15], "(%a):(%d+):(%d+)") do
-      q.rewards[#q.rewards + 1] = { kind = kind == "c" and "choice" or "item", id = tonumber(iid), count = tonumber(count) }
+      q.rewards[#q.rewards + 1] = { kind = kind == "c" and "choice" or kind == "r" and "reward" or "item", id = tonumber(iid), count = tonumber(count) }
     end
   end
   q.rep = {}
@@ -1008,7 +1014,7 @@ function DB.GetSources(id, kind)
   -- merge into a fresh list (the decoded static list is cached and must not be modified)
   local out, byId = {}, {}
   for i, s in ipairs(static or {}) do
-    local e = { id = s.id, chance = s.chance, quest = s.quest, wowhead = s.wowhead, classicChance = s.chance, pool = s.pool }
+    local e = { id = s.id, chance = s.chance, quest = s.quest, wowhead = s.wowhead, classicChance = s.chance, pool = s.pool, unknown = s.unknown }
     out[i] = e
     byId[s.id] = e
   end
@@ -1022,7 +1028,8 @@ function DB.GetSources(id, kind)
     end
     if e then
       e.seen, e.looted = rs.seen, rs.looted
-      if e.recordedOnly or rs.looted >= minSamples then
+      -- no Classic chance to compare with: your rate counts from the first corpse
+      if e.recordedOnly or e.unknown or rs.looted >= minSamples then
         e.chance = rs.looted > 0 and (rs.seen / rs.looted * 100) or 0
         e.fromRecord = true
       end
@@ -1123,7 +1130,7 @@ function DB.SortSources(list)
   for i = 1, #list do
     local s = list[i]
     local farmable, located = sortKeys(s.id)
-    out[i] = { id = s.id, chance = s.chance, quest = s.quest, wowhead = s.wowhead, farmable = farmable, located = located,
+    out[i] = { id = s.id, chance = s.chance, quest = s.quest, wowhead = s.wowhead, unknown = s.unknown, farmable = farmable, located = located,
                classicChance = s.classicChance, seen = s.seen, looted = s.looted, fromRecord = s.fromRecord, recordedOnly = s.recordedOnly,
                fromCommunity = s.fromCommunity, cSeen = s.cSeen, cLooted = s.cLooted, cPlayers = s.cPlayers, peerOnly = s.peerOnly, pool = s.pool }
   end
@@ -1322,6 +1329,7 @@ local function sourceIn(str, id, prefix, needle)
   end
   if not p then return nil end
   local chance, flags = str:match("^%d+:([%d%.]+)(%a*)", p)
+  if not chance and str:match("^%d+:%?", p) then return DB.UNKNOWN_CHANCE, "u" end -- chance unknown
   return tonumber(chance), flags
 end
 
@@ -1337,7 +1345,7 @@ function DB.GetNpcLoot(npcId, kind)
     if str then
       local chance, flags = sourceIn(str, npcId, prefix, needle)
       if chance then
-        local e = { id = itemId, chance = chance, classicChance = chance, quest = flags:find("q") ~= nil }
+        local e = { id = itemId, chance = chance, classicChance = chance, quest = flags:find("q") ~= nil, unknown = flags == "u" or nil }
         out[#out + 1] = e
         byId[itemId] = e
       end
@@ -1368,7 +1376,7 @@ function DB.GetNpcLoot(npcId, kind)
       out[#out + 1] = e
     end
     e.seen, e.looted = it.seen, it.looted
-    if e.recordedOnly or it.looted >= r.MIN_SAMPLES then
+    if e.recordedOnly or e.unknown or it.looted >= r.MIN_SAMPLES then
       e.chance, e.fromRecord = it.looted > 0 and (it.seen / it.looted * 100) or 0, true
     end
     byId[it.itemId] = e
