@@ -488,6 +488,10 @@ let questStats = {};
   };
   const ids = (v) => seq(v).filter((x) => typeof x === "number" && x > 0);
   let withRewards = 0, withObjectives = 0, foreverNew = 0;
+  // Classic raid areas (AreaTable): Molten Core, Blackwing Lair, Onyxia's Lair, Zul'Gurub, Ruins and
+  // Temple of Ahn'Qiraj, Naxxramas. Other instance areas in dungeons.lua are dungeons.
+  const RAID_AREAS = new Set([2717, 2677, 2159, 1977, 3429, 3428, 3456]);
+  const kindStats = { dungeon: 0, raid: 0, group: 0, repeatable: 0, fromZone: 0 };
 
   for (const [idStr, q] of Object.entries(corrected.quest.rows)) {
     if (!q.name) continue;
@@ -575,18 +579,26 @@ let questStats = {};
     const repRewards = seq(q.reputationReward).map((p) => seq(p)).filter((p) => typeof p[0] === "number")
       .map(([f, v]) => { if (allFactions.has(f)) factionNames.set(f, allFactions.get(f)); return `${f}:${v}`; }).join(";") || null;
     const skill = seq(q.requiredSkill);
+    // flags: 1 repeatable, 2 dungeon, 4 raid, 8 group (elite), 16 = the kind was deduced from the
+    // zone. The kind is CMaNGOS's quest Type (81 dungeon, 62 raid, 1 elite); quests without a
+    // CMaNGOS row (Forever-new) or typed 0 count as dungeon or raid quests when their zone is one.
+    const type = t ? qt.col(t, "Type") || 0 : 0;
+    let kind = type === 81 ? 2 : type === 62 ? 4 : type === 1 ? 8 : 0;
+    if (!kind && z > 0 && dungeons[z]) { kind = (RAID_AREAS.has(z) ? 4 : 2) | 16; kindStats.fromZone++; }
+    if (kind & 2) kindStats.dungeon++; else if (kind & 4) kindStats.raid++; else if (kind & 8) kindStats.group++;
+    if ((q.specialFlags || 0) & 1) kindStats.repeatable++;
     quests.set(id, {
       name: q.name, level: q.questLevel || 0, req: q.requiredLevel || 0, side, classes: q.requiredClasses || 0,
       zoneName, zoneUi, starts: enc(sb, ["n", "o", "i"]), ends: enc(fb, ["n", "o"]),
       objectives: parts.join(";") || null, text: seq(q.objectivesText).filter((s) => typeof s === "string").join(" ") || null,
       pre: ids(q.preQuestSingle).join(",") || null, preAll: ids(q.preQuestGroup).join(",") || null,
       next: q.nextQuestInChain || 0, rewards, money, rep: repRewards, origin,
-      flags: (q.specialFlags || 0) & 1, sourceItem: q.sourceItemId || 0,
+      flags: ((q.specialFlags || 0) & 1) | kind, sourceItem: q.sourceItemId || 0,
       skill: typeof skill[0] === "number" ? `${skill[0]}:${skill[1] || 0}` : null,
       breadcrumbFor: q.breadcrumbForQuestId || 0, spell,
     });
   }
-  questStats = { quests: quests.size, questsForeverNew: foreverNew, questsWithObjectives: withObjectives, questsWithRewards: withRewards };
+  questStats = { quests: quests.size, questsForeverNew: foreverNew, questsWithObjectives: withObjectives, questsWithRewards: withRewards, questKinds: kindStats };
 }
 
 // ---------------------------------------------------------------- world events

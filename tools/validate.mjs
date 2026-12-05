@@ -88,6 +88,18 @@ const factions = loadTable("Factions.lua", "F");
   const claw = quests.get(2);
   check(claw && claw[7] === "i:16305" && claw[11] === "6383", "Sharptalon's Claw starts from an item and follows 6383");
   check(claw && claw[9] === "i:16305:1", "Sharptalon's Claw objective falls back to CMaNGOS (turn in the claw)");
+  // quest flags (field 19): 1 repeatable, 2 dungeon, 4 raid, 8 group (CMaNGOS quest Type, else the quest's zone)
+  const flagsOf = (id) => (quests.get(id) || [])[18] || 0;
+  check(flagsOf(166) & 2 && flagsOf(4766) & 4 && flagsOf(19) & 8 && flagsOf(16) & 1,
+    "quest kinds: The Defias Brotherhood dungeon, Mayara Brightwing raid, Tharil'zun group, Give Gerard a Drink repeatable");
+  const kinds = { 2: 0, 4: 0, 8: 0 };
+  for (const q of quests.values()) for (const b of [2, 4, 8]) if ((q[18] || 0) & b) kinds[b]++;
+  check(kinds[2] > 400 && kinds[4] > 200 && kinds[8] > 200, `quest kind counts: ${JSON.stringify(kinds)}`);
+  // flag 16: the kind was deduced from the zone (only ever with dungeon or raid)
+  let fromZone = 0, strayZoneFlag = 0;
+  for (const q of quests.values()) { const f = q[18] || 0; if (f & 16) { fromZone++; if (!(f & 6)) strayZoneFlag++; } }
+  check(fromZone > 100 && strayZoneFlag === 0, `zone-deduced quest kinds: ${fromZone}, ${strayZoneFlag} without dungeon or raid`);
+  check((flagsOf(167) & 18) === 18 && !(flagsOf(166) & 16), "Oh Brother (167): dungeon from its zone; The Defias Brotherhood (166): from its quest type");
   backref(items, 14, 2, 16305, "Sharptalon's Claw item should start quest 2");
   check(factions.size > 10, "faction names present");
 }

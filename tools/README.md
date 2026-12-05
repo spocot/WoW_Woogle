@@ -79,7 +79,8 @@ Each `Data/*.lua` file is a list of assignments into `WoogleData.*` (created by
 - `Quests_NN.lua`: `Q[id]={name, level, reqLevel, side(0 any/1 A/2 H), classes, zoneName, zoneUiMap,
   starts "n:ids;o:ids;i:ids", ends "n:ids;o:ids", objectives "n|o|i|k:id:count;r:faction:value",
   objectiveText, pre "ids", preAll "ids", next, rewards "i|c:id:count", money, rep "faction:value",
-  origin(0 Classic/1 changed/2 Forever), flags(1 repeatable), sourceItem, skill "id:value",
+  origin(0 Classic/1 changed/2 Forever), flags(1 repeatable, 2 dungeon, 4 raid, 8 group: CMaNGOS
+  quest Type 81/62/1, else a dungeon or raid zone; 16 = deduced from the zone), sourceItem, skill "id:value",
   breadcrumbFor, spell}`.
 - Quest back-references: item fields 13 rewardedBy, 14 neededFor, 15 startsQuest; NPC fields 9
   startsQuests, 10 endsQuests (all `"id;id"`).

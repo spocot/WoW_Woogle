@@ -48,6 +48,7 @@ Methods.SetWidth = function(self, w) self._w = w end
 Methods.SetScale = function(self, s) self._scale = s end
 Methods.GetScale = function(self) return self._scale or 1 end
 Methods.SetSize = function(self, w, h) self._setW, self._setH = w, h end -- recorded only: layout tests set _w/_h themselves
+Methods.SetHeight = function(self, h) self._setH = h end -- recorded only, like SetSize
 Methods.SetResizeBounds = function(self, ...) self._bounds = { ... } end
 Methods.IsMouseOver = function() return false end
 Methods.GetPoint = function() return "CENTER", UIParent, "CENTER", 0, 0 end
@@ -262,7 +263,7 @@ end
 local function texts(sec) local out = {} for _, r in ipairs(sec.rows) do out[#out + 1] = cellsText(r) end return out end
 local function labels(p) local out = {} for _, l in ipairs(p.labels) do out[#out + 1] = l._text end return table.concat(out, ",") end
 UI.OpenQuests("176")
-if strip(F.header.name._text) ~= 'WANTED: "Hogger"' then fail("quest header " .. strip(F.header.name._text)) end
+if strip(F.header.name._text) ~= 'WANTED: "Hogger" Group' then fail("quest header (an elite quest: Group) " .. strip(F.header.name._text)) end
 local info = strip(F.header.info._text)
 if not info:find("Level 11") or not info:find("Alliance") or not info:find("Elwynn Forest") then fail("quest info " .. info) end
 for _, t in ipairs(F.tabs) do if t._shown then fail("no tabs in the Quests view, got " .. t.kind) end end
@@ -288,14 +289,14 @@ if strip(F.header.name._text) ~= "Footman Tunic" then fail("reward click should 
 if F.questText._shown or F.questGrid._shown or not F.sourcesPanel._shown then fail("Items view shows the list, not the quest grid") end
 for _, h in ipairs(F.columns) do if h.key ~= "req" and h.key ~= "dist" and not h._shown then fail("column headers back in the Items view: " .. h.key) end end
 F.back._scripts.OnClick(F.back)
-if strip(F.header.name._text) ~= 'WANTED: "Hogger"' then fail("back should return to Hogger") end
+if strip(F.header.name._text) ~= 'WANTED: "Hogger" Group' then fail("back should return to Hogger") end
 click(details().obj.rows[1])
 if strip(F.header.name._text) ~= "Huge Gnoll Claw" then fail("objective item click") end
 clickTab("quests")
 t = rowTexts()
-if #t ~= 1 or not t[1]:find('WANTED: "Hogger" | 11 | Elwynn Forest | needed') then fail("item quests tab: " .. table.concat(t, " / ")) end
+if #t ~= 1 or not t[1]:find('WANTED: "Hogger" Group | 11 | Elwynn Forest | needed') then fail("item quests tab: " .. table.concat(t, " / ")) end
 click(visibleRows(F.sources)[1])
-if strip(F.header.name._text) ~= 'WANTED: "Hogger"' then fail("item quests row should open the quest") end
+if strip(F.header.name._text) ~= 'WANTED: "Hogger" Group' then fail("item quests row should open the quest") end
 F.back._scripts.OnClick(F.back)
 if strip(F.header.name._text) ~= "Huge Gnoll Claw" then fail("back to the claw") end
 
@@ -494,7 +495,7 @@ local byStep = {}
 for _, r in ipairs(details().chain.rows) do byStep[strip(r.cells[3]._text)] = r end
 local first, second, third = byStep["1st"], byStep["2nd"], byStep["3rd"]
 if not first or not first.left._text:find("ReadyCheck%-Ready") then fail("completed step should carry the check mark: " .. tostring(first and first.left._text)) end
-if not second or not second.left._text:find("ReadyCheck%-Waiting") then fail("in-log step should carry the waiting mark") end
+if not second or not second.left._text:find("IncompleteQuestIcon") then fail("in-log step should carry the grey in-progress mark") end
 if third.left._text:find("ReadyCheck") then fail("a step you have not started has no mark") end
 if strip(first.cells[2]._text) ~= "14" or not first.cells[2]._text:find("ff5555") then fail("Req 14 in red for a level 12 character: " .. first.cells[2]._text) end
 UnitLevel = function() return 20 end
@@ -853,12 +854,12 @@ for _, r in ipairs(givers) do
   if name:find("^Marshal Dughan") then dughan = r end
 end
 poster._scripts.OnClick(poster, "RightButton")
-if strip(F.header.name._text) ~= 'WANTED: "Hogger"' then fail("right-clicking an object giver stays on the quest") end
+if strip(F.header.name._text) ~= 'WANTED: "Hogger" Group' then fail("right-clicking an object giver stays on the quest") end
 dughan._scripts.OnClick(dughan, "RightButton")
 if not F.npcFilters._shown or not strip(F.header.name._text):find("^Marshal Dughan") then fail("right-click a quest giver opens it in NPCs: " .. strip(F.header.name._text)) end
 if not tab("quests") then fail("the giver's Quests tab") end
 F.back._scripts.OnClick(F.back)
-if strip(F.header.name._text) ~= 'WANTED: "Hogger"' then fail("back returns to the quest: " .. strip(F.header.name._text)) end
+if strip(F.header.name._text) ~= 'WANTED: "Hogger" Group' then fail("back returns to the quest: " .. strip(F.header.name._text)) end
 SlashCmdList.WOOGLE("npc hogger")
 if strip(F.header.name._text) ~= "Hogger" or not F.npcFilters._shown then fail("/woogle npc opens the NPCs view: " .. strip(F.header.name._text)) end
 UI.Open("coarse thread")
@@ -1100,6 +1101,123 @@ if strip(F.header.info._text):find("My Loot") then fail("no My Loot hint without
 npcRow = visibleRows(F.results)[1]
 npcRow._scripts.OnClick(npcRow, "RightButton")
 if not F.npcFilters._shown or strip(F.header.name._text) ~= "Hogger" then fail("without loot, right-click just selects") end
+
+-- 32. quest markers: Dungeon / Raid / Group / Repeatable after the name, in lists, the header and the chain
+UI.OpenQuests("the defias brotherhood")
+local tagged = {}
+for _, r in ipairs(visibleRows(F.results)) do local t = strip(r.left._text) if t:find("Dungeon$") or t:find("Group$") then tagged[#tagged + 1] = t end end
+if #tagged < 2 then fail("quest results show Dungeon and Group markers: " .. #tagged) end
+UI.OpenQuests("166")
+if not strip(F.header.name._text):find("^The Defias Brotherhood Dungeon$") then fail("quest header marker: " .. strip(F.header.name._text)) end
+hover(visibleRows(F.results)[1])
+UI.OpenQuests("16")
+if not strip(F.header.name._text):find("Repeatable$") then fail("repeatable marker: " .. strip(F.header.name._text)) end
+UI.OpenQuests("167")
+if not strip(F.header.name._text):find("Dungeon%*$") then fail("zone-deduced marker has an asterisk: " .. strip(F.header.name._text)) end
+
+-- 33. the Quests view with an empty search lists your quest log, under the log's own headers;
+-- ready-to-turn-in quests are marked; it follows quest log changes
+local logEntries = {
+  { title = "Elwynn Forest", isHeader = true },
+  { title = 'WANTED: "Hogger"', questID = 176 },
+  { title = "Collapsed Zone", isHeader = true }, -- its quests are hidden: the header is left out
+  { title = "Westfall", isHeader = true },
+  { title = "The Defias Brotherhood", questID = 65 },
+  { title = "A Forever Quest", questID = 999999 },
+  { title = "Hidden", questID = 132, isHidden = true },
+}
+C_QuestLog = {
+  GetNumQuestLogEntries = function() return #logEntries, 3 end,
+  GetInfo = function(i) return logEntries[i] end,
+  IsOnQuest = function(id) for _, e in ipairs(logEntries) do if e.questID == id then return true end end return false end,
+  IsComplete = function(id) return id == 176 end,
+  IsQuestFlaggedCompleted = function() return false end,
+}
+UI.OpenQuests("")
+local QF = F.questFilters
+if not QF._shown then fail("the Quests view shows its filters") end
+-- pick a filter value by clicking the (fallback cycling) dropdown until it reads the label
+local function pick(dd, label)
+  for _ = 1, 8 do if strip(dd._text) == label then return end dd._scripts.OnClick(dd) end
+  fail("filter never reads " .. label .. ": " .. strip(dd._text))
+end
+local function setSearch(t) F.search:SetText(t); F.search._scripts.OnTextChanged(F.search, true) end
+local function logList()
+  local out = {}
+  for _, r in ipairs(visibleRows(F.results)) do out[#out + 1] = strip(r.left._text) end
+  return out, table.concat(out, " / ")
+end
+pick(QF.scope, "My quest log")
+if not QF.status._shown or not QF.zone._shown then fail("status and zone filters for the log") end
+local logRows, logText = logList()
+if logRows[1] ~= "Elwynn Forest" or not logRows[2]:find('WANTED: "Hogger"') or logRows[3] ~= "Westfall"
+  or not logRows[4]:find("The Defias Brotherhood") or not logRows[5]:find("A Forever Quest") or #logRows ~= 5 then
+  fail("quest log list: " .. logText)
+end
+if strip(QF.count._text) ~= "3 quests in your log" then fail("log count: " .. strip(QF.count._text)) end
+if not visibleRows(F.results)[2].left._text:find("ActiveQuestIcon") then fail("a quest ready to turn in carries the turn-in mark") end
+if not visibleRows(F.results)[4].left._text:find("IncompleteQuestIcon") then fail("other log quests carry the grey in-progress mark") end
+click(visibleRows(F.results)[1]) -- a header: nothing happens
+hover(visibleRows(F.results)[1])
+click(visibleRows(F.results)[2])
+if not strip(F.header.name._text):find('^WANTED: "Hogger"') or not strip(F.header.info._text):find("ready to turn in") then
+  fail("clicking a log quest opens it: " .. strip(F.header.name._text) .. " / " .. strip(F.header.info._text))
+end
+-- search within the log: every word in the name, or the quest id
+setSearch("defias")
+logRows, logText = logList()
+if #logRows ~= 2 or logRows[1] ~= "Westfall" or not logRows[2]:find("The Defias Brotherhood") or strip(QF.count._text) ~= "1 of 3 quests in your log" then
+  fail("searching the log: " .. logText .. " / " .. strip(QF.count._text))
+end
+setSearch("999999")
+if #visibleRows(F.results) ~= 2 then fail("a quest id finds the log quest") end
+setSearch("zzzz")
+if #visibleRows(F.results) ~= 0 or not strip(F.resultsEmpty._text):find("No quest in your log matches%. Choose All quests") then fail("no log match hint: " .. strip(F.resultsEmpty._text)) end
+setSearch("")
+-- status and zone filters
+pick(QF.status, "Ready to turn in")
+logRows, logText = logList()
+if #logRows ~= 2 or not logRows[2]:find("Hogger") then fail("ready to turn in only: " .. logText) end
+pick(QF.status, "In progress")
+logRows, logText = logList()
+if #logRows ~= 3 or logRows[1] ~= "Westfall" then fail("in progress only: " .. logText) end
+pick(QF.status, "Any status")
+pick(QF.zone, "Westfall")
+logRows, logText = logList()
+if #logRows ~= 3 or logRows[1] ~= "Westfall" or strip(QF.count._text) ~= "2 of 3 quests in your log" then fail("Westfall only: " .. logText) end
+pick(QF.zone, "Elwynn Forest")
+pick(QF.status, "In progress")
+if #visibleRows(F.results) ~= 0 or not strip(F.resultsEmpty._text):find("No quest in your log matches these filters") then fail("filters hint: " .. strip(F.resultsEmpty._text)) end
+pick(QF.status, "Any status")
+pick(QF.zone, "All zones")
+-- you turn in Hogger: the list follows; a zone that is gone resets to All zones
+pick(QF.zone, "Elwynn Forest")
+table.remove(logEntries, 2)
+F.questWatch._scripts.OnEvent(F.questWatch, "QUEST_LOG_UPDATE")
+logRows, logText = logList()
+if logRows[1] ~= "Westfall" or strip(QF.count._text) ~= "2 quests in your log" or strip(QF.zone._text) ~= "All zones" then
+  fail("quest log after turning one in: " .. logText .. " / " .. strip(QF.count._text) .. " / " .. strip(QF.zone._text))
+end
+-- All quests: every quest is searched; the log's filters hide
+if QF._setH ~= 74 then fail("the log's filter strip has room for its zone row: " .. tostring(QF._setH)) end
+pick(QF.scope, "All quests")
+if QF.status._shown or QF.zone._shown then fail("no log filters for All quests") end
+-- the strip shrinks to the results' top, so its count isn't covered by the first result
+if QF._setH ~= 48 then fail("All quests: the filter strip ends where the results begin: " .. tostring(QF._setH)) end
+setSearch("hogger")
+if not strip(visibleRows(F.results)[1].left._text):find("Hogger") then fail("All quests finds quests not in the log") end
+setSearch("")
+if #visibleRows(F.results) ~= 0 or not strip(F.resultsEmpty._text):find("Type a quest name") then fail("All quests with no search: " .. strip(F.resultsEmpty._text)) end
+-- an empty log
+pick(QF.scope, "My quest log")
+logEntries = {}
+F.questWatch._scripts.OnEvent(F.questWatch, "QUEST_LOG_UPDATE")
+if #visibleRows(F.results) ~= 0 or not strip(F.resultsEmpty._text):find("Your quest log is empty") then fail("empty quest log hint: " .. strip(F.resultsEmpty._text)) end
+-- /woogle quest <name> searches every quest whatever the scope
+UI.OpenQuests("hogger")
+if strip(QF.scope._text) ~= "All quests" or not strip(visibleRows(F.results)[1].left._text):find("Hogger") then fail("/woogle quest searches all quests") end
+if WoogleDB.ui.questScope ~= "log" then fail("the scope you picked is saved; an automatic switch is not: " .. tostring(WoogleDB.ui.questScope)) end
+C_QuestLog = nil
 
 -- 8. empty recorder message
 R.Reset()

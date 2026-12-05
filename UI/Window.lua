@@ -46,6 +46,9 @@ local KINDS = { -- `npcLabel`: the NPCs view
 -- The NPCs view (search any NPC; its drops, wares, trainer spells, quests). Its functions are
 -- defined further down; one table rather than many locals (Lua 5.1 allows 200 per file chunk).
 local Npc = {}
+-- The Quests view's sidebar filters: your quest log (search within it, by zone and status) or all
+-- quests. One table, like Npc, to spare file-level locals.
+local QuestLog = {}
 -- Items-view tabs whose rows are other items (click opens that item) or disenchant groups
 local ITEM_LIST_KINDS = { found = true, contents = true, de = true, defrom = true }
 -- Column header labels per mode.
@@ -116,6 +119,9 @@ local state = {
   npc = nil,                 -- selected NPC (NPCs view): { id =, name = }
   npcData = nil,             -- the selected NPC's lists, built once per selection (Npc.load)
   npcFilter = "all",         -- NPCs sidebar filter (saved)
+  -- Quests sidebar: "log" (your quest log, searched and filtered here) or "all" (every quest);
+  -- zone = one of the log's headers ("" all); status = "all" | "ready" | "active" (scope, status saved)
+  questFilter = { scope = "log", zone = "", status = "all" },
   kind = "drops",            -- current tab
   kinds = { items = "drops", mobs = "drops", quests = "qdetail", npcs = "drops" },
   query = "", queries = { items = "", mobs = "", quests = "", npcs = "" },
@@ -212,7 +218,8 @@ local function sourceEntity(kind, id)
   return ent or { id = id, name = (kind == "obj" and "Object #" or "Unknown mob #") .. id, minLevel = 0, maxLevel = 0 }
 end
 
--- Your progress on a quest: "done" (completed on this character), "active" (in your quest log) or nil.
+-- Your progress on a quest: "done" (completed on this character), "ready" (in your quest log, its
+-- objectives done: turn it in), "active" (in your quest log) or nil.
 local function questStatus(id)
   local QL = C_QuestLog
   if not QL then return nil end
@@ -223,16 +230,22 @@ local function questStatus(id)
     return v
   end
   if ask(QL.IsQuestFlaggedCompleted) == true then return "done" end
-  if ask(QL.IsOnQuest) == true then return "active" end
-  local idx = ask(QL.GetLogIndexForQuestID)
-  if type(idx) == "number" and idx > 0 then return "active" end
-  return nil
+  local inLog = ask(QL.IsOnQuest) == true
+  if not inLog then
+    local idx = ask(QL.GetLogIndexForQuestID)
+    inLog = type(idx) == "number" and idx > 0
+  end
+  if not inLog then return nil end
+  return ask(QL.IsComplete) == true and "ready" or "active"
 end
+-- The game's own convention: a yellow "?" is ready to turn in, a grey "?" still in progress.
+-- (The ready-check "waiting" mark used before was a yellow "?" too: the two looked the same.)
 local STATUS_ICON = {
   done = "|TInterface\\RaidFrame\\ReadyCheck-Ready:13:13|t ",
-  active = "|TInterface\\RaidFrame\\ReadyCheck-Waiting:13:13|t ",
+  ready = "|TInterface\\GossipFrame\\ActiveQuestIcon:13:13|t ",
+  active = "|TInterface\\GossipFrame\\IncompleteQuestIcon:13:13|t ",
 }
-local STATUS_TEXT = { done = "You have completed this quest", active = "In your quest log" }
+local STATUS_TEXT = { done = "You have completed this quest", ready = "Ready to turn in", active = "In your quest log" }
 
 -- Required level as a column value; red when you are below it.
 local function reqText(req)
@@ -468,7 +481,7 @@ local function enrichQuestRef(qid, relText, order, roleKey)
   local chain = DB.ChainLabel(qid)
   entry.status = questStatus(qid)
   entry.name = (STATUS_ICON[entry.status] or "") .. q.name .. (chain and (" |cffd0b070(" .. chain .. ")|r") or "")
-    .. (q.isNewInForever and " |cff33ff99New|r" or "") .. eventTag(q.eventName)
+    .. (q.isNewInForever and " |cff33ff99New|r" or "") .. DB.QuestTags(q) .. eventTag(q.eventName)
   entry.req, entry.reqText = q.reqLevel, reqText(q.reqLevel)
   entry.lname = string.lower(q.name)
   entry.level, entry.levelText = q.level, tostring(q.level)
@@ -571,6 +584,7 @@ local function questFullChainRows(q)
       e.name = icon .. name
     end
     if qq and qq.isNewInForever then e.name = e.name .. " |cff33ff99New|r" end
+    e.name = e.name .. DB.QuestTags(qq)
     e.zone = qq and qq.zoneName or ""
     e.zones = {}
     if e.zone ~= "" then e.zones[e.zone] = true end
@@ -1060,11 +1074,15 @@ end
 
 -- My Loot's filter rows show above the results; other views give the results that space.
 local function layoutSidebar()
-  local loot, npcs = state.view == "mobs", state.view == "npcs"
+  local loot, npcs, quests = state.view == "mobs", state.view == "npcs", state.view == "quests"
   if frame.lootFilters then frame.lootFilters:SetShown(loot) end
   if frame.npcFilters then frame.npcFilters:SetShown(npcs) end
+  if frame.questFilters then frame.questFilters:SetShown(quests) end
+  local h = (loot or npcs) and LOOT_FILTER_H or (quests and frame.questFilters and QuestLog.filterHeight()) or 0
+  -- the quest strip shrinks with its zone row (All quests), so its count stays above the results
+  if frame.questFilters then frame.questFilters:SetHeight(QuestLog.filterHeight()) end
   frame.resultsPanel:ClearAllPoints()
-  frame.resultsPanel:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD_L, -74 - ((loot or npcs) and LOOT_FILTER_H or 0))
+  frame.resultsPanel:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD_L, -74 - h)
   frame.resultsPanel:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", PAD_L, BOTTOM_RESERVE)
 end
 
@@ -1096,13 +1114,19 @@ local function refreshResults()
     if r and state.view == "npcs" then
       Npc.resultRow(row, r)
       row:Show()
+    elseif r and questsView and r.header then
+      -- quest log heading (the log's zone headers, and "Your quest log (N)" on top)
+      row.left:SetText("|cffffd100" .. r.header .. "|r")
+      row.right:SetText("")
+      row:UnlockHighlight()
+      row:Show()
     elseif r and questsView then
       local q = DB.GetQuest(r.id)
       row.questId = r.id
       local chain = DB.ChainLabel(r.id)
-      row.left:SetText((STATUS_ICON[questStatus(r.id)] or "") .. (q and q.name or r.name) .. " |cff888888[" .. (q and q.level or "?") .. "]|r"
+      row.left:SetText((r.inLog and "  " or "") .. (STATUS_ICON[questStatus(r.id)] or "") .. (q and q.name or r.name) .. " |cff888888[" .. (q and q.level or "?") .. "]|r"
         .. (chain and (" |cffd0b070(" .. chain .. ")|r") or "") .. (q and q.isNewInForever and " |cff33ff99New|r" or "")
-        .. eventTag(q and q.eventName))
+        .. DB.QuestTags(q) .. eventTag(q and q.eventName))
       row.right:SetText((q and SIDE_TAG[q.side] or "") .. " |cff888888" .. (q and q.zoneName or "") .. "|r")
       if state.quest and state.quest.id == r.id then row:LockHighlight() else row:UnlockHighlight() end
       row:Show()
@@ -1133,8 +1157,13 @@ local function refreshResults()
     end
   end
   if questsView then
-    frame.resultsEmpty:SetText(frame.search:GetText() == "" and "Type a quest name, or a quest id." or "No quest matches.")
+    local log, typed, f = state.questFilter.scope == "log", frame.search:GetText() ~= "", state.questFilter
+    frame.resultsEmpty:SetText(not log and (typed and "No quest matches." or "Type a quest name, or a quest id.")
+      or QuestLog.total == 0 and "Your quest log is empty. Choose All quests above to search every quest."
+      or (typed and f.zone == "" and f.status == "all") and "No quest in your log matches. Choose All quests above to search every quest."
+      or "No quest in your log matches these filters.")
     frame.resultsEmpty:SetShown(total == 0)
+    QuestLog.refreshFilters()
   elseif mobsView then
     local R = recorder()
     local none = not R or #R.ListSources() == 0
@@ -1436,7 +1465,7 @@ local function currentEntry()
   end
   if state.view == "quests" then
     if not state.quest then return nil end
-    return { view = "quests", id = state.quest.id, kind = state.kind, query = state.query }
+    return { view = "quests", id = state.quest.id, kind = state.kind, query = state.query, scope = state.questFilter.scope }
   end
   if state.view == "npcs" then
     if not state.npc then return nil end
@@ -1536,16 +1565,16 @@ local function selectQuest(id, restoring)
   end
   frame.header:Show()
   frame.header.icon:SetTexture(QUEST_ICON)
-  frame.header.name:SetText(q.name .. (q.isNewInForever and "  |cff33ff99New in Forever|r" or ""))
+  frame.header.name:SetText(q.name .. (q.isNewInForever and "  |cff33ff99New in Forever|r" or "") .. DB.QuestTags(q))
   local parts = { "Level " .. q.level .. (q.reqLevel > 0 and (" (req " .. q.reqLevel .. ")") or "") }
   if q.side ~= 0 then parts[#parts + 1] = (q.side == 1 and "|cff3399ff" or "|cffff3333") .. q.sideName .. "|r" end
   if q.zoneName then parts[#parts + 1] = q.zoneName end
   if #q.classNames > 0 then parts[#parts + 1] = table.concat(q.classNames, "/") end
   if q.skill then parts[#parts + 1] = q.skill.name .. " " .. q.skill.value end
-  if q.repeatable then parts[#parts + 1] = "repeatable" end
   if q.eventName then parts[#parts + 1] = "|cff" .. EVENT_HEX .. q.eventName .. "|r" end
   local status = questStatus(q.id)
   if status == "done" then parts[#parts + 1] = "|cff33ff99completed|r"
+  elseif status == "ready" then parts[#parts + 1] = "|cff33ff99ready to turn in|r"
   elseif status == "active" then parts[#parts + 1] = "|cffffd100in your log|r" end
   local chain = DB.ChainLabel(q.id)
   if chain then parts[#parts + 1] = "|cffd0b070" .. chain .. " in chain|r" end
@@ -1599,7 +1628,69 @@ local function mobSearch(text)
   end)
 end
 
+-- Your quest log, in log order: { { id, name, zone = the log header above it }, ... }. Headers you
+-- collapsed in the game's quest log hide their quests here too (the game doesn't list them).
+function QuestLog.read()
+  local QL, out = C_QuestLog, {}
+  local function plainv(v) if type(issecretvalue) == "function" and issecretvalue(v) then return nil end return v end
+  local entries = QL and QL.GetNumQuestLogEntries and plainv((QL.GetNumQuestLogEntries())) or 0
+  local zone
+  for i = 1, type(entries) == "number" and entries or 0 do
+    local ok, info = pcall(QL.GetInfo, i)
+    info = ok and type(info) == "table" and info or nil
+    local title, id = info and plainv(info.title), info and plainv(info.questID)
+    if info and plainv(info.isHeader) then
+      zone = title
+    elseif info and type(id) == "number" and id > 0 and not plainv(info.isHidden) then
+      out[#out + 1] = { id = id, name = title or ("quest " .. id), zone = zone }
+    end
+  end
+  return out
+end
+
+QuestLog.SCOPES = { { "log", "My quest log" }, { "all", "All quests" } }
+QuestLog.STATUS = { { "all", "Any status" }, { "ready", "Ready to turn in" }, { "active", "In progress" } }
+QuestLog.zones = { { "", "All zones" } } -- refilled from the log's headers (the dropdown reads it when opened)
+QuestLog.total, QuestLog.shown = 0, 0
+
+-- The quest log filtered by the sidebar (zone, status) and the search text (every word in the
+-- name, or the quest id): the log's headers ({ header = zone }) each followed by its quests
+-- ({ id, name, score = 1, inLog = true }), in log order.
+function QuestLog.search(text)
+  local f = state.questFilter
+  local all = QuestLog.read()
+  local zones, seen = QuestLog.zones, {}
+  for i = #zones, 2, -1 do zones[i] = nil end
+  for _, e in ipairs(all) do
+    if e.zone and not seen[e.zone] then seen[e.zone] = true zones[#zones + 1] = { e.zone, e.zone } end
+  end
+  if f.zone ~= "" and not seen[f.zone] then f.zone = "" end -- that zone's quests are gone
+  local words = {}
+  for w in string.lower(text or ""):gmatch("%S+") do words[#words + 1] = w end
+  local out, shown, lastZone = {}, 0, false
+  for _, e in ipairs(all) do
+    local ok = f.zone == "" or e.zone == f.zone
+    if ok and f.status ~= "all" then ok = questStatus(e.id) == f.status end
+    if ok then
+      local lname = string.lower(e.name)
+      for _, w in ipairs(words) do
+        if not lname:find(w, 1, true) and tostring(e.id) ~= w then ok = false break end
+      end
+    end
+    if ok then
+      if e.zone ~= lastZone then out[#out + 1] = { header = e.zone or "Other quests" } lastZone = e.zone end
+      out[#out + 1] = { id = e.id, name = e.name, score = 1, inLog = true }
+      shown = shown + 1
+    end
+  end
+  QuestLog.total, QuestLog.shown = #all, shown
+  return out
+end
+
+-- Quests for the sidebar: your quest log (filtered), or every quest matching the text.
 local function questSearch(text)
+  if state.questFilter.scope == "log" then return QuestLog.search(text) end
+  if (text or ""):match("^%s*$") then return {} end
   local faction = UnitFactionGroup and UnitFactionGroup("player") or nil
   return Search.FindQuests(text, 60, faction)
 end
@@ -1653,6 +1744,7 @@ local function goBack()
     state.results = mobSearch(state.query)
     selectMob(entry.mobKind, entry.id, true)
   elseif entry.view == "quests" then
+    if entry.scope then state.questFilter.scope = entry.scope layoutSidebar() end -- the list you came from
     state.results = questSearch(state.query)
     selectQuest(entry.id, true)
   elseif entry.view == "npcs" then
@@ -1717,6 +1809,9 @@ local openItemFromLoot = openItemFromOther
 local function openQuest(questId)
   if state.view == "quests" then selectQuest(questId) return end
   pushHistory()
+  -- searched by its id: a quest not in your log needs the All quests scope to be listed
+  local st = questStatus(questId)
+  if st ~= "ready" and st ~= "active" then state.questFilter.scope = "all" end
   setView("quests")
   state.query = tostring(questId)
   setSearchText(state.query)
@@ -1754,6 +1849,7 @@ local function applySidebarWidth()
   frame.search:SetWidth(w - 34)
   if frame.layoutLootFilters then frame.layoutLootFilters(w) end
   if frame.layoutNpcFilters then frame.layoutNpcFilters(w) end
+  if frame.layoutQuestFilters then frame.layoutQuestFilters(w) end
   frame.header:ClearAllPoints()
   frame.header:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD_L + w + GAP, -40)
   frame.header:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -PAD_R, -40)
@@ -1864,6 +1960,8 @@ local function restoreLayout()
   state.loot.within = ui.lootWithin or state.loot.within
   state.loot.sort = ui.lootSort or state.loot.sort
   state.npcFilter = ui.npcFilter or state.npcFilter
+  state.questFilter.scope = ui.questScope or state.questFilter.scope
+  state.questFilter.status = ui.questStatus or state.questFilter.status
 end
 
 local function savePrefs()
@@ -1874,6 +1972,7 @@ local function savePrefs()
   ui.hideOtherFaction = state.filter.hideOtherFaction
   ui.lootKind, ui.lootWithin, ui.lootSort = state.loot.kind, state.loot.within, state.loot.sort
   ui.npcFilter = state.npcFilter
+  ui.questScope, ui.questStatus = state.questFilter.scope, state.questFilter.status
 end
 
 ---------------------------------------------------------------- tooltips
@@ -2093,6 +2192,9 @@ local function questTooltip(questId)
   GameTooltip:AddLine(string.format("Level %d%s  ·  %s%s", q.level, q.reqLevel > 0 and (" (req " .. q.reqLevel .. ")") or "",
     q.sideName, q.zoneName and ("  ·  " .. q.zoneName) or ""), 0.8, 0.8, 0.8)
   if q.isNewInForever then GameTooltip:AddLine("New in WoW: Forever", 0.2, 1, 0.6) end
+  local tags = DB.QuestTags(q)
+  if tags ~= "" then GameTooltip:AddLine(((tags:gsub("^ ", "")):gsub("|r |c", "|r  ·  |c")) .. " quest", 1, 1, 1) end
+  if q.kindFromZone then GameTooltip:AddLine("* deduced from its zone: the quest data gives no type", 0.6, 0.6, 0.6, true) end
   local status = questStatus(questId)
   if status then GameTooltip:AddLine(STATUS_TEXT[status], status == "done" and 0.2 or 1, status == "done" and 1 or 0.82, status == "done" and 0.6 or 0) end
   if q.text then GameTooltip:AddLine(q.text, 1, 1, 1, true) end
@@ -2575,6 +2677,59 @@ function Npc.buildFilters()
   frame.npcFilters = nf
 end
 
+-- Quests sidebar: scope (My quest log / All quests) and status side by side, the log's zones
+-- below (both only for the log), then the count.
+QuestLog.FILTER_H = 74
+function QuestLog.buildFilters()
+  local qf = CreateFrame("Frame", nil, frame)
+  qf:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD_L, -74)
+  qf:SetSize(SIDEBAR_W, QuestLog.FILTER_H)
+  local f = state.questFilter
+  local function apply()
+    savePrefs()
+    layoutSidebar()
+    state.results = questSearch(state.query)
+    FauxScrollFrame_SetOffset(frame.results.scroll, 0)
+    refreshResults()
+  end
+  qf.scope = makeChoiceDropdown(qf, QuestLog.SCOPES, function() return f.scope end, function(v) f.scope = v apply() end)
+  qf.scope:SetPoint("TOPLEFT", qf, "TOPLEFT", 0, 0)
+  qf.status = makeChoiceDropdown(qf, QuestLog.STATUS, function() return f.status end, function(v) f.status = v apply() end)
+  qf.status:SetPoint("TOPRIGHT", qf, "TOPRIGHT", 0, 0)
+  qf.zone = makeChoiceDropdown(qf, QuestLog.zones, function() return f.zone end, function(v) f.zone = v apply() end)
+  qf.zone:SetPoint("TOPLEFT", qf.scope, "BOTTOMLEFT", 0, -4)
+  qf.count = qf:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+  qf.count:SetPoint("BOTTOMLEFT", qf, "BOTTOMLEFT", 4, 6)
+  function frame.layoutQuestFilters(w)
+    qf:SetWidth(w)
+    local half = math.floor((w - 6) / 2)
+    qf.scope:SetWidth(half)
+    qf.status:SetWidth(half)
+    qf.zone:SetWidth(w)
+  end
+  qf:Hide()
+  frame.questFilters = qf
+end
+
+-- The filter strip's height: the log's zone row only shows for the log
+function QuestLog.filterHeight() return state.questFilter.scope == "log" and QuestLog.FILTER_H or LOOT_FILTER_H end
+
+function QuestLog.refreshFilters()
+  local qf = frame.questFilters
+  if not qf then return end
+  local log = state.questFilter.scope == "log"
+  qf.scope:Refresh()
+  qf.status:SetShown(log)
+  qf.zone:SetShown(log)
+  if log then qf.status:Refresh() qf.zone:Refresh() end
+  local n = log and QuestLog.shown or 0
+  if not log then for _, r in ipairs(state.results) do if not r.header then n = n + 1 end end end
+  local filtered = log and QuestLog.shown < QuestLog.total
+  qf.count:SetText(log and (QuestLog.total == 0 and "" or filtered and (n .. " of " .. QuestLog.total .. " quests in your log")
+    or (QuestLog.total .. (QuestLog.total == 1 and " quest" or " quests") .. " in your log"))
+    or (n == 0 and "" or (n .. (n == 1 and " quest" or " quests"))))
+end
+
 function Npc.refreshFilters()
   local nf = frame.npcFilters
   if not nf then return end
@@ -2607,6 +2762,15 @@ local function wireWindowEvents()
   local screenWatch = CreateFrame("Frame")
   for _, ev in ipairs({ "DISPLAY_SIZE_CHANGED", "UI_SCALE_CHANGED" }) do screenWatch:RegisterEvent(ev) end
   screenWatch:SetScript("OnEvent", fitToScreen)
+  -- the Quests view with an empty search lists your quest log: keep it (and the status marks) current
+  local questWatch = CreateFrame("Frame")
+  for _, ev in ipairs({ "QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_TURNED_IN" }) do pcall(questWatch.RegisterEvent, questWatch, ev) end
+  questWatch:SetScript("OnEvent", function()
+    if not frame:IsShown() or state.view ~= "quests" then return end
+    if state.query == "" then state.results = questSearch("") end
+    refreshResults()
+  end)
+  frame.questWatch = questWatch
 end
 
 -- List a group of items in the Items view's search results; back returns. q = "de:<group>" (a
@@ -3126,6 +3290,7 @@ local function build()
 
   buildLootFilters()
   Npc.buildFilters()
+  QuestLog.buildFilters()
   restoreLayout()
   applySidebarWidth()
   layoutSidebar()
@@ -3155,6 +3320,8 @@ end
 function UI.OpenQuests(query)
   if not frame then build() end
   frame:Show()
+  -- /woogle quest <name>: a search of every quest; with nothing to search, the scope you left it on
+  if query and query ~= "" then state.questFilter.scope = "all" layoutSidebar() end
   setView("quests")
   setSearchText(query or "")
   runSearch(query or "")

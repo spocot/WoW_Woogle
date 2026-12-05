@@ -620,6 +620,17 @@ check(dog.event and dog.eventName == "Darkmoon Faire", "Darkmoon Dog is a Darkmo
 local dogVendor = DB.GetNpc(DB.GetVendors(19223)[1].id)
 check(dogVendor.eventName == "Darkmoon Faire", "its vendor is only there during the Faire")
 check(DB.GetQuest(8356).eventName ~= nil and not DB.GetItem(2589).event, "event quest; Linen Cloth is no event item")
+-- quest markers: dungeon / raid / group from the quest's kind, and repeatable
+check(DB.GetQuest(166).kind == "dungeon" and DB.GetQuest(4766).kind == "raid" and DB.GetQuest(19).kind == "group" and DB.GetQuest(16).repeatable,
+  "quest kinds")
+local function plainTags(id) return (DB.QuestTags(DB.GetQuest(id)):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+check(plainTags(166) == " Dungeon" and plainTags(4766) == " Raid" and plainTags(19) == " Group" and plainTags(16):find("Repeatable"), "quest tags: " .. plainTags(166))
+-- a kind deduced from the zone (no quest type in the data) carries an asterisk
+check(DB.GetQuest(167).kind == "dungeon" and DB.GetQuest(167).kindFromZone and plainTags(167) == " Dungeon*" and not DB.GetQuest(166).kindFromZone,
+  "zone-deduced kind: " .. plainTags(167))
+local plainQuest
+for id, row in pairs(WoogleData.quests) do if not row[19] and (not plainQuest or id < plainQuest) then plainQuest = id end end
+check(DB.QuestTags(DB.GetQuest(plainQuest)) == "" and not DB.GetQuest(plainQuest).kind and not DB.GetQuest(plainQuest).repeatable, "a plain quest has no tags")
 check(WoogleData.vendorConds[500] == "during Love is in the Air", "event vendor requirement names the event")
 
 -- ---- NPCs: trainers, who teaches a spell, reverse lookups, search
@@ -787,6 +798,7 @@ for (const q of ["chat quest the defias brotherhood", "recorder", "chat 299999",
   if (q === "chat cruel barb" && !out.some((l) => /Edwin VanCleef.*50% \(you 5\/10\)/.test(l))) failed = true;
   if (q === "recorder" && !out.some((l) => /22 corpses from 2 mobs/.test(l))) failed = true;
   if (q === "chat quest the defias brotherhood" && !out.some((l) => /The Defias Brotherhood \[18\] 1st of \d+/.test(l))) failed = true;
+  if (q === "chat quest the defias brotherhood" && !out.some((l) => /The Defias Brotherhood .*\) Dungeon$/.test(l))) { console.error("quest chat: no Dungeon tag"); failed = true; }
   if (q === "recorder" && !out.some((l) => /7 vendors visited, 11 items on sale/.test(l))) failed = true;
   if (q === "recorder" && !out.some((l) => /reputation discounts seen: Honored 10%/.test(l))) failed = true;
   if (q === "chat 2321" && !out.some((l) => /Amy Davenport \(Redridge Mountains\) 1s \(Mainchar paid 90c at Honored \(-10%\)\)/.test(l))) failed = true;

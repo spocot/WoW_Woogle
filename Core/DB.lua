@@ -584,6 +584,16 @@ end
 
 local OBJECTIVE_KIND = { n = "npc", o = "object", i = "item", r = "rep", k = "npc" }
 
+-- Markers after a quest's name, so repeatable and dungeon/raid/group quests stand out in lists:
+-- " Dungeon", " Raid", " Group", " Repeatable" in their colours ("" for a plain quest). An
+-- asterisk ("Dungeon*") means the kind was deduced from the quest's zone, not given by the data.
+DB.QUEST_KIND = { dungeon = { "Dungeon", "ff8040" }, raid = { "Raid", "ff4d4d" }, group = { "Group", "e6b84d" } }
+function DB.QuestTags(q)
+  if not q then return "" end
+  local k = q.kind and DB.QUEST_KIND[q.kind]
+  return (k and (" |cff" .. k[2] .. k[1] .. (q.kindFromZone and "*" or "") .. "|r") or "") .. (q.repeatable and " |cff4dc3ffRepeatable|r" or "")
+end
+
 function DB.GetQuest(id)
   local row = data.quests[id]
   if not row then return nil end
@@ -591,7 +601,12 @@ function DB.GetQuest(id)
               classes = row[5] or 0, zoneName = row[6], zoneUiMap = row[7], text = row[11],
               starts = decodeGivers(row[8]), ends = decodeGivers(row[9]),
               pre = idList(row[12]), preAll = idList(row[13]), next = row[14],
-              money = row[16] or 0, origin = row[18] or 0, repeatable = row[19] == 1,
+              money = row[16] or 0, origin = row[18] or 0, repeatable = (row[19] or 0) % 2 == 1,
+              -- quest kind from the flags (2 dungeon, 4 raid, 8 group/elite): "dungeon" | "raid" | "group" | nil
+              kind = (floor((row[19] or 0) / 2) % 2 == 1 and "dungeon") or (floor((row[19] or 0) / 4) % 2 == 1 and "raid")
+                or (floor((row[19] or 0) / 8) % 2 == 1 and "group") or nil,
+              -- flag 16: the kind was deduced from the quest's zone (no quest type in the source data)
+              kindFromZone = floor((row[19] or 0) / 16) % 2 == 1,
               sourceItem = row[20], breadcrumbFor = row[22], spell = row[23], event = row[24], eventName = DB.GetEventName(row[24]) }
   q.sideName = DB.SIDE_NAMES[q.side]
   q.isNewInForever = q.origin == 2

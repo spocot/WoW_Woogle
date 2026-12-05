@@ -230,7 +230,7 @@ local function showQuest(id)
   if not q then msg("unknown quest " .. tostring(id)) return end
   local chain = DB.ChainLabel(id)
   msg(string.format("|cffffd100%s|r |cff888888(quest %d, level %d, requires %d, %s, %s%s)|r%s", q.name, id, q.level, q.reqLevel,
-    q.sideName, q.zoneName or "?", chain and (", " .. chain .. " in chain") or "", q.isNewInForever and " |cff33ff99New|r" or ""))
+    q.sideName, q.zoneName or "?", chain and (", " .. chain .. " in chain") or "", (q.isNewInForever and " |cff33ff99New|r" or "") .. DB.QuestTags(q)))
   msg("  Starts: " .. giverNames(q.starts))
   msg("  Ends: " .. giverNames(q.ends))
   if q.text then msg("  " .. q.text) end
@@ -267,7 +267,7 @@ local function questCommand(query)
   for _, r in ipairs(results) do
     local q = DB.GetQuest(r.id)
     local chain = DB.ChainLabel(r.id)
-    msg(string.format("  %s |cff888888[%d]%s %s, %s (%d)|r", q.name, q.level, chain and (" " .. chain) or "", q.sideName, q.zoneName or "?", r.id))
+    msg(string.format("  %s |cff888888[%d]%s %s, %s (%d)|r%s", q.name, q.level, chain and (" " .. chain) or "", q.sideName, q.zoneName or "?", r.id, DB.QuestTags(q)))
   end
 end
 

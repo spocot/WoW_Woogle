@@ -60,7 +60,7 @@ for (const t of WANTED) {
   if (/^npc_vendor/.test(t)) keep = cols.filter((c) => /^(entry|item|maxcount|incrtime|condition_id)$/i.test(c));
   if (t === "conditions") keep = cols.filter((c) => /^(condition_entry|type|value1|value2)$/.test(c));
   if (/^npc_trainer/.test(t)) keep = cols.filter((c) => /^(entry|spell|spellcost|reqskill|reqskillvalue|reqlevel)$/i.test(c));
-  if (t === "quest_template") keep = cols.filter((c) => /^(entry|Title|RewChoiceItemId\d|RewChoiceItemCount\d|RewItemId\d|RewItemCount\d|RewOrReqMoney|RewSpell|RewSpellCast|ReqItemId\d|ReqItemCount\d|ReqCreatureOrGOId\d|ReqCreatureOrGOCount\d|SrcItemId)$/.test(c));
+  if (t === "quest_template") keep = cols.filter((c) => /^(entry|Title|RewChoiceItemId\d|RewChoiceItemCount\d|RewItemId\d|RewItemCount\d|RewOrReqMoney|RewSpell|RewSpellCast|ReqItemId\d|ReqItemCount\d|ReqCreatureOrGOId\d|ReqCreatureOrGOCount\d|SrcItemId|Type|SuggestedPlayers)$/.test(c));
   if (t === "gameobject_template") keep = cols.filter((c) => /^(entry|type|name|data0|data1)$/i.test(c));
   if (t === "creature" || t === "gameobject") keep = cols.filter((c) => /^(guid|id|map|position_x|position_y)$/i.test(c));
   if (/_loot_template$/.test(t)) keep = cols.filter((c) => /^(entry|item|ChanceOrQuestChance|groupid|mincountOrRef|maxcount)$/i.test(c));

@@ -28,14 +28,14 @@ Click a mob, object or vendor to pin it on the world map; the Dist column shows 
 
 ### Quests
 
-Search quests by name or id. Each quest shows its level, required level, side, zone and text, and lays everything else out in one grid:
+Search quests by name or id, or switch the sidebar to **My quest log**: your log grouped like the game's, searchable on its own and filtered by zone and status (ready to turn in, in progress). Each quest shows its level, required level, side, zone and text, and lays everything else out in one grid:
 
 - **Objectives**: mobs to kill, objects to use and items to collect (click to pin or look up).
 - **Givers**: who starts and who ends the quest.
 - **Rewards**: items, choices, money and reputation.
 - **Chain**: every step of the quest's chain in order, with level and required level, your step highlighted ("2nd of 7") and side quests indented. Quests outside a chain show what comes before and after them.
 
-Quests you have completed get a check mark and quests in your log a waiting mark. Quests added in WoW: Forever are marked **New**.
+Quests you have completed get a check mark, quests in your log a grey ?, and quests ready to turn in a yellow ?. Quests added in WoW: Forever are marked **New**, and dungeon, raid, group (elite) and repeatable quests say so after their name (with an asterisk, "Dungeon*", when that was deduced from the quest's zone rather than given by the quest data).
 
 ### NPCs
 
