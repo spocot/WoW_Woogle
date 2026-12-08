@@ -1,5 +1,5 @@
 local Q = WoogleData.quests
-Q[76156]={"Stalk With The Earthmother",10,4,2,0,"Mulgore",1412,"n:205729","n:205729","i:206157:0","Sneak into the Venture Company mine southeast of Thunder Bluff and collect 5 Seaforium Mining Charges from carts of blasting supplies, then return them to Boarton Shadetotem in Thunder Bluff.",nil,nil,76160,nil,nil,nil,2,nil,206159}
+Q[76156]={"Stalk With The Earthmother",10,4,2,1093,"Mulgore",1412,"n:205729","n:205729","i:206157:0","Sneak into the Venture Company mine southeast of Thunder Bluff and collect 5 Seaforium Mining Charges from carts of blasting supplies, then return them to Boarton Shadetotem in Thunder Bluff.",nil,nil,76160,nil,nil,nil,2,nil,206159}
 Q[76160]={"Stalk With The Earthmother",11,4,2,1093,"Mulgore",1412,"n:205729","n:205729","i:206175:0","Gather 8 Windfury Cones north of Thunder Bluff, use them with the Mortar and Pestle, then return to Boarton Shadetotem in Thunder Bluff with the result.","76156",nil,76240,"r:206177:0",nil,nil,2,nil,206176}
 Q[76240]={"Stalk With The Earthmother",11,4,2,1093,"Mulgore",1412,"n:205729","n:205729","i:206345:0","Buy or catch a Raw Brilliant Smallfish, then use the Knife Set to fillet it in front of Boarton Shadetotem in Thunder Bluff.","76160",nil,nil,"r:277988:0;r:278002:0",nil,nil,2,nil,206344}
 Q[78088]={"A Strange Artifact",30,22,1,2,"Paladin",nil,"o:409289","n:3663",nil,"Bring the Althalaxx Orb to Delgren the Purifier at Maestra's Post in Ashenvale.",nil,nil,78089,nil,nil,nil,2,nil,209836}
@@ -77,8 +77,8 @@ Q[79950]={"Demons and You",35,1,0,0,"Special",nil,"n:211022,211033;o:423898","n:
 Q[79951]={"Mummies: A Guide to the Unsavory Undead",35,1,0,0,"Special",nil,"n:211022,211033;o:423899","n:211022,211033","i:215820:0",nil,nil,nil,nil,"r:211779:0",nil,nil,2}
 Q[79952]={"RwlRwlRwlRwl!",35,1,0,0,"Special",nil,"n:211022,211033;o:423900","n:211022,211033","i:215822:0",nil,nil,nil,nil,"r:211779:0",nil,nil,2}
 Q[79953]={"A Ludite's Guide to Caring for Your Demonic Pet",35,1,0,0,"Special",nil,"n:211022,211033;o:423901","n:211022,211033","i:215824:0",nil,nil,nil,nil,nil,nil,nil,2}
-Q[79963]={"By The Light's Grace",40,35,1,2,"Paladin",nil,"n:217996","n:217996",nil,"Heal Aeonas.",nil,nil,nil,nil,nil,nil,2}
-Q[79970]={"Aeonas the Vindicated",40,35,1,2,"Paladin",nil,"n:217996","n:218160","n:218160:0","Meet Aeonas at the Cathedral of Light in Stormwind.",nil,nil,nil,nil,nil,nil,2}
+Q[79963]={"By The Light's Grace",40,35,1,2,"Paladin",nil,"n:217996","n:217996",nil,"Heal Aeonas.","79946",nil,nil,nil,nil,nil,2}
+Q[79970]={"Aeonas the Vindicated",40,35,1,2,"Paladin",nil,"n:217996","n:218160","n:218160:0","Meet Aeonas at the Cathedral of Light in Stormwind.","79963",nil,nil,nil,nil,nil,2}
 Q[79974]={"Wet Job",32,14,0,0,"Stonetalon Mountains",1442,"o:424012","o:424007",nil,"Dusting off a messenger bag emerging from the soil, you find a parchment nestled among the supplies.","79980",nil,79975,nil,nil,nil,2}
 Q[79975]={"Eagle's Fist",32,14,0,0,"Stonewrought Dam",1432,"o:424007","o:406918",nil,"Water spray dampens the air, the view is incredible.","79974",nil,79976,nil,nil,nil,2}
 Q[79976]={"This Must Be The Place",32,14,0,0,"Thoradin's Wall",1417,"o:406918","o:424006",nil,"Whoever was here, you just missed them.","79975",nil,nil,"r:211527:0;r:216619:0",nil,nil,2}
