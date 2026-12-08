@@ -792,6 +792,70 @@ function DB.GetQuestChain(id)
   return { before = before, after = after }
 end
 
+-- Every quest linked to a quest through any number of links in either direction (prerequisites,
+-- next in chain, breadcrumbs, what it unlocks): the quest graph (UI/QuestGraph.lua).
+-- include(questId): false leaves a quest out, and the walk does not pass through it (the selected
+-- quest is always in). Returns { root = id, nodes = { questId, ... } (walk order), set = { [questId] = true },
+-- edges = { { from =, to =, rel = "req" | "one" | "all" | "crumb" } }, truncated = bool }.
+-- rel: "req" (its only prerequisite, or next in chain), "one" (one of several), "all" (requires all),
+-- "crumb" (an optional breadcrumb). Edges point from the earlier quest to the later one.
+DB.QUEST_GRAPH_MAX = 600
+
+-- name, level, side (0 both, 1 Alliance, 2 Horde) and class mask of a quest, without decoding the
+-- rest of its row (the quest graph's filters and node labels)
+function DB.QuestBasics(id)
+  local row = data.quests[id]
+  if not row then return nil end
+  return row[1], row[2] or 0, row[4] or 0, row[5] or 0
+end
+
+function DB.GetQuestGraph(id, include)
+  if not data.quests[id] then return { root = id, nodes = {}, set = {}, edges = {}, truncated = false } end
+  if not chainIndex then buildChainIndex() end
+  local set, nodes, queue, head, truncated = { [id] = true }, { id }, { id }, 1, false
+  local function visit(q)
+    if set[q] or not data.quests[q] or (include and not include(q)) then return end
+    if #nodes >= DB.QUEST_GRAPH_MAX then truncated = true return end
+    set[q] = true
+    nodes[#nodes + 1] = q
+    queue[#queue + 1] = q
+  end
+  while head <= #queue do
+    local q = queue[head]
+    head = head + 1
+    local row = data.quests[q]
+    for _, p in ipairs(idList(row[12])) do visit(p) end
+    for _, p in ipairs(idList(row[13])) do visit(p) end
+    if row[14] and row[14] > 0 then visit(row[14]) end
+    if row[22] and row[22] > 0 then visit(row[22]) end
+    for _, e in ipairs(chainIndex.after[q] or {}) do visit(e.id) end
+    for _, e in ipairs(chainIndex.before[q] or {}) do visit(e.id) end
+  end
+  local edges, seen = {}, {}
+  local RANK = { all = 4, req = 3, one = 2, crumb = 1 }
+  local function edge(a, b, rel)
+    if a == b or not set[a] or not set[b] then return end
+    local key = a .. ">" .. b
+    local e = seen[key]
+    if e then
+      if RANK[rel] > RANK[e.rel] then e.rel = rel end
+      return
+    end
+    e = { from = a, to = b, rel = rel }
+    seen[key] = e
+    edges[#edges + 1] = e
+  end
+  for _, q in ipairs(nodes) do
+    local row = data.quests[q]
+    local pre = idList(row[12])
+    for _, p in ipairs(pre) do edge(p, q, #pre > 1 and "one" or "req") end
+    for _, p in ipairs(idList(row[13])) do edge(p, q, "all") end
+    if row[14] and row[14] > 0 then edge(q, row[14], "req") end
+    if row[22] and row[22] > 0 then edge(q, row[22], "crumb") end
+  end
+  return { root = id, nodes = nodes, set = set, edges = edges, truncated = truncated }
+end
+
 -- Whether a quest's earlier steps are done, judged by isDone(questId) (the caller's completion
 -- check): every "requires all" quest, at least one of its "requires" quests, and at least one quest
 -- that names it as next in chain. Breadcrumbs are optional. True for a quest with none of these.

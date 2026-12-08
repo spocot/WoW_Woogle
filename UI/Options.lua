@@ -22,6 +22,7 @@ Options.DEFAULTS = {
   scale = 1,
   escapeCloses = true,
   lookupModifier = "alt",      -- "alt" | "ctrl" | "shift" | "none": key-click an item or quest to open it (UI/Lookup.lua)
+  graphTooltipKey = "shift",   -- "shift" | "ctrl" | "alt": the quest graph's tooltips only with this key held (UI/QuestGraph.lua)
   -- recorder
   recordFishing = true,
   recordVendors = true,
@@ -64,6 +65,7 @@ end
 function Options.Apply(key)
   if (key == nil or key == "minSamples") and ns.Recorder then ns.Recorder.MIN_SAMPLES = Options.Get("minSamples") end
   if (key == nil or key == "scale" or key == "escapeCloses") and ns.UI and ns.UI.ApplyOptions then ns.UI.ApplyOptions() end
+  if (key == nil or key == "graphTooltipKey") and ns.QuestGraph and ns.QuestGraph.UpdateTipCheck then ns.QuestGraph.UpdateTipCheck() end
   -- sharing just turned on: introduce yourself now rather than at the next 15-minute hello
   if (key == "syncShare" or key == "syncUse") and Options.Get(key) and ns.Sync and ns.Sync.HelloAll then ns.Sync.HelloAll() end
 end
@@ -175,6 +177,9 @@ function Options.BuildPanel()
   addControl("dropdown", "lookupModifier", "Click to look up",
     "Hold this key and left-click an item (bags, bank, character sheet, loot, merchant, chat links) or a quest (quest log, objective tracker, chat links) to open it in Woogle. Alt is recommended: the game uses Shift and Ctrl for its own clicks (link in chat, split a stack, preview gear), and those still happen with them.",
     { choices = { { "alt", "Alt-click (recommended)" }, { "ctrl", "Ctrl-click" }, { "shift", "Shift-click" }, { "none", "Off" } } })
+  addControl("dropdown", "graphTooltipKey", "Quest graph tooltip key",
+    "In the Quests view's graph, with \"Tooltip with Shift\" (or your key) ticked, a quest's tooltip shows only while you hold this key, so it doesn't cover the links that light up when you hover the quest.",
+    { choices = { { "shift", "Shift" }, { "ctrl", "Ctrl" }, { "alt", "Alt" } } })
   if layout and CreateSettingsButtonInitializer then
     pcall(function()
       layout:AddInitializer(CreateSettingsButtonInitializer("Window size and position", "Reset",

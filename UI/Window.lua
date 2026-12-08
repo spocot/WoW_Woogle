@@ -63,6 +63,8 @@ local QuestLog = {}
 local Zone = {}
 -- The Lists view (your lists of items, quests and NPCs; data in Core/Lists.lua).
 local ListView = {}
+-- The Quests view's Graph mode (every linked quest as a graph; drawing in UI/QuestGraph.lua).
+local GraphView = {}
 -- Items-view tabs whose rows are other items (click opens that item) or disenchant groups
 local ITEM_LIST_KINDS = { found = true, contents = true, de = true, defrom = true }
 -- Column header labels per mode.
@@ -1250,6 +1252,7 @@ local function refreshResults()
     frame.resultsEmpty:SetShown(total == 0 and frame.search:GetText() ~= "")
   end
   ListView.updateHeaderButton()
+  GraphView.update()
 end
 
 local function setOptionalColumns(req, dist)
@@ -1461,9 +1464,11 @@ local function updateFilterControls()
   nextCb:SetPoint("LEFT", state.kind == "zquests" and frame.hideOtherSide.label or frame.nameFilter, "RIGHT", 10, 0)
   local questsView = state.view == "quests"
   frame.nameFilter:SetShown(not questsView)
-  frame.questText:SetShown(questsView and state.quest ~= nil and state.quest.text ~= nil)
+  local graph = GraphView.on()
+  frame.questText:SetShown(questsView and state.quest ~= nil and state.quest.text ~= nil and not graph)
   frame.sourcesPanel:SetShown(not questsView)
-  frame.questGrid:SetShown(questsView and state.quest ~= nil)
+  frame.questGrid:SetShown(questsView and state.quest ~= nil and not graph)
+  if frame.questGraph then frame.questGraph:SetShown(questsView and state.quest ~= nil and graph) end
   frame.nameFilter:ClearAllPoints()
   if itemsView and not itemList then
     frame.nameFilter:SetPoint("LEFT", frame.zoneDropdown, "RIGHT", 14, 0)
@@ -1677,10 +1682,11 @@ local function selectQuest(id, restoring)
   local hasGiver = #q.starts.npcs + #q.starts.objects > 0
   frame.header.info:SetText(table.concat(parts, "  ·  ") .. (hasGiver and "  |cff888888click: map|r" or ""))
   frame.questText:SetText(q.text or "")
-  frame.questText:SetShown(q.text ~= nil)
+  frame.questText:SetShown(q.text ~= nil and not GraphView.on())
   layoutTabs(function() return false end)
   selectKind("qdetail")
   renderQuestGrid(q)
+  GraphView.render()
   refreshResults()
 end
 
@@ -3668,6 +3674,91 @@ function ListView.build()
   ns.Lists.OnChange(ListView.onChange)
 end
 
+---------------------------------------------------------------- quest graph (Quests view, Graph mode)
+-- A "Graph" button by the quest's name switches the Quests view between Details (quest text and
+-- the panel grid) and Graph (every linked quest; UI/QuestGraph.lua). The choice is remembered.
+function GraphView.on() return frame ~= nil and frame.questGraph ~= nil and db().ui.questMode == "graph" end
+
+-- a quest's box colour: done, ready to turn in, in your log, available (next in its chain) or locked
+function GraphView.status(id)
+  local s = questStatus(id)
+  if s == "done" or s == "ready" or s == "active" then return s end
+  return QuestLog.isNext(id, s) and "open" or "locked"
+end
+
+function GraphView.render()
+  if GraphView.on() and state.view == "quests" and state.quest then ns.QuestGraph.Show(state.quest.id) end
+end
+
+function GraphView.setMode(m)
+  db().ui.questMode = m
+  updateFilterControls()
+  if state.quest then
+    if m ~= "graph" then
+      frame.questText:SetShown(state.quest.text ~= nil and state.view == "quests")
+      renderQuestGrid(state.quest)
+    end
+    GraphView.render()
+  end
+  GraphView.update()
+end
+
+function GraphView.update()
+  local b = frame and frame.graphButton
+  if not b then return end
+  local show = state.view == "quests" and state.quest ~= nil and frame.header:IsShown()
+  b:SetShown(show)
+  b:SetText(GraphView.on() and "Details" or "Graph")
+  frame.header.name:SetPoint("RIGHT", show and b or frame.listButton, "LEFT", -6, 0)
+end
+
+-- quest log changes recolour the graph's boxes, at most twice a second
+function GraphView.refreshStatus()
+  if GraphView.pending or not GraphView.on() then return end
+  GraphView.pending = true
+  C_Timer.After(0.5, function()
+    GraphView.pending = nil
+    ns.QuestGraph.RefreshStatus()
+  end)
+end
+
+function GraphView.buttonClick() GraphView.setMode(GraphView.on() and "details" or "graph") end
+function GraphView.buttonEnter(self)
+  GameTooltip:SetOwner(self, "ANCHOR_BOTTOMLEFT")
+  if GraphView.on() then
+    GameTooltip:SetText("Back to the quest's details", 1, 1, 1)
+  else
+    GameTooltip:SetText("Quest graph", 1, 1, 1)
+    GameTooltip:AddLine("Every quest linked to this one: prerequisites, chain steps, side quests and breadcrumbs, with arrows to what comes next.", 0.8, 0.8, 0.8, true)
+  end
+  GameTooltip:Show()
+end
+
+-- The graph frame (where the quest grid is) and the header button. Called from build().
+function GraphView.build(header)
+  local QG = ns.QuestGraph
+  if not (QG and QG.Create) then return end
+  local g = QG.Create(frame)
+  g:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -8)
+  g:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -PAD_R, BOTTOM_RESERVE)
+  frame.questGraph = g
+  local cb = QG.callbacks
+  cb.select = function(id) selectQuest(id) end
+  cb.open = function(id) GraphView.setMode("details") selectQuest(id) end
+  cb.menu = function(owner, id) ListView.menu(owner, "quest", id) end
+  cb.tooltip = function(_, id) questTooltip(id) end
+  cb.status = GraphView.status
+  cb.isDone = function(id) return questStatus(id) == "done" end
+  local b = CreateFrame("Button", nil, header, "UIPanelButtonTemplate")
+  b:SetSize(70, 20)
+  b:SetPoint("RIGHT", frame.listButton, "LEFT", -4, 0)
+  b:SetScript("OnClick", GraphView.buttonClick)
+  b:SetScript("OnEnter", GraphView.buttonEnter)
+  b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  b:Hide()
+  frame.graphButton = b
+end
+
 -- Showing the window refreshes it; so does closing a loot or merchant window while it is open;
 -- moving zones updates distances; a new resolution or UI scale changes how big the window may be.
 local function wireWindowEvents()
@@ -3703,6 +3794,7 @@ local function wireWindowEvents()
     if not frame:IsShown() or state.view ~= "quests" then return end
     if state.query == "" then state.results = questSearch("") end
     refreshResults()
+    GraphView.refreshStatus()
   end)
   frame.questWatch = questWatch
 end
@@ -4221,6 +4313,7 @@ local function build()
   grid:SetScript("OnSizeChanged", function() if grid:IsShown() then layoutQuestGrid() end end)
   grid:Hide()
   frame.questGrid = grid
+  GraphView.build(header)
   frame:SetScript("OnSizeChanged", applySidebarWidth) -- a narrower window can squeeze the sidebar
 
   frame.sourceNote = frame:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")

@@ -35,6 +35,8 @@ Search quests by name or id, or switch the sidebar to **My quest log**: your log
 - **Rewards**: items, choices, money and reputation.
 - **Chain**: every step of the quest's chain in order, with level and required level, your step highlighted ("2nd of 7") and side quests indented. Quests outside a chain show what comes before and after them.
 
+**Graph** (the button by the quest's name) shows every quest linked to it instead: prerequisites, chain steps, side quests, breadcrumbs and their own side chains, all in one graph with arrows from each quest to what follows it. Colours show what you have done, what is in your log, what you can pick up and what is still locked; the selected quest is highlighted. Drag to move around, use the mouse wheel to zoom, hover a quest to light up its links (hold Shift for its tooltip, or untick **Tooltip with Shift** to always get it; the key can be changed in the options), click to select it and double-click for its details. Other factions' and classes' quests are left out unless you tick **Both factions** or **All classes**; **Hide completed** leaves out what you have done, with the arrows running on through it.
+
 Quests you have completed get a check mark, quests in your log a grey ?, and quests ready to turn in a yellow ?. Quests added in WoW: Forever are marked **New**, and dungeon, raid, group (elite) and repeatable quests say so after their name (with an asterisk, "Dungeon*", when that was deduced from the quest's zone rather than given by the quest data).
 
 ### NPCs
@@ -64,7 +66,7 @@ Woogle players in your guild or group can pool what their loot recorders learned
 Options > AddOns > Woogle (or `/woogle options`):
 
 - **Item tooltips**: turn Woogle's lines on or off, show them only while holding Shift, Ctrl or Alt, and choose what they include: drop sources and vendors (and how many of each), vendors while a merchant is open, where an item is fished or found, world events, and which of your lists an item is on.
-- **Window**: the minimap button, which view the window opens on, window scale, closing with Escape, the key for click to look up (Alt, Ctrl, Shift or off), and a reset for its size and position.
+- **Window**: the minimap button, which view the window opens on, window scale, closing with Escape, the key for click to look up (Alt, Ctrl, Shift or off), the key for quest tooltips in the quest graph, and a reset for its size and position.
 - **Loot recorder**: record loot, fishing and vendor visits, and how many corpses you need to loot before your own drop rates replace the Classic ones.
 - **Sharing with other players**: share your data, use others', guild and group channels, players needed for a pooled rate, sharing anonymously, the version notice, and forgetting other players' data.
 

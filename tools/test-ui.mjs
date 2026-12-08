@@ -1607,6 +1607,106 @@ do
   MenuUtil, StaticPopup_Show, StaticPopupDialogs, GetItemCount, C_QuestLog = nil, nil, nil, nil, nil
 end
 
+-- 38. Quest graph (UI/QuestGraph.lua): the Graph button swaps a quest's details for every quest
+-- linked to it; click selects, double-click goes back to the details, filters, zoom, back
+do
+  local QG = Woogle.QuestGraph
+  UI.OpenQuests("90647")
+  local GB = F.graphButton
+  if not GB or not GB._shown or strip(GB._text) ~= "Graph" then fail("Graph button by a quest's name") end
+  GB._scripts.OnEnter(GB)
+  GB._scripts.OnClick(GB)
+  if not F.questGraph._shown or F.questGrid._shown or F.questText._shown or strip(GB._text) ~= "Details" then fail("Graph mode: the graph instead of the details") end
+  if WoogleDB.ui.questMode ~= "graph" then fail("Graph mode is remembered") end
+  local cur, used, pool = QG.State()
+  if used.nodes ~= 24 or not cur.graph or cur.selected ~= 90647 then fail("Hyjal graph: " .. used.nodes .. " quests drawn") end
+  if used.segs < 24 or used.heads < 20 then fail("links drawn: " .. used.segs .. " segments, " .. used.heads .. " arrows") end
+  if not strip(F.questGraph.info._text):find("^24 quests") then fail("graph info: " .. strip(F.questGraph.info._text)) end
+  -- click another quest: it is selected (header), the graph stays as drawn
+  local function node(qid) for i = 1, used.nodes do if pool.nodes[i].qid == qid then return pool.nodes[i] end end end
+  local target = node(92169)
+  local drawn = cur.graph
+  target._scripts.OnClick(target, "LeftButton")
+  if not strip(F.header.name._text):find("^Paying Back the Pact") or cur.selected ~= 92169 or cur.graph ~= drawn then
+    fail("click a quest in the graph selects it: " .. strip(F.header.name._text))
+  end
+  if not F.questGraph._shown then fail("still in Graph mode") end
+  -- hover: links light up; the tooltip only while Shift is held (the default), or always
+  local cb, tips = QG.callbacks, 0
+  local realTip = cb.tooltip
+  cb.tooltip = function(...) tips = tips + 1 return realTip(...) end
+  local TC = F.questGraph.tipOnKey
+  if not TC._checked or strip(TC.label._text) ~= "Tooltip with Shift" then fail("Tooltip with Shift, ticked by default: " .. strip(TC.label._text)) end
+  target._scripts.OnEnter(target)
+  if tips ~= 0 then fail("no tooltip on hover without Shift") end
+  IsShiftKeyDown = function() return true end
+  F.questGraph._scripts.OnEvent(F.questGraph, "MODIFIER_STATE_CHANGED")
+  if tips ~= 1 then fail("pressing Shift over a quest shows its tooltip") end
+  IsShiftKeyDown = nil
+  F.questGraph._scripts.OnEvent(F.questGraph, "MODIFIER_STATE_CHANGED")
+  target._scripts.OnLeave(target)
+  TC._checked = false
+  TC._scripts.OnClick(TC)
+  target._scripts.OnEnter(target)
+  if tips ~= 2 or WoogleDB.ui.graph.tipOnKey ~= false then fail("unticked: the tooltip on hover") end
+  target._scripts.OnLeave(target)
+  TC._checked = true
+  TC._scripts.OnClick(TC)
+  Woogle.Options.Set("graphTooltipKey", "ctrl")
+  if strip(TC.label._text) ~= "Tooltip with Ctrl" then fail("the checkbox names the key from the options") end
+  Woogle.Options.Set("graphTooltipKey", "shift")
+  cb.tooltip = realTip
+  -- Hide completed (off by default): the first six steps done; completing another lays out again
+  local doneQ = { [96321] = true, [96131] = true, [92612] = true, [96209] = true, [95006] = true, [93773] = true }
+  C_QuestLog = { IsQuestFlaggedCompleted = function(id) return doneQ[id] == true end }
+  local HD = F.questGraph.hideDone
+  if HD._checked or strip(HD.label._text) ~= "Hide completed" then fail("Hide completed, off by default") end
+  HD._checked = true
+  HD._scripts.OnClick(HD)
+  if #cur.graph.nodes ~= 18 or cur.graph.hidden ~= 6 or not strip(F.questGraph.info._text):find("^18 quests.*%+6 completed") then
+    fail("Hide completed: " .. #cur.graph.nodes .. " shown, " .. strip(F.questGraph.info._text))
+  end
+  if cur.selected ~= 92169 or not node(92169) then fail("the selected quest stays") end
+  QG.RefreshStatus()
+  if #cur.graph.nodes ~= 18 then fail("nothing new completed: no new layout") end
+  doneQ[92171] = true
+  QG.RefreshStatus()
+  if #cur.graph.nodes ~= 17 or WoogleDB.ui.graph.hideDone ~= true then fail("a quest completed while shown is hidden: " .. #cur.graph.nodes) end
+  HD._checked = false
+  HD._scripts.OnClick(HD)
+  if #cur.graph.nodes ~= 24 then fail("Hide completed off: all 24 again") end
+  C_QuestLog = nil
+  -- zoom, fit, center, back
+  F.questGraph.view._scripts.OnMouseWheel(F.questGraph.view, 1)
+  if math.abs(cur.zoom - 1.15) > 0.01 then fail("the wheel zooms in: " .. cur.zoom) end
+  F.questGraph.view._scripts.OnMouseDown(F.questGraph.view, "LeftButton")
+  F.questGraph.view._scripts.OnMouseUp(F.questGraph.view)
+  QG.Fit()
+  QG.CenterOn(90647)
+  F.back._scripts.OnClick(F.back)
+  if not strip(F.header.name._text):find("^The Staff of the Mountain") or cur.selected ~= 90647 then fail("back returns to the first quest") end
+  -- filters: Both factions adds the other faction's quests to Northshire's group
+  UI.OpenQuests("7")
+  if cur.selected ~= 7 then fail("Kobold Camp Cleanup in the graph") end
+  local alliance = #cur.graph.nodes
+  F.questGraph.bothSides._checked = true
+  F.questGraph.bothSides._scripts.OnClick(F.questGraph.bothSides)
+  if #cur.graph.nodes <= alliance then fail("Both factions adds the other faction's quests: " .. alliance .. " -> " .. #cur.graph.nodes) end
+  F.questGraph.bothSides._checked = false
+  F.questGraph.bothSides._scripts.OnClick(F.questGraph.bothSides)
+  if #cur.graph.nodes ~= alliance or WoogleDB.ui.graph.bothSides ~= false then fail("Both factions off again, and remembered") end
+  -- right-click: Add to list (menus); double-click: back to that quest's details
+  target = node(783)
+  target._scripts.OnClick(target, "RightButton")
+  target._scripts.OnDoubleClick(target)
+  if F.questGraph._shown or not F.questGrid._shown or strip(GB._text) ~= "Graph" or strip(F.header.name._text) ~= "A Threat Within" then
+    fail("double-click opens the quest's details: " .. strip(F.header.name._text))
+  end
+  -- other views have no graph
+  UI.Open("linen cloth")
+  if F.graphButton._shown or F.questGraph._shown then fail("no graph outside the Quests view") end
+end
+
 -- 8. empty recorder message
 R.Reset()
 UI.OpenLoot("")

@@ -156,6 +156,104 @@ O.Set("tooltip", true)
 check(next(WoogleDB.options) == nil, "back to defaults: nothing stored")
 WoogleDB = nil
 `);
+// ---- the quest graph (DB.GetQuestGraph, UI/QuestGraph.lua's layout) on real quest groups
+run(`
+local DB, QG = Woogle.DB, Woogle.QuestGraph
+local function check(cond, msg) if not cond then error("quest graph test: " .. msg, 2) end end
+-- The Staff of the Mountain (Mount Hyjal): 24 linked quests, three branches converge on it
+local g = DB.GetQuestGraph(90647)
+check(#g.nodes == 24 and g.set[96321] and g.set[99670] and not g.truncated, "Hyjal group: " .. #g.nodes)
+local rel = {}
+for _, e in ipairs(g.edges) do rel[e.from .. ">" .. e.to] = e.rel end
+check(rel["92317>90647"] == "all" and rel["92335>90647"] == "all" and rel["90647>92169"] == "req", "links into and out of the quest")
+-- a layout: every quest placed once, links point down and run straight across or down
+local function checkLayout(g, L, what)
+  local count = 0
+  for q in pairs(L.nodes) do count = count + 1 check(g.set[q], what .. ": a placed quest is in the graph") end
+  check(count == #g.nodes, what .. ": every quest placed (" .. count .. " of " .. #g.nodes .. ")")
+  local byLayer = {}
+  for q, n in pairs(L.nodes) do
+    check(n.x - n.w / 2 >= 0 and n.x + n.w / 2 <= L.width and n.y >= 0 and n.y + n.h <= L.height, what .. ": quest inside the canvas")
+    if not n.inBlock then
+      byLayer[n.layer] = byLayer[n.layer] or {}
+      table.insert(byLayer[n.layer], n)
+    end
+  end
+  for _, list in pairs(byLayer) do
+    table.sort(list, function(a, b) return a.x < b.x end)
+    for i = 2, #list do check(list[i].x - list[i].w / 2 >= list[i - 1].x + list[i - 1].w / 2, what .. ": quests in a layer don't overlap") end
+  end
+  -- blocks and stacks reach down over later layers: no quest box may sit inside one
+  for _, b in ipairs(L.blocks) do
+    for q, n in pairs(L.nodes) do
+      if not n.inBlock then
+        local apart = n.x + n.w / 2 <= b.x - b.w / 2 or n.x - n.w / 2 >= b.x + b.w / 2 or n.y + n.h <= b.y or n.y >= b.y + b.h
+        check(apart, what .. ": quest " .. q .. " overlaps a block")
+      end
+    end
+  end
+  for _, e in ipairs(L.edges) do
+    local p = e.pts
+    check(#p >= 4, what .. ": a route")
+    for i = 1, #p - 3, 2 do check(p[i] == p[i + 2] or p[i + 1] == p[i + 3], what .. ": straight segments") end
+    local a, b = L.nodes[e.from], e.toBlock or L.nodes[e.to]
+    if not e.back then check(b.y > a.y, what .. ": links point down") end
+    check(p[#p] == b.y, what .. ": the arrow ends on the quest's top")
+  end
+end
+local L = QG.Layout(g, function(q) local n, lv = DB.QuestBasics(q) return lv, n end)
+checkLayout(g, L, "Hyjal")
+check(L.nodes[90647].layer > L.nodes[92317].layer and L.nodes[90647].layer > L.nodes[92500].layer, "the quest sits below all it needs")
+check(L.nodes[96321].layer == 0 and L.nodes[96131].x == L.nodes[96321].x, "a straight chain runs in a straight column")
+-- Northshire's group (176 quests): Forever's The Great Outdoors unlocks a block of leaf quests
+local t0 = os.clock()
+local big = DB.GetQuestGraph(7)
+local BL = QG.Layout(big, function(q) local n, lv = DB.QuestBasics(q) return lv, n end)
+local took = os.clock() - t0
+check(#big.nodes >= 150, "Northshire group: " .. #big.nodes)
+checkLayout(big, BL, "Northshire")
+local grid, stacks = nil, 0
+for _, b in ipairs(BL.blocks) do
+  if b.titled and #b.ids > QG.FAN_MAX then grid = b end
+  if not b.titled then stacks = stacks + 1 check(b.cols == 1 and #b.ids >= 2 and #b.ids <= QG.FAN_MAX, "a stack: one column of 2 to FAN_MAX leaves") end
+end
+check(grid and stacks > 0, "a fan-out of leaf quests becomes a titled block, smaller groups stacks")
+print(string.format("  quest graph: %d quests, %d layers, %d blocks, %.0fx%.0f px in %.0f ms", #big.nodes, BL.layers, #BL.blocks, BL.width, BL.height, took * 1000))
+-- Naxxramas: Echoes of War unlocks 72 tier quests, one block
+local nx = DB.GetQuestGraph(9033)
+local NL = QG.Layout(nx, function(q) local n, lv = DB.QuestBasics(q) return lv, n end)
+checkLayout(nx, NL, "Naxxramas")
+local biggest = 0
+for _, b in ipairs(NL.blocks) do biggest = math.max(biggest, #b.ids) end
+check(biggest >= 70 and NL.width < 1200, "Naxxramas tier quests in one block, not one wide row: " .. biggest .. ", " .. NL.width .. " px")
+-- hiding completed quests: arrows run on through them; the quest itself always stays
+local hidden = { [92171] = true, [96321] = true, [96131] = true, [90647] = true }
+local hg = QG.HideQuests(g, function(q) return hidden[q] end)
+local hrel = {}
+for _, e in ipairs(hg.edges) do hrel[e.from .. ">" .. e.to] = e.rel end
+check(#hg.nodes == 21 and hg.hidden == 3 and hg.set[90647] and not hg.set[92171], "three hidden, the quest kept: " .. #hg.nodes)
+check(hrel["93773>92500"] == "req" and not hrel["92171>92500"], "The Pact leads on to A Bit of the Sky past the hidden step")
+check(hrel["92500>90647"] == "all", "links into the quest keep their kind")
+checkLayout(hg, QG.Layout(hg), "Hyjal without completed")
+-- a cycle in the data must not hang the layout: one link turns into a back link
+local cyc = { nodes = { 1, 2, 3 }, set = { true, true, true }, edges = { { from = 1, to = 2, rel = "req" }, { from = 2, to = 3, rel = "req" }, { from = 3, to = 1, rel = "req" } } }
+local CL = QG.Layout(cyc)
+local backs = 0
+for _, e in ipairs(CL.edges) do if e.back then backs = backs + 1 end end
+check(backs == 1 and #CL.edges == 3, "a cycle: one back link")
+-- filters: other faction and other classes are left out (and the walk does not pass through them)
+UnitFactionGroup = function() return "Alliance" end
+UnitClass = function() return "Warrior", "WARRIOR", 1 end
+local fg = QG.Build(7, {})
+local allSides = QG.Build(7, { bothSides = true, allClasses = true })
+check(#fg.nodes < #allSides.nodes, "faction and class filters shrink the group: " .. #fg.nodes .. " of " .. #allSides.nodes)
+for _, q in ipairs(fg.nodes) do
+  local _, _, side, classes = DB.QuestBasics(q)
+  check(side ~= 2 or q == 7, "no Horde quest for an Alliance player")
+  check(classes == 0 or classes % 2 == 1, "no other class's quest for a warrior")
+end
+UnitFactionGroup, UnitClass = nil, nil
+`);
 // ---- your lists (Core/Lists.lua): create, add, goals, order, the tooltip line and /woogle add
 run(`
 local L, O = Woogle.Lists, Woogle.Options
