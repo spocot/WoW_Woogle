@@ -12,7 +12,10 @@ node validate.mjs     # parses the output back and checks known facts
 node analyze.mjs      # optional statistics / spot checks (pass item ids as args)
 ```
 
-`npm run all` runs the five steps in order.
+`npm run all` runs the five steps in order, reusing cached downloads. `npm run refresh` does the same
+after re-downloading every input (`fetch.mjs --force`), to pick up new CMaNGOS and QuestieDB data;
+the wago.tools tables stay pinned to `FOREVER_BUILD`. Then `git diff --ignore-cr-at-eol --stat ../Data/`
+shows what changed (only `Meta.lua`'s timestamp means nothing did).
 
 `corrections.mjs` runs QuestieDB's own Forever correction files (generated delta-base, player
 traces, quest relation traces, authored fixes) and its own `TablePatch` merge module inside

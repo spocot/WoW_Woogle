@@ -792,6 +792,35 @@ function DB.GetQuestChain(id)
   return { before = before, after = after }
 end
 
+-- Whether a quest's earlier steps are done, judged by isDone(questId) (the caller's completion
+-- check): every "requires all" quest, at least one of its "requires" quests, and at least one quest
+-- that names it as next in chain. Breadcrumbs are optional. True for a quest with none of these.
+-- Prerequisites missing from the data don't count.
+function DB.QuestUnlocked(id, isDone)
+  local row = data.quests[id]
+  if not row then return true end
+  for _, p in ipairs(idList(row[13])) do
+    if data.quests[p] and not isDone(p) then return false end
+  end
+  local function anyDone(list)
+    local known = false
+    for _, p in ipairs(list) do
+      if data.quests[p] then
+        if isDone(p) then return true end
+        known = true
+      end
+    end
+    return not known
+  end
+  if not anyDone(idList(row[12])) then return false end
+  if not chainIndex then buildChainIndex() end
+  local previous = {}
+  for _, e in ipairs(chainIndex.before[id] or {}) do
+    if e.rel == "previous" then previous[#previous + 1] = e.id end
+  end
+  return anyDone(previous)
+end
+
 -- Quests that reward, need or are started by an item:
 -- { { id = questId, rel = "reward"|"choice"|"needed"|"starts" }, ... }
 function DB.QuestsForItem(itemId)

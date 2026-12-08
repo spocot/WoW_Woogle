@@ -51,6 +51,8 @@ Forever build.
 
 11. **Available to me** (M, high value). Quests you can pick up now, filtered by level, faction
     and completed prerequisites (the completion check from 0.12.0), sorted by your zone.
+    Partly there: "Only next in chain" on quest lists (`DB.QuestUnlocked`) hides completed quests
+    and ones whose prerequisites you haven't done; no level or class check yet.
 12. **Pin a whole quest** (S). One click pins the start, every objective and the turn-in.
 13. **Record rewards and givers for Forever-new quests** (M). These are missing from all open
     data; the recorder would capture them on QUEST_DETAIL / QUEST_COMPLETE. The only fix for
@@ -67,7 +69,11 @@ Forever build.
 
 ## Convenience
 
-17. **Alt-click lookup** (S). Alt-click an item in bags or a chat link to open it in Woogle.
+17. **Done: Alt-click lookup** (S). Alt-click an item in bags or a chat link to open it in Woogle.
+    Built as `UI/Lookup.lua`: left button only (right-click uses, buys or loots), items anywhere the
+    game hands modified clicks to `HandleModifiedItemClick` (bags, bank, character sheet, loot,
+    merchant), chat links of items and quests, quest log titles and tracker blocks. The key is an
+    option (Alt, Ctrl, Shift or off).
 18. **Farm tracker** (M). Star an item and see a live "3 in 41 kills (7%)" counter while
     farming, plus a tooltip reminder in zones where it drops.
 19. **TomTom waypoints** (S). If TomTom is installed, an arrow to the nearest source. TomTom is
@@ -80,6 +86,12 @@ Forever build.
     merge players' rates into the bundled data is still open.
 22. **Localization** (M). Item, NPC and quest names in other client locales from the
     corresponding wago.tools DB2 columns.
+24. **Lists** (M). **Phase 1 done** (branch `feature/alt-click`): your own lists of items, quests
+    and NPCs (`Core/Lists.lua`, the window's Lists view): "+ List" by a name and "Add to list" in
+    every right-click menu, item goals with counts (bags and bank), quest status, a tooltip line,
+    `/woogle add`. Still open: phase 2, a small movable tracker frame showing pinned lists while you
+    play, and "Show on map" per list (MapPins); phase 3, sharing a list (an export string, or the
+    sync channel). Could also feed #14 (a recipe's reagents as a list) and #18 (a farm tracker).
 
 ## Data layout
 

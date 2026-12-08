@@ -59,8 +59,18 @@ local function onItemTooltip(tooltip, tooltipData)
   local fished = other and item.hasFished and DB.GetFished(id) or nil
   local foundIn = other and not fished and item.hasFoundIn and DB.GetFoundIn(id) or nil
   local event = item.eventName and opt("tipEvent") ~= false and item.eventName or nil
-  if not showDrops and not pools and not showVendors and not fished and not foundIn and not event then return end
+  -- your lists it is on (Core/Lists.lua), with how many you have of how many you want
+  local onLists = opt("tipLists") ~= false and ns.Lists and ns.Lists.Containing("item", id) or nil
+  if onLists and #onLists == 0 then onLists = nil end
+  if not showDrops and not pools and not showVendors and not fished and not foundIn and not event and not onLists then return end
   tooltip:AddLine(" ")
+  if onLists then
+    local parts = {}
+    for _, x in ipairs(onLists) do
+      parts[#parts + 1] = x.list.name .. (x.entry.goal and (" (" .. (ns.Lists.Progress(x.entry)) .. ")") or "")
+    end
+    tooltip:AddLine("|cffffd100On your list:|r " .. table.concat(parts, ", "), 1, 1, 1, true)
+  end
   if event then tooltip:AddLine("|cffff9933Only during " .. event .. "|r") end
   if showVendors then addVendors(tooltip, id, opt("tipVendorLines") or 2) end
   if fished and #fished > 0 then

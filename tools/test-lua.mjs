@@ -156,6 +156,66 @@ O.Set("tooltip", true)
 check(next(WoogleDB.options) == nil, "back to defaults: nothing stored")
 WoogleDB = nil
 `);
+// ---- your lists (Core/Lists.lua): create, add, goals, order, the tooltip line and /woogle add
+run(`
+local L, O = Woogle.Lists, Woogle.Options
+local function check(cond, msg) if not cond then error("lists test: " .. msg, 2) end end
+check(#L.All() == 0 and L.Create("x") == nil, "no store without the saved variables")
+WoogleDB = {}
+local changes = 0
+L.OnChange(function() changes = changes + 1 end)
+check(#L.All() == 0 and L.Active() == nil, "no lists at first")
+local a = L.Create("  Westfall run  ")
+check(a.name == "Westfall run" and L.Active().id == a.id, "trimmed name; the first list is active")
+local b = L.Create("westfall RUN")
+check(b.name == "westfall RUN 2", "names stay unique: " .. b.name)
+local c = L.Create("")
+check(c.name == "List 3", "an empty name: " .. c.name)
+check(L.Add(a.id, "item", 2589) and select(2, L.Add(a.id, "item", 2589)) == false, "added once")
+L.Add(a.id, "quest", 176) L.Add(a.id, "npc", 448) L.Add(b.id, "item", 2589)
+check(not L.Add(a.id, "spell", 1) and not L.Add(999, "item", 1), "only items, quests and NPCs, on a list that exists")
+local cnt = L.Counts(a.id)
+check(cnt.item == 1 and cnt.quest == 1 and cnt.npc == 1 and #L.Entries(a.id, "quest") == 1, "counts")
+check(#L.Containing("item", 2589) == 2, "on two lists")
+check(L.SetGoal(a.id, 2589, "20") and L.Find(a, "item", 2589).goal == 20, "goal")
+GetItemCount = function(id, bank) return id == 2589 and (bank and 14 or 10) or 0 end
+local text, met = L.Progress(L.Find(a, "item", 2589))
+check(text == "14/20" and not met, "progress counts the bank: " .. text)
+L.SetGoal(a.id, 2589, 0)
+check(L.Find(a, "item", 2589).goal == nil and L.Progress(L.Find(a, "item", 2589)) == "14", "0 clears the goal")
+L.SetGoal(a.id, 2589, 12)
+check(select(2, L.Progress(L.Find(a, "item", 2589))), "goal met")
+-- the tooltip line: each list, with the goal where there is one
+local found
+for _, l in ipairs(__runTooltip(2589)) do if l:find("On your list:") then found = l end end
+check(found and found:find("Westfall run (14/12)", 1, true) and found:find("westfall RUN 2", 1, true), "tooltip line: " .. tostring(found))
+O.Set("tipLists", false)
+for _, l in ipairs(__runTooltip(2589)) do check(not l:find("On your list"), "tooltip line off") end
+O.Set("tipLists", true)
+-- order, active, rename, toggle, delete
+check(L.Move(c.id, -1) and L.All()[2].id == c.id, "move up")
+check(not L.Move(a.id, -1) and not L.Move(b.id, 1), "the ends don't move further")
+L.SetActive(b.id)
+check(L.Active().id == b.id, "active")
+L.Rename(b.id, "Mats")
+check(L.Get(b.id).name == "Mats" and L.Rename(b.id, "  ").name == "Mats", "renamed; a blank name keeps the old one")
+check(L.Toggle(a.id, "quest", 176) == false and not L.Find(a, "quest", 176) and L.Toggle(a.id, "quest", 176) == true, "toggle")
+L.Delete(b.id)
+check(L.Active().id == L.All()[1].id and #L.All() == 2, "deleting the active list makes the first one active")
+check(changes > 10, "listeners hear changes")
+-- /woogle add: an item id, a quest link, an item name, onto the active list
+SlashCmdList.WOOGLE("add 2592")
+SlashCmdList.WOOGLE("add |cffffffff|Hquest:7:5|h[Kobold Camp Cleanup]|h|r")
+SlashCmdList.WOOGLE("add thick-shelled clam")
+local act = L.Active()
+check(L.Find(act, "item", 2592) and L.Find(act, "quest", 7) and L.Find(act, "item", 5524), "/woogle add")
+-- with no list yet, /woogle add makes one
+WoogleDB = {}
+SlashCmdList.WOOGLE("add 2589")
+check(#L.All() == 1 and L.All()[1].name == "My list" and L.Find(L.All()[1], "item", 2589), "a first list for /woogle add")
+GetItemCount = nil
+WoogleDB = nil
+`);
 // ---- sync: simulated players talking through a fake channel bus
 run(`
 local Sync = Woogle.Sync

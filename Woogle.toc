@@ -15,6 +15,7 @@ Core\Namespace.lua
 Data\Data.xml
 Core\DB.lua
 Core\Search.lua
+Core\Lists.lua
 Recorder\LootRecorder.lua
 Recorder\Sync.lua
 UI\MapPins.xml
@@ -23,4 +24,5 @@ UI\Window.lua
 UI\Tooltip.lua
 UI\MinimapButton.lua
 UI\Options.lua
+UI\Lookup.lua
 Core\Slash.lua

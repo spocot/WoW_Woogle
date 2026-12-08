@@ -28,7 +28,7 @@ Click a mob, object or vendor to pin it on the world map; the Dist column shows 
 
 ### Quests
 
-Search quests by name or id, or switch the sidebar to **My quest log**: your log grouped like the game's, searchable on its own and filtered by zone and status (ready to turn in, in progress). Each quest shows its level, required level, side, zone and text, and lays everything else out in one grid:
+Search quests by name or id, or switch the sidebar to **My quest log**: your log grouped like the game's, searchable on its own and filtered by zone and status (ready to turn in, in progress). **Only next in chain** (here, and on every quest list: a zone's, an item's, an NPC's) hides quests you have completed and quests whose earlier steps you haven't done, leaving what you can pick up now. Each quest shows its level, required level, side, zone and text, and lays everything else out in one grid:
 
 - **Objectives**: mobs to kill, objects to use and items to collect (click to pin or look up).
 - **Givers**: who starts and who ends the quest.
@@ -39,17 +39,23 @@ Quests you have completed get a check mark, quests in your log a grey ?, and que
 
 ### NPCs
 
-Search any NPC by name or by title ("mage trainer"), or pick Vendors, Trainers, Quest givers or Rares & elites to list them nearest first. Each NPC shows its level, location, distance and faction, and tabs for what it **drops**, is **skinned** or **pickpocketed** for, **sells** (with prices and stock), **trains** (every spell with rank, required level and skill, and cost) and the **quests** it starts and ends. Click the header to pin it on the map. Right-click any NPC in another list (a drop source, a vendor, a quest giver) to open it here, and click a recipe taught by trainers in Created By to list them, nearest first.
+Search any NPC by name or by title ("mage trainer"), or pick Vendors, Trainers, Quest givers or Rares & elites to list them nearest first. Each NPC shows its level, location, distance and faction, and tabs for what it **drops**, is **skinned** or **pickpocketed** for, **sells** (with prices and stock), **trains** (every spell with rank, required level and skill, and cost) and the **quests** it starts and ends. Click the header to pin it on the map. Click any NPC in another list (a drop source, a vendor, a quest giver) to open it here, or right-click it and pick **Show on map** to pin it instead; click a recipe taught by trainers in Created By to list them, nearest first.
 
 ### Zones
 
-Pick a zone, or a dungeon or raid, to see everything in it. The list runs from the lowest level up, with the zone you are in at the top, and can be narrowed to zones, dungeons and raids, or cities and battlegrounds. Each zone shows its level range and tabs for its **quests** (where each one starts; completed ones and the other faction's can be hidden), **mobs** (with rank and distance), **NPCs** (vendors, trainers, flight masters, quest givers), **gathering** (herbs, veins and chests) and **fishing**. Click a row to see it on the map or open it; right-click a mob or NPC to open it in the NPCs view. `/woogle zone` opens the zone you are in.
+Pick a zone, or a dungeon or raid, to see everything in it. The list runs from the lowest level up, with the zone you are in at the top, and can be narrowed to zones, dungeons and raids, or cities and battlegrounds. Each zone shows its level range and tabs for its **quests** (where each one starts; completed ones, the other faction's, and later steps of chains you haven't reached can be hidden), **mobs** (with rank and distance), **NPCs** (vendors, trainers, flight masters, quest givers), **gathering** (herbs, veins and chests) and **fishing**. Click a mob or NPC to open it in the NPCs view, and right-click it to show it on the map or put it on a list; click a quest to open it, or a herb, vein or chest to see where it spawns. `/woogle zone` opens the zone you are in.
+
+### Lists
+
+Make your own lists of items, quests and NPCs to keep track of: a farming run, mats for a recipe, rares to find, quests to pick up. Add anything with the **+ List** button by its name, or right-click it in any of Woogle's lists and pick **Add to list**; one thing can be on several lists. The Lists view shows each list's **items** (how many you have, bags and bank, against a goal you can set, and the best mob to farm), **quests** (in your log, available, locked behind earlier steps, or done) and **NPCs** (where they are, how far). Item tooltips say which lists an item is on. Lists are shared by all your characters; what they show is for the one you are playing.
 
 ### My Loot
 
 Woogle records what you loot, from which mob or node, and where, and what you catch fishing in each zone. The My Loot view lists every mob, node, vendor and fishing zone you have met, newest first with when you were last there. Search it by name, filter by type (mobs, nodes and chests, vendors, fishing) and by time (last hour to last 30 days), or sort by most looted or name. You see the items you got from each, how often, and your own drop rate. After 10 corpses your own rate replaces the Classic one. Right-click a mob (in the list or its header) to open everything about it in the NPCs view, and right-click an NPC there to get back to your loot from it. Visiting a vendor records its stock and prices, including mobs, items and vendors that are new in Forever. Reputation discounts are recognised, so lists show the base price and tooltips show what you paid.
 
-### Sharing with other players
+### Sharing with other players (beta)
+
+> **Beta:** sharing is new and may be unstable. If you run into problems (errors, lag, odd drop rates), turning off **Share my recorded data** and **Use other players' data** in the options is recommended.
 
 Woogle players in your guild or group can pool what their loot recorders learned, over hidden addon messages. Turn on **Share my recorded data** (off by default) to send yours to players who ask; with **Use other players' data** (on by default), drop rates, fishing rates, vendor prices and Forever-new mobs and items from players who share fill in where your own loot is too thin. Pooled rates show in **teal** and say how many players and corpses back them; your own rates (blue) always win once you have enough. Data is accepted only from the player who recorded it and only when Woogle asked for it, and you can share anonymously or forget any player's data (`/woogle sync`). Woogle also tells you once a session when a guild or group member has a newer version.
 
@@ -57,8 +63,8 @@ Woogle players in your guild or group can pool what their loot recorders learned
 
 Options > AddOns > Woogle (or `/woogle options`):
 
-- **Item tooltips**: turn Woogle's lines on or off, show them only while holding Shift, Ctrl or Alt, and choose what they include: drop sources and vendors (and how many of each), vendors while a merchant is open, where an item is fished or found, and world events.
-- **Window**: the minimap button, which view the window opens on, window scale, closing with Escape, and a reset for its size and position.
+- **Item tooltips**: turn Woogle's lines on or off, show them only while holding Shift, Ctrl or Alt, and choose what they include: drop sources and vendors (and how many of each), vendors while a merchant is open, where an item is fished or found, world events, and which of your lists an item is on.
+- **Window**: the minimap button, which view the window opens on, window scale, closing with Escape, the key for click to look up (Alt, Ctrl, Shift or off), and a reset for its size and position.
 - **Loot recorder**: record loot, fishing and vendor visits, and how many corpses you need to loot before your own drop rates replace the Classic ones.
 - **Sharing with other players**: share your data, use others', guild and group channels, players needed for a pooled rate, sharing anonymously, the version notice, and forgetting other players' data.
 
@@ -70,12 +76,15 @@ Options > AddOns > Woogle (or `/woogle options`):
 - `/woogle npc <name or title>`: open the NPCs view
 - `/woogle zone [name]`: open the Zones view (without a name: the zone you are in)
 - `/woogle loot [mob]`: open My Loot
+- `/woogle lists`: open your lists; `/woogle add <link>`: put an item or quest on your active list
 - `/woogle chat <item>` and `/woogle chat quest <name>`: print to chat
 - `/woogle recorder [on|off]`: loot and vendor recorder status
 - `/woogle minimap`: hide or show the minimap button
 - `/woogle reset`: put the window back to its default size and position
 - `/woogle options`: open Woogle's options
 - `/woogle sync`: what other players shared with you; `/woogle sync forget <name>` removes one
+
+**Alt-click to look up:** Alt-click an item in your bags, bank, character sheet, loot window or at a merchant, an item or quest link in chat, or a quest in your quest log or objective tracker, and Woogle opens on it. The key can be changed in the options.
 
 The minimap button opens Woogle (left-click) or My Loot (right-click) and can be dragged around the minimap. Woogle is also in the addon compartment.
 

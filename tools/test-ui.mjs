@@ -341,7 +341,8 @@ if #t < 5 then fail("expected vendor rows, got " .. #t) end
 if not t[1]:find("| 10c$") then fail("cheapest first, price text: " .. t[1]) end
 if not strip(F.sourceNote._text):find("^%d+ vendors") then fail("vendor note: " .. strip(F.sourceNote._text)) end
 hover(visibleRows(F.sources)[1])
-click(visibleRows(F.sources)[1])
+visibleRows(F.sources)[1]._scripts.OnClick(visibleRows(F.sources)[1], "RightButton") -- no menus here: the map
+if strip(F.header.name._text) ~= "Coarse Thread" then fail("right-click a vendor without menus pins it, staying here") end
 -- the faction filter drops Horde-only vendors
 local before = #rowTexts()
 F.hideFriendly._checked = true
@@ -813,13 +814,13 @@ if strip(NF.kind._text) ~= "Vendors" or #visibleRows(F.results) < 10 or not stri
 if WoogleDB.ui.npcFilter ~= "vendor" then fail("NPC filter is saved") end
 for _ = 1, 4 do NF.kind._scripts.OnClick(NF.kind) end
 if strip(NF.kind._text) ~= "All NPCs" then fail("filter cycles back to All NPCs: " .. strip(NF.kind._text)) end
--- Items view: right-click a vendor in Sold by opens it in NPCs, with its Sells tab
+-- Items view: click a vendor in Sold by opens it in NPCs, with its Sells tab
 UI.Open("coarse thread")
 clickTab("vend")
 local vrow = visibleRows(F.sources)[1]
 local vname = strip(vrow.left._text):match("^(.-) <") or strip(vrow.left._text)
-vrow._scripts.OnClick(vrow, "RightButton")
-if not F.npcFilters._shown or not strip(F.header.name._text):find(vname, 1, true) or not tab("vend") then fail("right-click opens the vendor in NPCs: " .. strip(F.header.name._text)) end
+vrow._scripts.OnClick(vrow, "LeftButton")
+if not F.npcFilters._shown or not strip(F.header.name._text):find(vname, 1, true) or not tab("vend") then fail("click opens the vendor in NPCs: " .. strip(F.header.name._text)) end
 clickTab("vend")
 local sellsThread = false
 for _, line in ipairs(rowTexts()) do if line:find("^Coarse Thread") then sellsThread = true end end
@@ -844,7 +845,7 @@ for _, line in ipairs(rowTexts()) do if line:find("^Bolt of Silk Cloth") then si
 if not silkRow or not silkRow:find("Tailoring 125") then fail("the trainer teaches Bolt of Silk Cloth at Tailoring 125: " .. tostring(silkRow)) end
 for _, r in ipairs(visibleRows(F.sources)) do if strip(r.left._text):find("^Bolt of Silk Cloth") then click(r) break end end
 if strip(F.header.name._text) ~= "Bolt of Silk Cloth" then fail("a recipe row opens the item it makes: " .. strip(F.header.name._text)) end
--- Quests view: right-click an NPC in the Givers panel opens it; an object giver does nothing
+-- Quests view: click an NPC in the Givers panel opens it; an object giver shows on the map
 UI.OpenQuests("176")
 local givers = details().giv.rows
 local poster, dughan
@@ -853,10 +854,13 @@ for _, r in ipairs(givers) do
   if name:find("^Wanted Poster") then poster = r end
   if name:find("^Marshal Dughan") then dughan = r end
 end
+poster._scripts.OnClick(poster, "LeftButton")
 poster._scripts.OnClick(poster, "RightButton")
-if strip(F.header.name._text) ~= 'WANTED: "Hogger" Group' then fail("right-clicking an object giver stays on the quest") end
+if strip(F.header.name._text) ~= 'WANTED: "Hogger" Group' then fail("clicking an object giver stays on the quest") end
 dughan._scripts.OnClick(dughan, "RightButton")
-if not F.npcFilters._shown or not strip(F.header.name._text):find("^Marshal Dughan") then fail("right-click a quest giver opens it in NPCs: " .. strip(F.header.name._text)) end
+if strip(F.header.name._text) ~= 'WANTED: "Hogger" Group' then fail("right-click a quest giver without menus pins it, staying here") end
+dughan._scripts.OnClick(dughan, "LeftButton")
+if not F.npcFilters._shown or not strip(F.header.name._text):find("^Marshal Dughan") then fail("click a quest giver opens it in NPCs: " .. strip(F.header.name._text)) end
 if not tab("quests") then fail("the giver's Quests tab") end
 F.back._scripts.OnClick(F.back)
 if strip(F.header.name._text) ~= 'WANTED: "Hogger" Group' then fail("back returns to the quest: " .. strip(F.header.name._text)) end
@@ -896,7 +900,7 @@ local cat = O.BuildPanel()
 if not cat or registered ~= cat or cat.name ~= "Woogle" then fail("options page registered as Woogle") end
 local headers = {}
 for _, i in ipairs(inits) do if i.header then headers[#headers + 1] = i.header end end
-if table.concat(headers, ",") ~= "Item tooltips,Window,Loot recorder,Sharing with other players" then fail("option sections: " .. table.concat(headers, ",")) end
+if table.concat(headers, ",") ~= "Item tooltips,Window,Loot recorder,Sharing with other players (beta)" then fail("option sections: " .. table.concat(headers, ",")) end
 local count = 0
 for _ in pairs(settings) do count = count + 1 end
 if count < 16 then fail("expected the full set of options, got " .. count) end
@@ -1259,15 +1263,15 @@ do
   UnitFactionGroup = realFaction
   HS:SetChecked(false); HS._scripts.OnClick(HS)
   F.nameFilter:SetText(""); F.nameFilter._scripts.OnTextChanged(F.nameFilter)
-  -- Mobs: rank and distance; right-click opens the NPC
+  -- Mobs: rank and distance; a click opens the NPC
   clickTab("zmobs")
   if colLabel("name") ~= "Mob" or colLabel("zone") ~= "Rank" or colLabel("dist") ~= "Dist" or #visibleRows(F.sources) < 5 then fail("zone mobs") end
   if strip(F.hideFriendly.label._text) ~= "Hide friendly" then fail("Hide friendly on mobs") end
   if F.hideOtherSide._shown then fail("Hide other faction is for zone quests only") end
   local mobRow = visibleRows(F.sources)[1]
   hover(mobRow)
-  mobRow._scripts.OnClick(mobRow, "RightButton")
-  if not F.npcFilters._shown then fail("right-click a zone mob opens NPCs") end
+  mobRow._scripts.OnClick(mobRow, "LeftButton")
+  if not F.npcFilters._shown then fail("click a zone mob opens NPCs") end
   F.back._scripts.OnClick(F.back)
   if strip(F.header.name._text) ~= "Elwynn Forest" or not F.zoneFilters._shown then fail("back returns to the zone") end
   -- NPCs: roles
@@ -1305,6 +1309,302 @@ do
   SlashCmdList.WOOGLE("zone")
   if strip(F.header.name._text) ~= "Elwynn Forest" then fail("/woogle zone: your zone") end
   C_Map.GetBestMapForUnit, C_QuestLog = nil, nil
+end
+
+-- 35. Click to look up (UI/Lookup.lua): the chosen key with the left button opens an item or a quest
+do
+  local L = Woogle.Lookup
+  local kind, id = L.Parse("|cff1eff00|Hitem:2589:0:0:0|h[Linen Cloth]|h|r")
+  if kind ~= "item" or id ~= 2589 then fail("parse an item link") end
+  kind, id = L.Parse("quest:176:10")
+  if kind ~= "quest" or id ~= 176 then fail("parse a quest link string") end
+  if L.Parse("player:Bob") or L.Parse(nil) then fail("other links are not looked up") end
+  local keys = {}
+  IsAltKeyDown = function() return keys.alt end
+  IsControlKeyDown = function() return keys.ctrl end
+  IsShiftKeyDown = function() return keys.shift end
+  local clicked = "LeftButton"
+  GetMouseButtonClicked = function() return clicked end
+  local now = 100
+  GetTime = function() return now end
+  -- Alt by default; left button only (right-click uses, buys or loots); Alt alone
+  keys.alt = true
+  if not L.IsLookupClick("LeftButton") or L.IsLookupClick("RightButton") then fail("Alt with the left button only") end
+  keys.shift = true
+  if L.IsLookupClick("LeftButton") then fail("Alt+Shift is not a lookup") end
+  keys.shift = nil
+  -- an item link (bags, chat): the button comes from the client's current click
+  if not L.OnLink("|cffffffff|Hitem:2589:0|h[Linen Cloth]|h|r") or not strip(F.header.name._text):find("Linen Cloth") then
+    fail("Alt-click an item opens it: " .. strip(F.header.name._text))
+  end
+  -- the same link through SetItemRef in the same click opens once
+  if L.OnLink("item:2589:0", "LeftButton") then fail("one click, one lookup") end
+  now = now + 1
+  clicked = "RightButton"
+  if L.OnLink("|Hitem:2592|h[Wool Cloth]|h") then fail("Alt+right-click is not a lookup") end
+  clicked = "LeftButton"
+  -- a quest (quest log title, tracker block)
+  if not L.OnQuestClick(176, "LeftButton") or not F.questGrid._shown or not strip(F.header.name._text):find("Hogger") then
+    fail("Alt-click a quest opens it: " .. strip(F.header.name._text))
+  end
+  keys.alt = nil
+  now = now + 1
+  if L.OnQuestClick(176, "LeftButton") or L.OnLink("item:2589", "LeftButton") then fail("no lookup without the key") end
+  -- the key is an option: Ctrl, or off
+  Woogle.Options.Set("lookupModifier", "ctrl")
+  keys.ctrl = true
+  if not L.OnLink("item:2589", "LeftButton") then fail("Ctrl-click when Ctrl is chosen") end
+  keys.ctrl, keys.alt = nil, true
+  now = now + 1
+  if L.OnLink("item:2592", "LeftButton") then fail("Alt-click does nothing when Ctrl is chosen") end
+  Woogle.Options.Set("lookupModifier", "none")
+  if L.IsLookupClick("LeftButton") then fail("lookup turned off") end
+  Woogle.Options.Set("lookupModifier", "alt")
+  if WoogleDB.options.lookupModifier ~= nil then fail("the default is not stored") end
+  IsAltKeyDown, IsControlKeyDown, IsShiftKeyDown, GetMouseButtonClicked = nil, nil, nil, nil
+  GetTime = function() return 0 end
+end
+
+-- 36. "Only next in chain": A Threat Within (783) -> Kobold Camp Cleanup (7) -> Investigate Echo
+-- Ridge (15) -> Skirmish at Echo Ridge (21) in Elwynn, with 783 completed
+do
+  local done = { [783] = true }
+  C_QuestLog = { IsQuestFlaggedCompleted = function(id) return done[id] == true end }
+  local DB = Woogle.DB
+  local isDone = function(id) return done[id] == true end
+  if not DB.QuestUnlocked(7, isDone) or DB.QuestUnlocked(15, isDone) or not DB.QuestUnlocked(176, isDone) then
+    fail("QuestUnlocked: 7 open after 783, 15 not yet, Hogger has no prerequisite")
+  end
+  -- a row with this name in the list (the name filter narrows it so the row is on screen)
+  local function has(name)
+    F.nameFilter:SetText(name:lower()); F.nameFilter._scripts.OnTextChanged(F.nameFilter)
+    local found = false
+    for _, l in ipairs(rowTexts()) do if l:find(name, 1, true) then found = true end end
+    F.nameFilter:SetText(""); F.nameFilter._scripts.OnTextChanged(F.nameFilter)
+    return found
+  end
+  -- the Zones view's Quests tab
+  SlashCmdList.WOOGLE("zone elwynn forest")
+  clickTab("zquests")
+  local NX = F.nextOnly
+  if not NX._shown or strip(NX.label._text) ~= "Only next in chain" then fail("Only next in chain on zone quests") end
+  for _, name in ipairs({ "A Threat Within", "Kobold Camp Cleanup", "Investigate Echo Ridge", "Skirmish at Echo Ridge" }) do
+    if not has(name) then fail("listed without the filter: " .. name) end
+  end
+  NX:SetChecked(true); NX._scripts.OnClick(NX)
+  if not WoogleDB.ui.nextOnly then fail("the choice is saved") end
+  if not has("Kobold Camp Cleanup") or has("Investigate Echo Ridge") or has("Skirmish at Echo Ridge") or has("A Threat Within") then
+    fail("only the next step: Kobold Camp Cleanup, not its later steps or the completed one")
+  end
+  if not has("Hogger") then fail("a quest without prerequisites stays") end
+  done[7] = true
+  clickTab("zmobs") clickTab("zquests")
+  if has("Kobold Camp Cleanup") or not has("Investigate Echo Ridge") or has("Skirmish at Echo Ridge") then fail("completing a step moves to the next") end
+  clickTab("zmobs")
+  if F.nextOnly._shown then fail("not on the mobs tab") end
+  -- an NPC's Quests tab: Marshal McBride starts A Threat Within and Kobold Camp Cleanup
+  UI.OpenNpcs("marshal mcbride")
+  clickTab("quests")
+  if not F.nextOnly._shown or not F.nextOnly:GetChecked() then fail("Only next in chain on an NPC's quests, checked") end
+  if has("A Threat Within") then fail("NPC quests: the completed one is hidden") end
+  -- the Quests view's All quests list: the same setting; an exact name or id always shows
+  UI.OpenQuests("echo ridge")
+  local QF = F.questFilters
+  if not QF.next._shown or not QF.next:GetChecked() then fail("Only next in chain in the All quests sidebar, checked") end
+  local names = {}
+  for _, r in ipairs(visibleRows(F.results)) do names[#names + 1] = strip(r.left._text) end
+  local joined = table.concat(names, " / ")
+  if not joined:find("Investigate Echo Ridge") or joined:find("Skirmish at Echo Ridge") then fail("All quests, next only: " .. joined) end
+  UI.OpenQuests("21")
+  if not strip(F.header.name._text):find("Skirmish at Echo Ridge") then fail("an exact id opens a locked quest") end
+  UI.OpenQuests("echo ridge")
+  QF.next:SetChecked(false); QF.next._scripts.OnClick(QF.next)
+  joined = ""
+  for _, r in ipairs(visibleRows(F.results)) do joined = joined .. strip(r.left._text) .. " / " end
+  if not joined:find("Skirmish at Echo Ridge") or WoogleDB.ui.nextOnly then fail("unchecked: every match again") end
+  C_QuestLog = nil
+end
+
+-- 37. Lists (Core/Lists.lua, the Lists view): new list, "+ List" by a name, right-click menus on
+-- rows and results, goals, quest status, rename, delete; and the fallbacks without menus
+do
+  local Lists = Woogle.Lists
+  WoogleDB.lists = nil
+  -- the game's Menu API, mocked: the last menu opened is kept to pick from ("Add to list/Mats")
+  local menu
+  local function newDesc()
+    local d = { items = {} }
+    function d:CreateButton(text, fn) local x = newDesc() x.text, x.fn = text, fn self.items[#self.items + 1] = x return x end
+    function d:CreateCheckbox(text, isSel, setSel) local x = newDesc() x.text, x.isSel, x.fn = text, isSel, setSel self.items[#self.items + 1] = x return x end
+    function d:CreateTitle(text) self.items[#self.items + 1] = { text = text, items = {} } end
+    function d:CreateDivider() end
+    return d
+  end
+  MenuUtil = { CreateContextMenu = function(owner, gen) menu = newDesc() gen(owner, menu) end }
+  local function find(node, part)
+    for _, x in ipairs(node.items) do if x.text and strip(x.text):find(part, 1, true) == 1 then return x end end
+  end
+  local function pick(path)
+    local node = menu
+    for part in path:gmatch("[^/]+") do
+      local nx = find(node, part)
+      if not nx then fail("no menu entry " .. part .. " (" .. path .. ")") end
+      node = nx
+    end
+    node.fn()
+    return node
+  end
+  -- popups (StaticPopup), mocked: answer() types into the edit box and accepts
+  StaticPopupDialogs = {}
+  local popup
+  StaticPopup_Show = function(which, arg, _, data)
+    local dlg = { data = data, editBox = CreateFrame("EditBox") }
+    local d = StaticPopupDialogs[which]
+    if d.OnShow then d.OnShow(dlg, data) end
+    popup = { d = d, dlg = dlg, which = which, arg = arg }
+    return dlg
+  end
+  local function answer(text)
+    if not popup then fail("no popup open") end
+    local p = popup
+    popup = nil
+    p.dlg.editBox:SetText(text)
+    p.d.OnAccept(p.dlg, p.dlg.data)
+  end
+  GetItemCount = function(id) return id == 2589 and 14 or 0 end
+  local done = {}
+  C_QuestLog = { IsQuestFlaggedCompleted = function(id) return done[id] == true end, IsOnQuest = function(id) return id == 176 end }
+
+  -- an empty Lists view, then a first list
+  UI.OpenLists()
+  local vb
+  for _, b in ipairs(F.viewButtons) do if b.view == "lists" then vb = b end end
+  if not vb or not F.listFilters._shown or F.header._shown then fail("the Lists view: button, sidebar strip, no list yet") end
+  if not F.resultsEmpty._shown or not strip(F.resultsEmpty._text):find("No lists yet") then fail("no lists yet: " .. strip(F.resultsEmpty._text)) end
+  F.listFilters.new._scripts.OnClick(F.listFilters.new)
+  if not popup or popup.which ~= "WOOGLE_LIST_NEW" then fail("New list asks for a name") end
+  answer("Westfall run")
+  if strip(F.header.name._text) ~= "Westfall run" or not strip(F.sourceNote._text):find("This list is empty") then fail("the new list is shown, empty") end
+
+  -- the header's "+ List" on an item: a menu of your lists
+  UI.Open("linen cloth")
+  local LB = F.listButton
+  if not LB._shown or strip(LB._text) ~= "+ List" then fail("+ List by the item's name") end
+  LB._scripts.OnClick(LB)
+  if not find(menu, "Westfall run") or not find(menu, "New list") then fail("the menu lists your lists and New list") end
+  pick("Westfall run")
+  if strip(LB._text) ~= "On list" or not Lists.Find(Lists.All()[1], "item", 2589) then fail("added from the header: " .. strip(LB._text)) end
+  -- right-click a Dropped by row (an NPC): Show on map, Add to list (a click opens it in NPCs)
+  clickTab("drops")
+  local row = visibleRows(F.sources)[1]
+  local npcId = row.entry.id
+  local pinned
+  Woogle.Map = { ShowNpc = function(id) pinned = id return true end } -- MapPins skips itself here
+  row._scripts.OnClick(row, "RightButton")
+  if not find(menu, "Show on map") or find(menu, "Open in NPCs") then fail("an NPC row's menu: Show on map, not Open in NPCs") end
+  pick("Show on map")
+  if pinned ~= npcId or strip(F.header.name._text) ~= "Linen Cloth" then fail("Show on map pins it and stays on the item") end
+  row._scripts.OnClick(row, "RightButton")
+  pick("Add to list/Westfall run")
+  if not Lists.Find(Lists.All()[1], "npc", npcId) then fail("NPC added from a row") end
+  -- quests: a sidebar result's menu, and "New list..." from the header
+  UI.OpenQuests("783")
+  local qrow
+  for _, r in ipairs(visibleRows(F.results)) do if r.questId == 783 then qrow = r end end
+  qrow._scripts.OnClick(qrow, "RightButton")
+  pick("Add to list/Westfall run")
+  UI.OpenQuests("7")
+  F.listButton._scripts.OnClick(F.listButton)
+  pick("Westfall run")
+  UI.OpenQuests("176")
+  F.listButton._scripts.OnClick(F.listButton)
+  pick("New list")
+  answer("Elwynn")
+  local elwynn = Lists.All()[2]
+  if not elwynn or elwynn.name ~= "Elwynn" or not Lists.Find(elwynn, "quest", 176) then fail("New list... from the menu makes the list with the quest on it") end
+  F.listButton._scripts.OnClick(F.listButton)
+  pick("Westfall run")
+
+  -- the list: Items (Have, best source), Quests (status), NPCs
+  UI.OpenLists()
+  if strip(F.header.name._text) ~= "Westfall run" or not strip(F.header.info._text):find("1 item, 3 quests, 1 NPC") then
+    fail("Westfall run: " .. strip(F.header.info._text))
+  end
+  if F.listButton._shown then fail("no + List on a list itself") end
+  local names = {}
+  for _, r in ipairs(visibleRows(F.results)) do names[#names + 1] = strip(r.left._text):gsub("|T.-|t ", "") .. "=" .. strip(r.right._text) end
+  if table.concat(names, ",") ~= "Westfall run=5,Elwynn=1" or not visibleRows(F.results)[1].left._text:find("RaidTargetingIcon") then
+    fail("sidebar: your lists with their counts, the active one starred: " .. table.concat(names, ","))
+  end
+  clickTab("litems")
+  local t = rowTexts()
+  if #t ~= 1 or not t[1]:find("^Linen Cloth | 14 | ") or colLabel("level") ~= "Have" then fail("item row: " .. tostring(t[1])) end
+  row = visibleRows(F.sources)[1]
+  hover(row)
+  row._scripts.OnClick(row, "RightButton")
+  pick("Set a goal")
+  answer("20")
+  if not rowTexts()[1]:find("^Linen Cloth | 14/20 | ") then fail("goal: " .. rowTexts()[1]) end
+  row = visibleRows(F.sources)[1]
+  row._scripts.OnClick(row, "RightButton")
+  pick("Change goal")
+  if popup.dlg.editBox:GetText() ~= "20" then fail("the goal popup starts with the goal") end
+  answer("10")
+  if not rowTexts()[1]:find("^Linen Cloth | 14/10 | ") then fail("goal met: " .. rowTexts()[1]) end
+  clickTab("lquests")
+  t = rowTexts()
+  local status = {}
+  for _, l in ipairs(t) do status[#status + 1] = l:match("| ([^|]+)$") end
+  if table.concat(status, ",") ~= "In log,Available,Locked" or colLabel("chance") ~= "Status" then
+    fail("quest status, in log first: " .. table.concat(t, " / "))
+  end
+  if not F.nextOnly._shown then fail("Only next in chain on a list's quests") end
+  done[783] = true
+  clickTab("litems") clickTab("lquests")
+  status = {}
+  for _, l in ipairs(rowTexts()) do status[#status + 1] = l:match("| ([^|]+)$") end
+  if table.concat(status, ",") ~= "In log,Available,Done" then fail("status follows your progress: " .. table.concat(status, ",")) end
+  clickTab("lnpcs")
+  row = visibleRows(F.sources)[1]
+  if not row or row.entry.id ~= npcId then fail("the NPC row") end
+  hover(row)
+  row._scripts.OnClick(row, "LeftButton")
+  if not F.npcFilters._shown then fail("click a list's NPC opens it in NPCs") end
+  F.back._scripts.OnClick(F.back)
+  if strip(F.header.name._text) ~= "Westfall run" then fail("back returns to the list: " .. strip(F.header.name._text)) end
+  row = visibleRows(F.sources)[1]
+  row._scripts.OnClick(row, "RightButton")
+  if not find(menu, "Show on map") then fail("a list's NPC: Show on map in its menu") end
+  Woogle.Map = nil
+  pick("Remove from Westfall run")
+  if tab("lnpcs") or Lists.Find(Lists.All()[1], "npc", npcId) then fail("removing the only NPC hides the NPCs tab") end
+
+  -- rename, move and delete from a list's menu
+  local first = visibleRows(F.results)[1]
+  first._scripts.OnClick(first, "RightButton")
+  if find(menu, "Move up") or not find(menu, "Move down") or find(menu, "Make active") then fail("the first, active list's menu") end
+  pick("Rename")
+  if popup.dlg.editBox:GetText() ~= "Westfall run" then fail("rename starts with the name") end
+  answer("Westfall")
+  if strip(F.header.name._text) ~= "Westfall" or strip(visibleRows(F.results)[1].left._text):gsub("|T.-|t ", "") ~= "Westfall" then fail("renamed in the header and sidebar") end
+  local second = visibleRows(F.results)[2]
+  second._scripts.OnClick(second)
+  if strip(F.header.name._text) ~= "Elwynn" then fail("click a list to show it") end
+  F.back._scripts.OnClick(F.back)
+  if strip(F.header.name._text) ~= "Westfall" then fail("back returns to the list before") end
+  second._scripts.OnClick(second)
+  F.listFilters.delete._scripts.OnClick(F.listFilters.delete)
+  if popup.which ~= "WOOGLE_LIST_DELETE" or popup.arg ~= "Elwynn" then fail("Delete asks first, naming the list") end
+  answer("")
+  if #Lists.All() ~= 1 or strip(F.header.name._text) ~= "Westfall" then fail("deleted; the view shows the list left") end
+  if not WoogleDB.lists or #WoogleDB.lists.lists ~= 1 then fail("lists are saved in WoogleDB.lists") end
+
+  -- without the Menu API: right-click works as before, + List uses the active list
+  MenuUtil = nil
+  UI.Open("wool cloth")
+  F.listButton._scripts.OnClick(F.listButton)
+  if not Lists.Find(Lists.Active(), "item", 2592) or strip(F.listButton._text) ~= "On list" then fail("+ List without menus: the active list") end
+  MenuUtil, StaticPopup_Show, StaticPopupDialogs, GetItemCount, C_QuestLog = nil, nil, nil, nil, nil
 end
 
 -- 8. empty recorder message

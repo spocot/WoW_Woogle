@@ -16,10 +16,12 @@ Options.DEFAULTS = {
   tipVendorsAtMerchant = false, -- also while a merchant window is open
   tipOther = true,             -- "Fished" / "Found in" when nothing drops or sells the item
   tipEvent = true,             -- "Only during Hallow's End"
+  tipLists = true,             -- "On your list: Westfall run (14/20)" (Core/Lists.lua)
   -- window
-  openView = "last",           -- "last" | "items" | "mobs" | "quests" | "npcs" | "zones"
+  openView = "last",           -- "last" | "items" | "mobs" | "quests" | "npcs" | "zones" | "lists"
   scale = 1,
   escapeCloses = true,
+  lookupModifier = "alt",      -- "alt" | "ctrl" | "shift" | "none": key-click an item or quest to open it (UI/Lookup.lua)
   -- recorder
   recordFishing = true,
   recordVendors = true,
@@ -33,6 +35,9 @@ Options.DEFAULTS = {
   syncAnonymous = false,       -- store and show your data under a random id instead of your name
   versionNotice = true,        -- say when another player has a newer Woogle
 }
+
+-- Sharing is a beta feature: its options' tooltips and /woogle sync say so.
+Options.BETA_NOTE = "|cffff8000Beta: sharing is new and may be unstable. If you run into problems (errors, lag, odd drop rates), turning off Share my recorded data and Use other players' data is recommended.|r"
 
 local function store()
   if type(WoogleDB) ~= "table" then return nil end
@@ -156,16 +161,20 @@ function Options.BuildPanel()
   dependsOn(addControl("check", "tipOther", "Fished and found in",
     "When nothing drops or sells an item, say where it is fished or which container holds it."), tip, "tooltip")
   dependsOn(addControl("check", "tipEvent", "World events", "Mark items you can only get during a world event."), tip, "tooltip")
+  dependsOn(addControl("check", "tipLists", "Your lists", "Say which of your lists an item is on, with how many you have of how many you want."), tip, "tooltip")
 
   addHeader(layout, "Window")
   addControl("check", "minimap", "Minimap button", "Show Woogle's button on the minimap (also /woogle minimap).",
     { default = true }, minimapShown,
     function(v) if ns.MinimapButton and minimapShown() ~= v then ns.MinimapButton.Toggle() end end)
   addControl("dropdown", "openView", "Open on", "Which view the window opens on from the minimap button or /woogle.",
-    { choices = { { "last", "The last one used" }, { "items", "Items" }, { "mobs", "My Loot" }, { "quests", "Quests" }, { "npcs", "NPCs" }, { "zones", "Zones" } } })
+    { choices = { { "last", "The last one used" }, { "items", "Items" }, { "mobs", "My Loot" }, { "quests", "Quests" }, { "npcs", "NPCs" }, { "zones", "Zones" }, { "lists", "Lists" } } })
   addControl("slider", "scale", "Window scale", "Size of the Woogle window.",
     { min = 0.7, max = 1.3, step = 0.05, fmt = function(v) return string.format("%d%%", math.floor(v * 100 + 0.5)) end })
   addControl("check", "escapeCloses", "Close with Escape", "Pressing Escape closes the Woogle window.")
+  addControl("dropdown", "lookupModifier", "Click to look up",
+    "Hold this key and left-click an item (bags, bank, character sheet, loot, merchant, chat links) or a quest (quest log, objective tracker, chat links) to open it in Woogle. Alt is recommended: the game uses Shift and Ctrl for its own clicks (link in chat, split a stack, preview gear), and those still happen with them.",
+    { choices = { { "alt", "Alt-click (recommended)" }, { "ctrl", "Ctrl-click" }, { "shift", "Shift-click" }, { "none", "Off" } } })
   if layout and CreateSettingsButtonInitializer then
     pcall(function()
       layout:AddInitializer(CreateSettingsButtonInitializer("Window size and position", "Reset",
@@ -184,11 +193,11 @@ function Options.BuildPanel()
     "How many corpses (or catches) of a source you need to have looted before your own drop rate replaces the Classic one.",
     { min = 5, max = 50, step = 5, fmt = function(v) return string.format("%d", v) end })
 
-  addHeader(layout, "Sharing with other players")
-  local share = addControl("check", "syncShare", "Share my recorded data",
-    "Send what your loot recorder learned (drop rates, fishing, vendors, Forever-new mobs and items) to other Woogle players who ask, in your guild or group. Your character name goes with it unless you share anonymously.")
-  local use = addControl("check", "syncUse", "Use other players' data",
-    "Ask Woogle players who share for their recorded data and pool it into drop rates (shown in teal), fishing, vendors and names.")
+  addHeader(layout, "Sharing with other players (beta)")
+  local share = addControl("check", "syncShare", "Share my recorded data (beta)",
+    "Send what your loot recorder learned (drop rates, fishing, vendors, Forever-new mobs and items) to other Woogle players who ask, in your guild or group. Your character name goes with it unless you share anonymously.\n\n" .. Options.BETA_NOTE)
+  local use = addControl("check", "syncUse", "Use other players' data (beta)",
+    "Ask Woogle players who share for their recorded data and pool it into drop rates (shown in teal), fishing, vendors and names.\n\n" .. Options.BETA_NOTE)
   local function talking() return Options.Get("syncShare") == true or Options.Get("syncUse") == true end
   dependsOn(addControl("check", "syncGuild", "Guild", "Share and ask on guild chat (hidden addon messages)."), share, talking)
   dependsOn(addControl("check", "syncGroup", "Party and raid", "Share and ask in your party or raid."), share, talking)

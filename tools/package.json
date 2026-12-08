@@ -11,6 +11,7 @@
     "test": "node test-lua.mjs && node test-ui.mjs",
     "corrections": "node corrections.mjs",
     "all": "node fetch.mjs && node extract.mjs && node corrections.mjs && node build.mjs && node validate.mjs",
+    "refresh": "node fetch.mjs --force && node extract.mjs && node corrections.mjs && node build.mjs && node validate.mjs",
     "package": "node package.mjs"
   },
   "engines": {

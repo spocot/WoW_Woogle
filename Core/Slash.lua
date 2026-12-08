@@ -1,6 +1,8 @@
 -- /woogle <item name | item link | item id>   prints where an item comes from
 -- /woogle npc <name or title>                   opens the NPCs view
 -- /woogle zone [name]                           opens the Zones view (no name: the zone you are in)
+-- /woogle lists [name]                          opens the Lists view (your lists, Core/Lists.lua)
+-- /woogle add <item or quest link, item id or name>  puts it on your active list
 -- /woogle stats                               data counts
 local ADDON, ns = ...
 local DB, Search = ns.DB, ns.Search
@@ -273,10 +275,29 @@ local function questCommand(query)
   end
 end
 
+-- /woogle add: an item or quest (link, item id, or the best match of an item name) onto your active
+-- list; a first list is made if you have none.
+local function addCommand(arg)
+  local L = ns.Lists
+  local kind, id
+  if ns.Lookup then kind, id = ns.Lookup.Parse(arg) end
+  if not kind and arg:match("^%d+$") then kind, id = "item", tonumber(arg) end
+  if not kind and arg ~= "" and ns.Search then
+    local found = ns.Search.Find(arg, 1)
+    if found[1] then kind, id = "item", found[1].id end
+  end
+  local thing = kind == "item" and DB.GetItem(id) or kind == "quest" and DB.GetQuest(id) or nil
+  if not thing then msg("nothing to add: give an item or quest link, an item id or an item name") return end
+  local l = L.Active() or L.Create("My list")
+  if not l then return end
+  local _, added = L.Add(l.id, kind, id)
+  msg(string.format(added and "added %s to %s" or "%s is already on %s", thing.name, l.name))
+end
+
 local function handler(input)
   input = (input or ""):gsub("^%s+", ""):gsub("%s+$", "")
   if input == "help" then
-    msg("usage: /woogle [item name|link|id] opens the window  |  /woogle loot [mob] opens My Loot  |  /woogle quest <name> opens Quests  |  /woogle npc <name> opens NPCs  |  /woogle zone [name] opens Zones (your zone without a name)  |  /woogle chat <query> or chat quest <name> prints to chat  |  /woogle stats  |  /woogle recorder  |  /woogle minimap shows or hides the minimap button  |  /woogle reset restores the window's default size and position  |  /woogle options opens the options  |  /woogle sync shows what other players shared")
+    msg("usage: /woogle [item name|link|id] opens the window  |  /woogle loot [mob] opens My Loot  |  /woogle quest <name> opens Quests  |  /woogle npc <name> opens NPCs  |  /woogle zone [name] opens Zones (your zone without a name)  |  /woogle lists opens your lists  |  /woogle add <link> puts an item or quest on your active list  |  /woogle chat <query> or chat quest <name> prints to chat  |  /woogle stats  |  /woogle recorder  |  /woogle minimap shows or hides the minimap button  |  /woogle reset restores the window's default size and position  |  /woogle options opens the options  |  /woogle sync shows what other players shared")
     return
   end
   local syncArgs = input:match("^sync%s*(.*)$")
@@ -314,6 +335,7 @@ local function handler(input)
     end
     if (status.queued or 0) > 0 then msg(string.format("  %d messages waiting to send (out of combat, outside instances)", status.queued)) end
     msg("  /woogle sync forget <name> | forget all | hello   (options: /woogle options)")
+    if O and O.BETA_NOTE then msg("  " .. O.BETA_NOTE) end
     return
   end
   if input == "options" or input == "config" then
@@ -338,6 +360,13 @@ local function handler(input)
   local zoneQuery = input == "zone" and "" or input:match("^zone%s+(.+)$")
   if zoneQuery then
     if ns.UI and ns.UI.OpenZones then ns.UI.OpenZones(zoneQuery) else msg("the window is not available") end
+    return
+  end
+  local addArg = input:match("^add%s+(.+)$")
+  if addArg then addCommand(addArg) return end
+  local listsQuery = (input == "list" or input == "lists") and "" or input:match("^lists?%s+(.+)$")
+  if listsQuery then
+    if ns.UI and ns.UI.OpenLists then ns.UI.OpenLists(listsQuery) else msg("the window is not available") end
     return
   end
   local npcQuery = input:match("^npc%s*(.*)$")
