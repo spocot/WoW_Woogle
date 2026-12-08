@@ -235,6 +235,12 @@ check(#hg.nodes == 21 and hg.hidden == 3 and hg.set[90647] and not hg.set[92171]
 check(hrel["93773>92500"] == "req" and not hrel["92171>92500"], "The Pact leads on to A Bit of the Sky past the hidden step")
 check(hrel["92500>90647"] == "all", "links into the quest keep their kind")
 checkLayout(hg, QG.Layout(hg), "Hyjal without completed")
+-- quests an NPC or object is an objective of (the NPCs view's Quests tab, source tooltips)
+local function has(list, q) for _, v in ipairs(list) do if v == q then return true end end return false end
+check(has(DB.QuestsForNpc(6).objective, 7), "Kobold Vermin: kill objective of Kobold Camp Cleanup")
+check(has(DB.QuestsForNpc(759).objective, 93429), "kill credit counts: Blood of My Blood")
+check(has(DB.QuestsForObject(1721).objective, 498), "an object to use: The Rescue")
+check(#DB.QuestsForNpc(197).objective == 0 and has(DB.QuestsForNpc(197).starts, 7), "Marshal McBride starts quests, is no objective")
 -- a cycle in the data must not hang the layout: one link turns into a back link
 local cyc = { nodes = { 1, 2, 3 }, set = { true, true, true }, edges = { { from = 1, to = 2, rel = "req" }, { from = 2, to = 3, rel = "req" }, { from = 3, to = 1, rel = "req" } } }
 local CL = QG.Layout(cyc)

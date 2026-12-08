@@ -1105,6 +1105,13 @@ if strip(F.header.info._text):find("My Loot") then fail("no My Loot hint without
 npcRow = visibleRows(F.results)[1]
 npcRow._scripts.OnClick(npcRow, "RightButton")
 if not F.npcFilters._shown or strip(F.header.name._text) ~= "Hogger" then fail("without loot, right-click just selects") end
+-- an NPC's Quests tab: the quests that have you kill it, too (Kobold Vermin: Kobold Camp Cleanup)
+UI.OpenNpcs("6")
+if not strip(F.header.name._text):find("^Kobold Vermin") or not tab("quests") then fail("Kobold Vermin has a Quests tab: " .. strip(F.header.name._text)) end
+clickTab("quests")
+local killRow
+for _, line in ipairs(rowTexts()) do if line:find("Kobold Camp Cleanup") then killRow = line end end
+if not killRow or not killRow:find("objective") then fail("Kobold Camp Cleanup listed as an objective: " .. tostring(killRow)) end
 
 -- 32. quest markers: Dungeon / Raid / Group / Repeatable after the name, in lists, the header and the chain
 UI.OpenQuests("the defias brotherhood")

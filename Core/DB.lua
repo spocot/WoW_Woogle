@@ -905,14 +905,40 @@ function DB.QuestsForItem(itemId)
   return out
 end
 
--- { starts = {questId...}, ends = {questId...} } for an NPC or object
+-- Quests whose objectives name an NPC (to kill, or killing it counts for another: kill credit) or
+-- an object (to use), built once: objectiveIndex.npc[npcId] / .object[objectId] = { questId, ... }
+local objectiveIndex
+local function buildObjectiveIndex()
+  objectiveIndex = { npc = {}, object = {} }
+  for qid, row in pairs(data.quests) do
+    if row[10] then
+      for kind, oid in gmatch(row[10], "(%a):(%d+):") do
+        local into = (kind == "n" or kind == "k") and objectiveIndex.npc or kind == "o" and objectiveIndex.object or nil
+        if into then
+          oid = tonumber(oid)
+          into[oid] = into[oid] or {}
+          local list = into[oid]
+          if list[#list] ~= qid then list[#list + 1] = qid end
+        end
+      end
+    end
+  end
+  for _, byId in pairs(objectiveIndex) do
+    for _, list in pairs(byId) do table.sort(list) end
+  end
+end
+
+-- { starts = {questId...}, ends = {questId...}, objective = {questId...} } for an NPC or object
+-- (objective: quests that have you kill the NPC, or use the object)
 function DB.QuestsForNpc(npcId)
   local row = data.npcs[npcId]
-  return { starts = idList(row and row[9]), ends = idList(row and row[10]) }
+  if not objectiveIndex then buildObjectiveIndex() end
+  return { starts = idList(row and row[9]), ends = idList(row and row[10]), objective = objectiveIndex.npc[npcId] or {} }
 end
 function DB.QuestsForObject(objectId)
   local row = data.objects[objectId]
-  return { starts = idList(row and row[3]), ends = idList(row and row[4]) }
+  if not objectiveIndex then buildObjectiveIndex() end
+  return { starts = idList(row and row[3]), ends = idList(row and row[4]), objective = objectiveIndex.object[objectId] or {} }
 end
 
 -- Recipes that create this item: { {id = recipeSpellId}, ... }

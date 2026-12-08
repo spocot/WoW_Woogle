@@ -507,7 +507,7 @@ end
 
 local QUEST_ROLE = { starts = { 1, "|cff33ff99starts|r" }, needed = { 2, "|cffffff00needed|r" },
                      reward = { 3, "|cffffd100reward|r" }, choice = { 4, "|cffffd100choice|r" },
-                     ends = { 5, "|cff88ccffends|r" } }
+                     ends = { 5, "|cff88ccffends|r" }, objective = { 2, "|cffff8060objective|r" } }
 
 -- A quest as a row (Items view Quests tab, Quests view Chain tab).
 local function enrichQuestRef(qid, relText, order, roleKey)
@@ -2275,6 +2275,9 @@ local function sourceTooltip(e)
   local qs = e.isObject and DB.QuestsForObject(e.id) or DB.QuestsForNpc(e.id)
   if #qs.starts > 0 then GameTooltip:AddLine("Starts " .. #qs.starts .. (#qs.starts == 1 and " quest" or " quests"), 1, 0.82, 0) end
   if #qs.ends > 0 then GameTooltip:AddLine("Ends " .. #qs.ends .. (#qs.ends == 1 and " quest" or " quests"), 1, 0.82, 0) end
+  if #qs.objective > 0 then
+    GameTooltip:AddLine((e.isObject and "Used in " or "Objective of ") .. #qs.objective .. (#qs.objective == 1 and " quest" or " quests"), 1, 0.5, 0.38)
+  end
   if not e.isObject then
     local tr = DB.GetTrainer(e.id)
     if tr then GameTooltip:AddLine(tr.label .. ": " .. #tr.spells .. " spells", 1, 0.82, 0) end
@@ -2532,7 +2535,7 @@ function Npc.hasKind(kind)
   if kind == "drops" or kind == "skin" or kind == "pick" then return #d[kind] > 0 end
   if kind == "vend" then return #d.wares > 0 end
   if kind == "trains" then return d.trainer ~= nil end
-  if kind == "quests" then return #d.quests.starts + #d.quests.ends > 0 end
+  if kind == "quests" then return #d.quests.starts + #d.quests.ends + #d.quests.objective > 0 end
   return false
 end
 
@@ -2634,6 +2637,8 @@ function Npc.rows(kind)
     local n = 0
     for _, q in ipairs(d.quests.starts) do n = n + 1 state.all[n] = enrichQuestRef(q, nil, n, "starts") end
     for _, q in ipairs(d.quests.ends) do n = n + 1 state.all[n] = enrichQuestRef(q, nil, n, "ends") end
+    -- quests that have you kill it (or count it for another kill: kill credit)
+    for _, q in ipairs(d.quests.objective) do n = n + 1 state.all[n] = enrichQuestRef(q, nil, n, "objective") end
   end
 end
 
