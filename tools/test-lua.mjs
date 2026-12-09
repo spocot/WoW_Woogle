@@ -294,6 +294,38 @@ end
 check(headers >= 4 and showAll >= 1, "a header per kind found, Show all where there is more")
 check(SP.Rows(nil)[1].info and SP.Rows(S.All("zzzqqxx"))[1].info:find("Nothing found"), "hints when there is nothing to show")
 `);
+// ---- themes (UI/Theme.lua): presets, Custom as a copy, options on top of any theme
+run(`
+local T = Woogle.Theme
+local function check(cond, msg) if not cond then error("theme test: " .. msg, 2) end end
+local store = {}
+local defaults = { theme = "classic", themeFont = "theme", themeFontScale = 1, themeOpacity = 1, themeButtons = "theme" }
+local function get(k) if store[k] ~= nil then return store[k] end return defaults[k] end
+local function set(k, v) store[k] = v end
+for _, k in ipairs(T.ORDER) do
+  local p = T.PRESETS[k]
+  check(p.label and #p.bg == 3 and #p.accent == 3 and #p.text == 3 and #p.panel == 3 and #p.borderColor == 3 and #p.buttonColor == 3
+    and (p.border == "dialog" or p.border == "gold" or p.border == "thin" or p.border == "none") and (p.buttons == "classic" or p.buttons == "flat"), "preset " .. k .. " complete")
+end
+local t = T.Resolve(get)
+check(t.border == "dialog" and t.buttons == "classic" and t.opacity == 1 and t.fontScale == 1 and t.font == "default", "Classic by default")
+store.theme = "arcane"
+check(T.Resolve(get).accent[1] == T.PRESETS.arcane.accent[1], "a preset")
+store.themeButtons, store.themeOpacity, store.themeFont = "classic", 0.6, "morpheus"
+t = T.Resolve(get)
+check(t.buttons == "classic" and t.opacity == 0.6 and t.font == "morpheus" and t.border == "thin", "button look, opacity and font on top of a theme")
+-- Custom: a copy of a preset, changed; the preset itself stays as it was
+T.SetCustom("accent", { 0.1, 0.2, 0.3 }, get, set)
+check(store.theme == "custom" and store.themeCustom.accent[2] == 0.2 and store.themeCustom.bg[1] == T.PRESETS.arcane.bg[1], "changing a colour on a preset starts Custom from it")
+check(T.PRESETS.arcane.accent[2] ~= 0.2, "the preset is not changed")
+T.SetCustom("border", "none", get, set)
+check(store.themeCustom.border == "none" and store.themeCustom.accent[3] == 0.3, "Custom keeps its earlier changes")
+T.StartCustom("horde", get, set)
+check(store.themeCustom.bg[1] == T.PRESETS.horde.bg[1] and store.themeCustom.border == "dialog", "Start Custom from Horde replaces Custom")
+store.themeCustom = { bg = { 0, 0, 0 } }
+t = T.Resolve(get)
+check(t.accent and t.panel and t.border == "dialog", "missing Custom fields come from Classic")
+`);
 // ---- your lists (Core/Lists.lua): create, add, goals, order, the tooltip line and /woogle add
 run(`
 local L, O = Woogle.Lists, Woogle.Options

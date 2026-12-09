@@ -88,20 +88,20 @@ local function refreshRows()
         b.left:SetText(cb("label", e) or e.name or "")
         b.tag:SetText(SearchPage.KIND_TAG[e.kind] or "")
         b.context:SetText(cb("context", e) or "")
-        b.left:SetFontObject("GameFontHighlight")
+        b.left:SetFontObject("WoogleFontHighlight")
       elseif r.header then
         b.left:SetPoint("LEFT", b, "LEFT", 2, -2)
         b.left:SetText(r.header)
-        b.left:SetFontObject("GameFontNormal")
+        b.left:SetFontObject("WoogleFontNormal")
       elseif r.showAll then
         b.left:SetPoint("LEFT", b, "LEFT", 28, 0)
         b.left:SetText("|cff66b3ffShow all " .. r.count .. (r.more and "+" or "") .. " in "
           .. (r.showAll == "list" and "Lists" or SearchPage.KIND_LABEL[r.showAll]) .. " >|r")
-        b.left:SetFontObject("GameFontHighlightSmall")
+        b.left:SetFontObject("WoogleFontHighlightSmall")
       else
         b.left:SetPoint("LEFT", b, "LEFT", 2, 0)
         b.left:SetText("|cff888888" .. (r.info or "") .. "|r")
-        b.left:SetFontObject("GameFontHighlight")
+        b.left:SetFontObject("WoogleFontHighlight")
       end
       local clickable = r.entry or r.showAll
       if clickable then b:Enable() else b:Disable() end
@@ -135,14 +135,14 @@ local function makeRow(parent, i)
   b.icon = b:CreateTexture(nil, "ARTWORK")
   b.icon:SetSize(16, 16)
   b.icon:SetPoint("LEFT", 6, 0)
-  b.left = b:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+  b.left = b:CreateFontString(nil, "ARTWORK", "WoogleFontHighlight")
   b.left:SetJustifyH("LEFT")
   if b.left.SetWordWrap then b.left:SetWordWrap(false) end
-  b.tag = b:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+  b.tag = b:CreateFontString(nil, "ARTWORK", "WoogleFontHighlightSmall")
   b.tag:SetPoint("LEFT", b, "CENTER", 48, 0)
   b.tag:SetWidth(44)
   b.tag:SetJustifyH("LEFT")
-  b.context = b:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+  b.context = b:CreateFontString(nil, "ARTWORK", "WoogleFontDisableSmall")
   b.context:SetPoint("LEFT", b.tag, "RIGHT", 6, 0)
   b.context:SetPoint("RIGHT", b, "RIGHT", -4, 0)
   b.context:SetJustifyH("LEFT")
@@ -197,16 +197,9 @@ end
 function SearchPage.Create(parent)
   P = CreateFrame("Frame", nil, parent)
   P:EnableMouse(true) -- the window's own lists under it take no clicks while it shows
-  -- an opaque base (the dialog texture on top of it is partly see-through: the view underneath
-  -- would show through), then the window's own dark texture for the same look
-  P.solid = P:CreateTexture(nil, "BACKGROUND", nil, -8)
-  P.solid:SetAllPoints()
-  P.solid:SetColorTexture(0.03, 0.03, 0.03, 1)
-  P.bg = P:CreateTexture(nil, "BACKGROUND", nil, 0)
-  P.bg:SetAllPoints()
-  P.bg:SetTexture("Interface\\DialogFrame\\UI-DialogBox-Background-Dark", "REPEAT", "REPEAT")
-  if P.bg.SetHorizTile then P.bg:SetHorizTile(true) P.bg:SetVertTile(true) end
-  P.title = P:CreateFontString(nil, "ARTWORK", "GameFontNormalHuge")
+  -- the theme's background, always opaque: the views underneath must not show through
+  P.bg = ns.Theme.Background(P, nil, true)
+  P.title = P:CreateFontString(nil, "ARTWORK", "WoogleFontNormalHuge")
   P.title:SetPoint("TOP", P, "TOP", 0, -8)
   P.title:SetText("Woogle")
   local box = CreateFrame("EditBox", "WoogleAllSearchBox", P, "SearchBoxTemplate")
@@ -218,13 +211,13 @@ function SearchPage.Create(parent)
   box:SetScript("OnEnterPressed", function(self) P.pending = nil SearchPage.Search(self:GetText()) self:ClearFocus() end)
   box:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
   P.box = box
-  local go = CreateFrame("Button", nil, P, "UIPanelButtonTemplate")
+  local go = ns.Theme.Button(P)
   go:SetSize(120, 22)
   go:SetPoint("TOPRIGHT", box, "BOTTOM", -4, -8)
   go:SetText("Woogle Search")
   go:SetScript("OnClick", function() P.pending = nil SearchPage.Search(box:GetText()) end)
   P.go = go
-  local lucky = CreateFrame("Button", nil, P, "UIPanelButtonTemplate")
+  local lucky = ns.Theme.Button(P)
   lucky:SetSize(130, 22)
   lucky:SetPoint("TOPLEFT", box, "BOTTOM", 4, -8)
   lucky:SetText("I'm Feeling Lucky")

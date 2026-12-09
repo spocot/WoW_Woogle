@@ -678,12 +678,12 @@ local function makeNode()
     b:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
                     tile = true, tileSize = 16, edgeSize = 10, insets = { left = 2, right = 2, top = 2, bottom = 2 } })
   end
-  b.label = b:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+  b.label = b:CreateFontString(nil, "ARTWORK", "WoogleFontHighlightSmall")
   b.label:SetPoint("LEFT", 6, 0)
   b.label:SetPoint("RIGHT", -24, 0)
   b.label:SetJustifyH("LEFT")
   if b.label.SetWordWrap then b.label:SetWordWrap(false) end
-  b.level = b:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+  b.level = b:CreateFontString(nil, "ARTWORK", "WoogleFontDisableSmall")
   b.level:SetPoint("RIGHT", -5, 0)
   b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
   b:SetScript("OnClick", nodeClick)
@@ -775,7 +775,7 @@ local function makeBlock()
     f:SetBackdropColor(0.12, 0.1, 0.05, 0.6)
     f:SetBackdropBorderColor(0.6, 0.5, 0.3, 0.8)
   end
-  f.title = f:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+  f.title = f:CreateFontString(nil, "ARTWORK", "WoogleFontNormalSmall")
   f.title:SetPoint("TOPLEFT", 7, -5)
   return f
 end
@@ -877,7 +877,7 @@ local function filterClick(self)
 end
 
 local function toolButton(text, width, onClick)
-  local b = CreateFrame("Button", nil, G, "UIPanelButtonTemplate")
+  local b = ns.Theme.Button(G)
   b:SetSize(width, 20)
   b:SetText(text)
   b:SetScript("OnClick", onClick)
@@ -889,7 +889,7 @@ local function toolCheck(key, text, anchor, onClick, checked, parent)
   c:SetSize(22, 22)
   if anchor then c:SetPoint("LEFT", anchor, "RIGHT", 10, 0) end
   c.key = key
-  c.label = c:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+  c.label = c:CreateFontString(nil, "ARTWORK", "WoogleFontHighlightSmall")
   c.label:SetPoint("LEFT", c, "RIGHT", 1, 0)
   c.label:SetText(text)
   c:SetChecked(checked and true or false)
@@ -931,6 +931,7 @@ function QuestGraph.Create(parent)
     view:SetBackdropColor(0.03, 0.03, 0.03, 0.9)
     view:SetBackdropBorderColor(0.5, 0.44, 0.3, 0.9)
   end
+  ns.Theme.Panel(view, 0.9)
   if view.SetClipsChildren then view:SetClipsChildren(true) end
   view:EnableMouse(true)
   view:EnableMouseWheel(true)
@@ -955,9 +956,9 @@ function QuestGraph.Create(parent)
   G.tipOnKey:SetSize(20, 20)
   G.tipOnKey:SetPoint("LEFT", bar, "LEFT", 2, 0)
   QuestGraph.UpdateTipCheck()
-  G.info = bar:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+  G.info = bar:CreateFontString(nil, "ARTWORK", "WoogleFontHighlightSmall")
   G.info:SetPoint("LEFT", G.tipOnKey.label, "RIGHT", 14, 0)
-  G.legend = bar:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+  G.legend = bar:CreateFontString(nil, "ARTWORK", "WoogleFontHighlightSmall")
   G.legend:SetPoint("RIGHT", bar, "RIGHT", -6, 0)
   G.legend:SetText("|cffffd100required|r  |cffff9933needs all|r  |cff66b3ffone of|r  |cff999999breadcrumb|r")
   G.bar = bar

@@ -70,6 +70,7 @@ Woogle players in your guild or group can pool what their loot recorders learned
 Options > AddOns > Woogle (or `/woogle options`):
 
 - **Item tooltips**: turn Woogle's lines on or off, show them only while holding Shift, Ctrl or Alt, and choose what they include: drop sources and vendors (and how many of each), vendors while a merchant is open, where an item is fished or found, world events, and which of your lists an item is on.
+- **Appearance: theme**: a theme (Classic, Dark, Alliance, Horde, Arcane) or **Custom**: start it from any theme and change its colours (background, panels, border, accent, text, flat buttons), background pattern and border (silver or gold frame, thin, or none). **Appearance: any theme**: the button look (classic or flat), the font, the font size and how see-through the window's background is.
 - **Window**: the minimap button, which view the window opens on, window scale, closing with Escape, the key for click to look up (Alt, Ctrl, Shift or off), the key for quest tooltips in the quest graph, and a reset for its size and position.
 - **Loot recorder**: record loot, fishing and vendor visits, and how many corpses you need to loot before your own drop rates replace the Classic ones.
 - **Sharing with other players**: share your data, use others', guild and group channels, players needed for a pooled rate, sharing anonymously, the version notice, and forgetting other players' data.
@@ -94,7 +95,7 @@ Options > AddOns > Woogle (or `/woogle options`):
 
 **Alt-click to look up:** Alt-click an item in your bags, bank, character sheet, loot window or at a merchant, an item or quest link in chat, or a quest in your quest log or objective tracker, and Woogle opens on it. The key can be changed in the options.
 
-The minimap button opens Woogle (left-click) or My Loot (right-click) and can be dragged around the minimap. Woogle is also in the addon compartment.
+The minimap button opens Woogle (left-click) or Woogle's options (right-click) and can be dragged around the minimap. Woogle is also in the addon compartment, with the same clicks.
 
 ### Data sources
 

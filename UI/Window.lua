@@ -726,14 +726,14 @@ local function ensurePanelRows(p, n)
     b:SetPoint("TOPLEFT", p.body, "TOPLEFT", 0, -(i - 1) * GRID_ROW_H)
     b:SetPoint("TOPRIGHT", p.body, "TOPRIGHT", -GRID_SCROLL_W, -(i - 1) * GRID_ROW_H)
     b:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
-    b.left = b:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    b.left = b:CreateFontString(nil, "ARTWORK", "WoogleFontHighlightSmall")
     b.left:SetPoint("LEFT", 4, 0)
     b.left:SetPoint("RIGHT", b, "RIGHT", -nameOff, 0)
     b.left:SetJustifyH("LEFT")
     if b.left.SetWordWrap then b.left:SetWordWrap(false) end
     b.cells = {}
     for ci, c in ipairs(p.spec.cols) do
-      local fs = b:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+      local fs = b:CreateFontString(nil, "ARTWORK", "WoogleFontHighlightSmall")
       fs:SetPoint("RIGHT", b, "RIGHT", -offs[ci], 0)
       fs:SetWidth(c.w)
       fs:SetJustifyH("LEFT")
@@ -760,14 +760,15 @@ local function makeQuestPanel(parent, key)
     p:SetBackdropColor(0.05, 0.05, 0.05, 0.85)
     p:SetBackdropBorderColor(0.5, 0.44, 0.3, 0.9)
   end
+  ns.Theme.Panel(p, 0.85)
   p.key, p.spec, p.data, p.rows, p.visible = key, spec, {}, {}, 0
-  p.title = p:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+  p.title = p:CreateFontString(nil, "ARTWORK", "WoogleFontNormal")
   p.title:SetPoint("TOPLEFT", 9, -7)
   p.title:SetText(spec.title)
   p.labels = {}
   local offs = panelColumnOffsets(spec)
   for ci, c in ipairs(spec.cols) do
-    local fs = p:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+    local fs = p:CreateFontString(nil, "ARTWORK", "WoogleFontDisableSmall")
     fs:SetPoint("TOPRIGHT", p, "TOPRIGHT", -(4 + GRID_SCROLL_W + offs[ci]), -9)
     fs:SetWidth(c.w)
     fs:SetJustifyH("LEFT")
@@ -783,7 +784,7 @@ local function makeQuestPanel(parent, key)
   p.scroll:SetScript("OnVerticalScroll", function(self, offset)
     FauxScrollFrame_OnVerticalScroll(self, offset, GRID_ROW_H, function() refreshPanel(p) end)
   end)
-  p.empty = p.body:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+  p.empty = p.body:CreateFontString(nil, "ARTWORK", "WoogleFontDisableSmall")
   p.empty:SetPoint("TOPLEFT", 6, -3)
   p.empty:SetText(spec.empty)
   p.empty:Hide()
@@ -1039,25 +1040,25 @@ local function makeRow(parent, height, onClick, onEnter)
   b:SetHeight(height)
   b:RegisterForClicks("LeftButtonUp", "RightButtonUp") -- right-click an NPC row: open it in NPCs
   b:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
-  b.left = b:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+  b.left = b:CreateFontString(nil, "ARTWORK", "WoogleFontHighlightSmall")
   b.left:SetPoint("LEFT", 4, 0)
   b.left:SetJustifyH("LEFT")
   if b.left.SetWordWrap then b.left:SetWordWrap(false) end
-  b.lvl = b:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+  b.lvl = b:CreateFontString(nil, "ARTWORK", "WoogleFontHighlightSmall")
   b.lvl:SetJustifyH("LEFT")
   b.lvl:SetTextColor(0.8, 0.8, 0.8)
-  b.req = b:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+  b.req = b:CreateFontString(nil, "ARTWORK", "WoogleFontHighlightSmall")
   b.req:SetJustifyH("LEFT")
   b.req:SetTextColor(0.8, 0.8, 0.8)
   b.req:Hide()
-  b.mid = b:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+  b.mid = b:CreateFontString(nil, "ARTWORK", "WoogleFontHighlightSmall")
   b.mid:SetJustifyH("LEFT")
   b.mid:SetTextColor(0.7, 0.7, 0.7)
-  b.dist = b:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+  b.dist = b:CreateFontString(nil, "ARTWORK", "WoogleFontHighlightSmall")
   b.dist:SetJustifyH("RIGHT")
   b.dist:SetTextColor(0.8, 0.8, 0.8)
   b.dist:Hide()
-  b.right = b:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+  b.right = b:CreateFontString(nil, "ARTWORK", "WoogleFontHighlightSmall")
   b.right:SetPoint("RIGHT", -4, 0)
   b.right:SetJustifyH("RIGHT")
   b:SetScript("OnClick", onClick)
@@ -2377,7 +2378,7 @@ local function makeZoneDropdown(parent)
     end
   end
   -- Fallback: a button that cycles through zones.
-  local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+  local b = ns.Theme.Button(parent)
   b:SetSize(170, 22)
   b:SetText(allLabel())
   b:SetScript("OnClick", function()
@@ -2409,7 +2410,7 @@ local function makeChoiceDropdown(parent, choices, get, set)
       return dd
     end
   end
-  local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+  local b = ns.Theme.Button(parent)
   b:SetHeight(22)
   b.Refresh = function(self) self:SetText(labelOf(choices, get())) end
   b:SetScript("OnClick", function()
@@ -2438,12 +2439,12 @@ local function buildLootFilters()
   lf.within = makeChoiceDropdown(lf, LOOT_WITHIN, function() return state.loot.within end,
     function(v) state.loot.within = v applyLootFilters() end)
   lf.within:SetPoint("TOPRIGHT", lf, "TOPRIGHT", 0, 0)
-  lf.count = lf:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+  lf.count = lf:CreateFontString(nil, "ARTWORK", "WoogleFontDisableSmall")
   lf.count:SetPoint("BOTTOMLEFT", lf, "BOTTOMLEFT", 4, 6)
   lf.sort = CreateFrame("Button", nil, lf)
   lf.sort:SetSize(130, 16)
   lf.sort:SetPoint("BOTTOMRIGHT", lf, "BOTTOMRIGHT", 0, 4)
-  lf.sort:SetNormalFontObject("GameFontNormalSmall")
+  lf.sort:SetNormalFontObject("WoogleFontNormalSmall")
   lf.sort:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
   if lf.sort.GetFontString and lf.sort:GetFontString() then lf.sort:GetFontString():SetJustifyH("RIGHT") end
   lf.sort:SetScript("OnClick", function()
@@ -2850,7 +2851,7 @@ function Npc.buildFilters()
     refreshResults()
   end)
   nf.kind:SetPoint("TOPLEFT", nf, "TOPLEFT", 0, 0)
-  nf.count = nf:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+  nf.count = nf:CreateFontString(nil, "ARTWORK", "WoogleFontDisableSmall")
   nf.count:SetPoint("BOTTOMLEFT", nf, "BOTTOMLEFT", 4, 6)
   function frame.layoutNpcFilters(w)
     nf:SetWidth(w)
@@ -2887,7 +2888,7 @@ function QuestLog.buildFilters()
   qf.next.label:SetPoint("RIGHT", qf, "RIGHT", 0, 0)
   qf.next.label:SetJustifyH("LEFT")
   if qf.next.label.SetWordWrap then qf.next.label:SetWordWrap(false) end
-  qf.count = qf:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+  qf.count = qf:CreateFontString(nil, "ARTWORK", "WoogleFontDisableSmall")
   qf.count:SetPoint("BOTTOMLEFT", qf, "BOTTOMLEFT", 4, 6)
   function frame.layoutQuestFilters(w)
     qf:SetWidth(w)
@@ -2947,7 +2948,7 @@ end
 function QuestLog.buildNextCheck(parent)
   local cb = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
   cb:SetSize(24, 24)
-  cb.label = cb:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+  cb.label = cb:CreateFontString(nil, "ARTWORK", "WoogleFontHighlightSmall")
   cb.label:SetPoint("LEFT", cb, "RIGHT", 2, 0)
   cb.label:SetText("Only next in chain")
   cb:SetScript("OnClick", nextOnlyClick)
@@ -3102,7 +3103,7 @@ function Zone.buildSideCheck(first)
   local cb = CreateFrame("CheckButton", nil, first:GetParent(), "UICheckButtonTemplate")
   cb:SetSize(24, 24)
   cb:SetPoint("LEFT", first.label, "RIGHT", 10, 0)
-  cb.label = cb:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+  cb.label = cb:CreateFontString(nil, "ARTWORK", "WoogleFontHighlightSmall")
   cb.label:SetPoint("LEFT", cb, "RIGHT", 2, 0)
   cb.label:SetText("Hide other faction")
   cb:SetScript("OnClick", function(self)
@@ -3194,7 +3195,7 @@ function Zone.buildFilters()
     refreshResults()
   end)
   zf.kind:SetPoint("TOPLEFT", zf, "TOPLEFT", 0, 0)
-  zf.count = zf:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+  zf.count = zf:CreateFontString(nil, "ARTWORK", "WoogleFontDisableSmall")
   zf.count:SetPoint("BOTTOMLEFT", zf, "BOTTOMLEFT", 4, 6)
   function frame.layoutZoneFilters(w)
     zf:SetWidth(w)
@@ -3529,7 +3530,7 @@ function ListView.updateHeaderButton()
 end
 
 function ListView.buildHeaderButton(header)
-  local b = CreateFrame("Button", nil, header, "UIPanelButtonTemplate")
+  local b = ns.Theme.Button(header)
   b:SetSize(70, 20)
   b:SetPoint("TOPRIGHT", header, "TOPRIGHT", 0, -2)
   b:SetText("+ List")
@@ -3632,9 +3633,9 @@ end
 -- The view button (top right, between My Loot and Clear map pins), the sidebar strip (New list, Rename, Delete and
 -- the count) and the events that change counts and quest status. Called from build().
 function ListView.build()
-  local vb = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+  local vb = ns.Theme.Button(frame)
   vb:SetSize(60, 20)
-  vb:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -152, -14)
+  vb:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -150, -14) -- 4 px left of Clear map pins (110 wide at -36), like the other buttons
   vb:SetText("Lists")
   vb.view = "lists"
   vb:SetScript("OnClick", function() setView("lists") end)
@@ -3643,7 +3644,7 @@ function ListView.build()
   lf:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD_L, -74)
   lf:SetSize(SIDEBAR_W, LOOT_FILTER_H)
   local function button(text, fn)
-    local b = CreateFrame("Button", nil, lf, "UIPanelButtonTemplate")
+    local b = ns.Theme.Button(lf)
     b:SetHeight(22)
     b:SetText(text)
     b:SetScript("OnClick", fn)
@@ -3658,7 +3659,7 @@ function ListView.build()
   lf.new:SetPoint("TOPLEFT", lf, "TOPLEFT", 0, 0)
   lf.rename:SetPoint("LEFT", lf.new, "RIGHT", 4, 0)
   lf.delete:SetPoint("LEFT", lf.rename, "RIGHT", 4, 0)
-  lf.count = lf:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+  lf.count = lf:CreateFontString(nil, "ARTWORK", "WoogleFontDisableSmall")
   lf.count:SetPoint("BOTTOMLEFT", lf, "BOTTOMLEFT", 4, 6)
   function frame.layoutListFilters(w)
     lf:SetWidth(w)
@@ -3761,7 +3762,7 @@ function GraphView.build(header)
   cb.tooltip = function(_, id) questTooltip(id) end
   cb.status = GraphView.status
   cb.isDone = function(id) return questStatus(id) == "done" end
-  local b = CreateFrame("Button", nil, header, "UIPanelButtonTemplate")
+  local b = ns.Theme.Button(header)
   b:SetSize(70, 20)
   b:SetPoint("RIGHT", frame.listButton, "LEFT", -4, 0)
   b:SetScript("OnClick", GraphView.buttonClick)
@@ -3949,7 +3950,7 @@ function SearchView.build()
   cb.open, cb.showAll, cb.lucky = SearchView.openResult, SearchView.showAll, SearchView.lucky
   cb.label, cb.icon, cb.context, cb.tooltip = SearchView.label, SearchView.icon, SearchView.context, SearchView.tooltip
   cb.menu = function(owner, e) if e.kind ~= "zone" and e.kind ~= "list" then ListView.menu(owner, e.kind, e.id) end end
-  local b = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+  local b = ns.Theme.Button(frame)
   b:SetSize(60, 20)
   b:SetPoint("TOPLEFT", 18, -14)
   b:SetText("All")
@@ -3963,7 +3964,24 @@ end
 
 -- Showing the window refreshes it; so does closing a loot or merchant window while it is open;
 -- moving zones updates distances; a new resolution or UI scale changes how big the window may be.
+-- Closing the game's options (Escape or Close) hides every frame Escape closes, this window too:
+-- when the window and the options hide together, the window opens again (so you can watch it
+-- change while you set the options, then close just the options).
+function UI.KeepOpenWithOptions()
+  local SP = SettingsPanel
+  if UI.optionsHooked or not (SP and SP.HookScript and frame) then return end
+  UI.optionsHooked = true
+  local optionsHidAt, windowHidAt = -1, -1
+  local function reopen()
+    if not frame:IsShown() and math.abs(optionsHidAt - windowHidAt) < 0.25 then frame:Show() end
+    optionsHidAt, windowHidAt = -1, -1
+  end
+  SP:HookScript("OnHide", function() optionsHidAt = GetTime() C_Timer.After(0, reopen) end)
+  frame:HookScript("OnHide", function() if SP:IsShown() or GetTime() - optionsHidAt < 0.25 then windowHidAt = GetTime() end end)
+end
+
 local function wireWindowEvents()
+  UI.KeepOpenWithOptions()
   frame:SetScript("OnShow", function()
     fitToScreen()
     relayoutSources()
@@ -4075,7 +4093,7 @@ local function buildColumnHeaders(filterRow)
     local h = CreateFrame("Button", nil, colRow)
     h:SetHeight(18)
     h.key = key
-    h.text = h:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+    h.text = h:CreateFontString(nil, "ARTWORK", "WoogleFontNormalSmall")
     h.text:SetPoint("LEFT", 4, 0)
     h.text:SetText(text)
     h.arrow = h:CreateTexture(nil, "ARTWORK")
@@ -4225,24 +4243,15 @@ local function build()
   frame:RegisterForDrag("LeftButton")
   frame:SetScript("OnDragStart", frame.StartMoving)
   frame:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() saveLayout() end)
-  -- the border from the backdrop; the background drawn here: an opaque base under the dark dialog
-  -- texture (which is partly see-through), so nothing behind the window shows through
+  -- the border from the backdrop; the background (an opaque base at the theme's opacity, under the
+  -- dark dialog pattern, which is partly see-through) and the border's style from the theme
   frame:SetBackdrop({ edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border", tile = true, tileSize = 32, edgeSize = 32, insets = { left = 11, right = 12, top = 12, bottom = 11 } })
-  for i, tex in ipairs({ false, "Interface\\DialogFrame\\UI-DialogBox-Background-Dark" }) do
-    local t = frame:CreateTexture(nil, "BACKGROUND", nil, i - 8)
-    t:SetPoint("TOPLEFT", 11, -12)
-    t:SetPoint("BOTTOMRIGHT", -12, 11)
-    if tex then
-      t:SetTexture(tex, "REPEAT", "REPEAT")
-      if t.SetHorizTile then t:SetHorizTile(true) t:SetVertTile(true) end
-    else
-      t:SetColorTexture(0.03, 0.03, 0.03, 1)
-    end
-  end
+  ns.Theme.Background(frame, ns.Theme.WindowInset)
+  ns.Theme.Border(frame)
   frame:Hide()
   tinsert(UISpecialFrames, "WoogleFrame")
 
-  local title = frame:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
+  local title = frame:CreateFontString(nil, "ARTWORK", "WoogleFontNormalLarge")
   title:SetPoint("TOP", 0, -16)
   title:SetText("Woogle")
   local close = CreateFrame("Button", nil, frame, "UIPanelCloseButton")
@@ -4253,11 +4262,11 @@ local function build()
   frame.viewButtons = {}
   local prevView
   for _, v in ipairs({ { "items", "Items" }, { "mobs", "My Loot" }, { "quests", "Quests" }, { "npcs", "NPCs" }, { "zones", "Zones" } }) do
-    local b = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+    local b = ns.Theme.Button(frame)
     b:SetSize(60, 20) -- fits beside the title at the window's minimum width
     b:SetText(v[2])
     b.view = v[1]
-    if v[1] == "mobs" then b:SetPoint("TOPRIGHT", -216, -14) -- left of Lists (ListView.build)
+    if v[1] == "mobs" then b:SetPoint("TOPRIGHT", -214, -14) -- 4 px left of Lists (ListView.build)
     else
       if prevView then b:SetPoint("LEFT", prevView, "RIGHT", 4, 0) else b:SetPoint("TOPLEFT", 18, -14) end
       prevView = b
@@ -4340,7 +4349,7 @@ local function build()
   search:SetScript("OnEnterPressed", function(self) runSearch(self:GetText()) self:ClearFocus() end)
   search:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
 
-  local clearPins = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+  local clearPins = ns.Theme.Button(frame)
   clearPins:SetSize(110, 20)
   clearPins:SetPoint("TOPRIGHT", -36, -14)
   clearPins:SetText("Clear map pins")
@@ -4396,7 +4405,7 @@ local function build()
   frame.divider = divider
   frame.results = makeList(resultsPanel, RESULT_H, "WoogleResultsScroll", resultRowClick, resultRowEnter)
   frame.results.scroll:SetScript("OnVerticalScroll", function(self, offset) FauxScrollFrame_OnVerticalScroll(self, offset, RESULT_H, refreshResults) end)
-  frame.resultsEmpty = resultsPanel:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+  frame.resultsEmpty = resultsPanel:CreateFontString(nil, "ARTWORK", "WoogleFontDisableSmall")
   frame.resultsEmpty:SetPoint("TOPLEFT", 4, -4)
   frame.resultsEmpty:SetPoint("TOPRIGHT", -28, -4)
   frame.resultsEmpty:SetJustifyH("LEFT")
@@ -4411,11 +4420,11 @@ local function build()
   header.icon = header:CreateTexture(nil, "ARTWORK")
   header.icon:SetSize(32, 32)
   header.icon:SetPoint("LEFT", 2, 0)
-  header.name = header:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
+  header.name = header:CreateFontString(nil, "ARTWORK", "WoogleFontNormalLarge")
   header.name:SetPoint("TOPLEFT", header.icon, "TOPRIGHT", 8, -1)
   header.name:SetPoint("RIGHT", header, "RIGHT", -4, 0)
   header.name:SetJustifyH("LEFT")
-  header.info = header:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+  header.info = header:CreateFontString(nil, "ARTWORK", "WoogleFontHighlightSmall")
   header.info:SetPoint("BOTTOMLEFT", header.icon, "BOTTOMRIGHT", 8, 1)
   header:SetScript("OnEnter", function(self)
     if state.view == "items" and state.item then
@@ -4432,7 +4441,7 @@ local function build()
   ListView.buildHeaderButton(header)
 
   -- quest text (Quests view): up to three wrapped lines under the header, where tabs sit elsewhere
-  local questText = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+  local questText = frame:CreateFontString(nil, "ARTWORK", "WoogleFontHighlightSmall")
   questText:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 4, -6)
   questText:SetPoint("TOPRIGHT", header, "BOTTOMRIGHT", -4, -6)
   questText:SetJustifyH("LEFT")
@@ -4446,7 +4455,7 @@ local function build()
   frame.tabs = {}
   local prev
   for i, k in ipairs(KINDS) do
-    local tab = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+    local tab = ns.Theme.Button(frame)
     tab:SetSize(80, 22)
     tab:SetText(k.label)
     tab.kind = k.key
@@ -4472,7 +4481,7 @@ local function build()
   nameFilter:SetPoint("LEFT", frame.zoneDropdown, "RIGHT", 14, 0)
   nameFilter:SetAutoFocus(false)
   nameFilter:SetTextInsets(4, 4, 0, 0)
-  nameFilter.placeholder = nameFilter:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+  nameFilter.placeholder = nameFilter:CreateFontString(nil, "ARTWORK", "WoogleFontDisableSmall")
   nameFilter.placeholder:SetPoint("LEFT", 6, 0)
   nameFilter.placeholder:SetText("filter name")
   local pendingFilter
@@ -4491,7 +4500,7 @@ local function build()
   local hideFriendly = CreateFrame("CheckButton", nil, filterRow, "UICheckButtonTemplate")
   hideFriendly:SetSize(24, 24)
   hideFriendly:SetPoint("LEFT", nameFilter, "RIGHT", 10, 0)
-  hideFriendly.label = hideFriendly:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+  hideFriendly.label = hideFriendly:CreateFontString(nil, "ARTWORK", "WoogleFontHighlightSmall")
   hideFriendly.label:SetPoint("LEFT", hideFriendly, "RIGHT", 2, 0)
   hideFriendly.label:SetText("Hide friendly")
   hideFriendly:SetScript("OnClick", filterCheckClick)
@@ -4531,12 +4540,12 @@ local function build()
   GraphView.build(header)
   frame:SetScript("OnSizeChanged", applySidebarWidth) -- a narrower window can squeeze the sidebar
 
-  frame.sourceNote = frame:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+  frame.sourceNote = frame:CreateFontString(nil, "ARTWORK", "WoogleFontDisableSmall")
   frame.sourceNote:SetPoint("TOPLEFT", sourcesPanel, "BOTTOMLEFT", 4, -4)
   frame.sourceNote:SetPoint("TOPRIGHT", sourcesPanel, "BOTTOMRIGHT", -4, -4)
   frame.sourceNote:SetJustifyH("LEFT")
 
-  local credit = frame:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+  local credit = frame:CreateFontString(nil, "ARTWORK", "WoogleFontDisableSmall")
   credit:SetPoint("BOTTOM", 0, 14)
   local _, meta = DB.Stats()
   credit:SetText("Drops and vendors: CMaNGOS classic-db · spawns, quests: QuestieDB · build " .. tostring((meta.generated or "?"):sub(1, 10)))
@@ -4555,6 +4564,7 @@ local function build()
   relayoutResults()
   wireWindowEvents()
   UI.ApplyOptions()
+  ns.Theme.Apply()
 end
 
 ---------------------------------------------------------------- public API
@@ -4676,6 +4686,8 @@ hooksecurefunc("ChatEdit_InsertLink", function(link)
   end
 end)
 
-function Woogle_OnAddonCompartmentClick()
-  UI.Toggle()
+-- The addon compartment (the minimap's addon list): left-click opens or closes the window,
+-- right-click opens Woogle's options, like the minimap button.
+function Woogle_OnAddonCompartmentClick(_, mouse)
+  if mouse == "RightButton" and ns.Options then ns.Options.Open() else UI.Toggle() end
 end

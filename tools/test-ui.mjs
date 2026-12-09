@@ -59,6 +59,12 @@ Methods.Enable = function(self) self._enabled = true end
 Methods.Disable = function(self) self._enabled = false end
 Methods.IsEnabled = function(self) return self._enabled end
 Methods.CreateFontString = function() return newWidget("FontString") end
+Methods.SetFont = function(self, file, size, flags) self._font = { file, size, flags } end
+Methods.GetFont = function(self) local f = rawget(self, "_font") if f then return f[1], f[2], f[3] end return "Fonts/FRIZQT__.TTF", 12, "" end
+Methods.SetTextColor = function(self, r, g, b) self._color = { r, g, b } end
+CreateFont = function(name) local f = newWidget("Font", name) rawset(_G, name, f) return f end
+for _, n in ipairs({ "GameFontNormal", "GameFontNormalSmall", "GameFontNormalLarge", "GameFontNormalHuge", "GameFontHighlight",
+                     "GameFontHighlightSmall", "GameFontDisable", "GameFontDisableSmall" }) do _G[n] = newWidget("Font", n) end
 Methods.CreateTexture = function() return newWidget("Texture") end
 function CreateFrame(kind, name, parent, template)
   local w = newWidget(kind, name)
@@ -516,7 +522,7 @@ if reqHeader._shown then fail("Req header hidden in the Items view") end
 if visibleRows(F.sources)[1].req._shown then fail("Req cells hidden in the Items view") end
 C_QuestLog, UnitLevel = nil, nil
 
--- 22. minimap button: toggles the window, right-click opens My Loot, drag moves it, /woogle minimap hides it
+-- 22. minimap button: toggles the window, right-click opens the options, drag moves it, /woogle minimap hides it
 Minimap = CreateFrame("Frame", "Minimap")
 Minimap._w = 140
 Minimap.GetCenter = function() return 500, 400 end
@@ -529,8 +535,18 @@ local wasShown = F._shown
 btn._scripts.OnClick(btn, "LeftButton")
 if F._shown == wasShown then fail("left-click toggles the window") end
 btn._scripts.OnClick(btn, "LeftButton")
+local realOpen, optionsOpened = Woogle.Options.Open, 0
+Woogle.Options.Open = function() optionsOpened = optionsOpened + 1 return true end
 btn._scripts.OnClick(btn, "RightButton")
-if not F._shown or strip(F.search.Instructions._text) ~= "Mob, node, vendor or zone" then fail("right-click opens My Loot") end
+if optionsOpened ~= 1 then fail("right-click opens the options") end
+-- the addon compartment: the same clicks
+local shownBefore = F._shown
+Woogle_OnAddonCompartmentClick("Woogle", "RightButton")
+if optionsOpened ~= 2 or F._shown ~= shownBefore then fail("compartment right-click opens the options") end
+Woogle_OnAddonCompartmentClick("Woogle", "LeftButton")
+if F._shown == shownBefore then fail("compartment left-click toggles the window") end
+Woogle_OnAddonCompartmentClick("Woogle", "LeftButton")
+Woogle.Options.Open = realOpen
 btn._scripts.OnEnter(btn)
 btn._scripts.OnDragStart(btn)
 __cursorX, __cursorY = 500, 470 -- straight above the minimap's center
@@ -900,7 +916,55 @@ local cat = O.BuildPanel()
 if not cat or registered ~= cat or cat.name ~= "Woogle" then fail("options page registered as Woogle") end
 local headers = {}
 for _, i in ipairs(inits) do if i.header then headers[#headers + 1] = i.header end end
-if table.concat(headers, ",") ~= "Item tooltips,Window,Loot recorder,Sharing with other players (beta)" then fail("option sections: " .. table.concat(headers, ",")) end
+if table.concat(headers, ",") ~= "Item tooltips,Window,Appearance: theme,Appearance: any theme,Loot recorder,Sharing with other players (beta)" then fail("option sections: " .. table.concat(headers, ",")) end
+-- Appearance (UI/Theme.lua): presets, Start Custom from, Custom's fields, and options on any theme
+do
+  local T = Woogle.Theme
+  local function S(key) local s = settings["WOOGLE_" .. key] if not s then fail("no setting " .. key) end return s end
+  local themeChoices = {}
+  for _, c in ipairs(controls) do
+    if c.setting.variable == "WOOGLE_THEME" then for _, ch in ipairs(c.choices) do themeChoices[#themeChoices + 1] = ch.value end end
+  end
+  if table.concat(themeChoices, ",") ~= "classic,dark,alliance,horde,arcane,custom" then fail("theme choices: " .. table.concat(themeChoices, ",")) end
+  local colorButtons = 0
+  for _, i in ipairs(inits) do if i.button and i.button:find("colour$") then colorButtons = colorButtons + 1 end end
+  if colorButtons ~= #T.COLOR_FIELDS then fail("a colour button per Custom colour: " .. colorButtons) end
+  local _, _, _, buttons = T.Registered()
+  if #buttons < 13 then fail("the window's panel buttons follow the theme: " .. #buttons) end
+  S("THEME").set("dark")
+  if T.current.border ~= "thin" or T.current.buttons ~= "flat" then fail("Dark: thin border, flat buttons") end
+  if buttons[1].flat.fill._shown ~= true then fail("flat buttons drawn flat") end
+  S("THEMEBUTTONS").set("classic")
+  if T.current.buttons ~= "classic" or buttons[1].flat.fill._shown then fail("Buttons: Classic on top of Dark") end
+  S("THEMEBUTTONS").set("theme")
+  -- changing a Custom field on a preset: Custom starts as a copy of it
+  S("THEMEBORDER").set("none")
+  if O.Get("theme") ~= "custom" or T.current.border ~= "none" or T.current.accent[3] ~= T.PRESETS.dark.accent[3] then fail("Custom from Dark, border none") end
+  S("THEMEBORDER").set("gold")
+  if T.current.border ~= "gold" or O.Get("themeCustom").border ~= "gold" then fail("Custom: the gold frame") end
+  S("THEMECOPY").set("horde")
+  if O.Get("theme") ~= "custom" or T.current.bg[1] ~= T.PRESETS.horde.bg[1] or T.current.border ~= "dialog" then fail("Start Custom from Horde") end
+  if S("THEMECOPY").get() ~= "horde" or O.Get("themeCustom").base ~= "horde" then fail("Start Custom from shows Horde") end
+  if T.PRESETS.horde.border ~= "dialog" or T.PRESETS.dark.border ~= "thin" then fail("the presets themselves never change") end
+  S("THEMETEXTURE").set(false)
+  if T.current.texture ~= false or O.Get("themeCustom").texture ~= false then fail("Custom: no background pattern") end
+  S("THEMEOPACITY").set(0.5)
+  S("THEMEFONTSCALE").set(1.2)
+  S("THEMEFONT").set("arial")
+  if T.current.opacity ~= 0.5 or T.current.fontScale ~= 1.2 or T.current.font ~= "arial" then fail("opacity, font size and font") end
+  local wf = WoogleFontNormal
+  if not wf or not rawget(wf, "_font") or not wf._font[1]:find("ARIALN") or math.abs(wf._font[2] - 14.4) > 0.01 then fail("Woogle's fonts: Arial Narrow at 120%") end
+  if not rawget(wf, "_color") or wf._color[1] ~= T.current.accent[1] or WoogleFontHighlight._color[3] ~= T.current.text[3] then fail("accent and text colours on the fonts") end
+  if rawget(GameFontNormal, "_font") then fail("the game's own fonts stay as they are") end
+  local bgs = T.Registered()
+  local windowBg, pageBg
+  for _, rec in ipairs(bgs) do if rec.cover then pageBg = rec else windowBg = rec end end
+  if not windowBg or not pageBg then fail("the window's and the All page's backgrounds follow the theme") end
+  -- back to the defaults
+  for _, k in ipairs({ "theme", "themeCustom", "themeFont", "themeFontScale", "themeOpacity", "themeButtons" }) do WoogleDB.options[k] = nil end
+  O.Apply(nil)
+  if T.current.border ~= "dialog" or T.current.buttons ~= "classic" or T.current.opacity ~= 1 then fail("Classic by default") end
+end
 local count = 0
 for _ in pairs(settings) do count = count + 1 end
 if count < 16 then fail("expected the full set of options, got " .. count) end
@@ -1788,6 +1852,21 @@ do
   if not P._shown then fail("Open on All") end
   Woogle.Options.Set("openView", "last")
   F.viewButtons[1]._scripts.OnClick(F.viewButtons[1])
+  -- closing the game's options (which closes Woogle too) leaves the Woogle window open
+  local savedPanel = SettingsPanel
+  SettingsPanel = CreateFrame("Frame")
+  UI.optionsHooked = nil
+  UI.KeepOpenWithOptions()
+  F:Show() SettingsPanel:Show()
+  F:Hide() F._scripts.OnHide(F)
+  SettingsPanel:Hide() SettingsPanel._scripts.OnHide(SettingsPanel)
+  if not F._shown then fail("closing the options keeps the Woogle window open") end
+  -- closing just the Woogle window still closes it
+  SettingsPanel:Show()
+  F:Hide() F._scripts.OnHide(F)
+  if F._shown then fail("closing Woogle alone closes it") end
+  F:Show()
+  SettingsPanel = savedPanel
 end
 
 -- 8. empty recorder message

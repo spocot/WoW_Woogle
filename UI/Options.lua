@@ -23,6 +23,12 @@ Options.DEFAULTS = {
   escapeCloses = true,
   lookupModifier = "alt",      -- "alt" | "ctrl" | "shift" | "none": key-click an item or quest to open it (UI/Lookup.lua)
   graphTooltipKey = "shift",   -- "shift" | "ctrl" | "alt": the quest graph's tooltips only with this key held (UI/QuestGraph.lua)
+  -- appearance (UI/Theme.lua)
+  theme = "classic",           -- a Theme.PRESETS key, or "custom" (themeCustom: a copied preset, changed)
+  themeFont = "theme",         -- "theme" | "default" | a Theme.FONT_FILES key
+  themeFontScale = 1,          -- 0.8 to 1.3
+  themeOpacity = 1,            -- the window's background, 0.3 to 1
+  themeButtons = "theme",      -- "theme" | "classic" | "flat"
   -- recorder
   recordFishing = true,
   recordVendors = true,
@@ -61,11 +67,32 @@ function Options.Set(key, value)
   Options.Apply(key)
 end
 
+-- The options page's settings (UI/Options.lua's controls), by option key; Refresh redraws their
+-- controls when a value changed some other way than through the control itself.
+Options.settings = {}
+Options.APPEARANCE_KEYS = { "theme", "themeCopy", "themeTexture", "themeBorder" }
+function Options.Refresh(keys)
+  if Options.refreshing then return end
+  Options.refreshing = true
+  for _, key in ipairs(keys) do
+    local s = Options.settings[key]
+    if s then
+      if Settings and Settings.NotifyUpdate then pcall(Settings.NotifyUpdate, "WOOGLE_" .. string.upper(key))
+      elseif s.NotifyUpdate then pcall(s.NotifyUpdate, s) end
+    end
+  end
+  Options.refreshing = false
+end
+
 -- Values other modules read as fields (not through Get each time).
 function Options.Apply(key)
   if (key == nil or key == "minSamples") and ns.Recorder then ns.Recorder.MIN_SAMPLES = Options.Get("minSamples") end
   if (key == nil or key == "scale" or key == "escapeCloses") and ns.UI and ns.UI.ApplyOptions then ns.UI.ApplyOptions() end
   if (key == nil or key == "graphTooltipKey") and ns.QuestGraph and ns.QuestGraph.UpdateTipCheck then ns.QuestGraph.UpdateTipCheck() end
+  if (key == nil or key:find("^theme")) and ns.Theme and ns.Theme.Apply then
+    ns.Theme.Apply()
+    Options.Refresh(Options.APPEARANCE_KEYS) -- one theme change moves the others (Custom, its base, its border)
+  end
   -- sharing just turned on: introduce yourself now rather than at the next 15-minute hello
   if (key == "syncShare" or key == "syncUse") and Options.Get(key) and ns.Sync and ns.Sync.HelloAll then ns.Sync.HelloAll() end
 end
@@ -95,6 +122,7 @@ local function addControl(kind, key, name, tooltip, extra, get, set)
   local ok, init = pcall(function()
     local setting = Settings.RegisterProxySetting(category, "WOOGLE_" .. string.upper(key), varType, name, default,
       get or function() return Options.Get(key) end, set or function(v) Options.Set(key, v) end)
+    Options.settings[key] = setting
     if kind == "check" then return Settings.CreateCheckbox(category, setting, tooltip) end
     if kind == "slider" then
       local o = Settings.CreateSliderOptions(extra.min, extra.max, extra.step)
@@ -134,6 +162,56 @@ local function addHeader(layout, text)
   if layout and CreateSettingsListSectionHeaderInitializer then
     pcall(function() layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(text)) end)
   end
+end
+
+local function percent(v) return string.format("%d%%", math.floor(v * 100 + 0.5)) end
+
+-- Appearance (UI/Theme.lua): the theme; Custom's colours, pattern and border (changing one on
+-- another theme starts Custom as a copy of it); and buttons, font, size and opacity on any theme.
+function Options.BuildAppearance(layout)
+  local T = ns.Theme
+  if not T then return end
+  addHeader(layout, "Appearance: theme") -- the theme and Custom's own settings
+  local themes, copies = {}, { { "pick", "Pick a theme..." } }
+  for _, k in ipairs(T.ORDER) do
+    themes[#themes + 1] = { k, T.PRESETS[k].label }
+    copies[#copies + 1] = { k, T.PRESETS[k].label }
+  end
+  themes[#themes + 1] = { "custom", "Custom" }
+  addControl("dropdown", "theme", "Theme",
+    "The window's colours, border and buttons. Custom is your own: start it from any theme, then change its colours below.", { choices = themes })
+  -- shows the theme Custom started from; picking one copies it into Custom (never changes it)
+  addControl("dropdown", "themeCopy", "Start Custom from",
+    "Copies a theme into Custom, replacing Custom's colours, and switches to Custom. The theme you copy from is never changed; shows which theme your Custom started from.",
+    { choices = copies, default = "pick" },
+    function()
+      local c = Options.Get("themeCustom")
+      return type(c) == "table" and T.PRESETS[c.base] and c.base or "pick"
+    end,
+    function(v) if v ~= "pick" then T.StartCustom(v, Options.Get, Options.Set) end end)
+  local function cur() return T.current or T.Resolve(Options.Get) end
+  if layout and CreateSettingsButtonInitializer then
+    for _, f in ipairs(T.COLOR_FIELDS) do
+      pcall(function()
+        layout:AddInitializer(CreateSettingsButtonInitializer(f[2] .. " colour", "Change", function() T.PickColor(f[1]) end,
+          "Pick a colour for Custom (on another theme, Custom starts as a copy of it).", true))
+      end)
+    end
+  end
+  addControl("check", "themeTexture", "Background pattern", "The dark dialog pattern over the background colour (Custom).",
+    { default = true }, function() return cur().texture and true or false end,
+    function(v) T.SetCustom("texture", v, Options.Get, Options.Set) end)
+  addControl("dropdown", "themeBorder", "Border", "The window's border (Custom).",
+    { default = "dialog", choices = { { "dialog", "Silver frame" }, { "gold", "Gold frame" }, { "thin", "Thin" }, { "none", "None" } } },
+    function() return cur().border end, function(v) T.SetCustom("border", v, Options.Get, Options.Set) end)
+  addHeader(layout, "Appearance: any theme") -- settings that apply on top of whichever theme
+  addControl("dropdown", "themeButtons", "Buttons", "The look of Woogle's buttons, on any theme.",
+    { choices = { { "theme", "The theme's" }, { "classic", "Classic (red)" }, { "flat", "Flat" } } })
+  addControl("dropdown", "themeFont", "Font", "The font of Woogle's text, on any theme.", { choices = T.FONT_LABELS })
+  addControl("slider", "themeFontScale", "Font size", "The size of Woogle's text.", { min = 0.8, max = 1.3, step = 0.05, fmt = percent })
+  addControl("slider", "themeOpacity", "Background opacity",
+    "How solid the window's background is; lower lets the game show through (the All page stays solid).",
+    { min = 0.3, max = 1, step = 0.05, fmt = percent })
 end
 
 local function minimapShown()
@@ -188,6 +266,8 @@ function Options.BuildPanel()
     end)
   end
 
+  Options.BuildAppearance(layout)
+
   addHeader(layout, "Loot recorder")
   local recordOn = addControl("check", "recordLoot", "Record your loot",
     "Record what you loot, skin, pickpocket and gather, and where (My Loot). Your own drop rates then replace the Classic ones.",
@@ -233,6 +313,7 @@ function Options.Open()
   local c = Options.BuildPanel()
   if c and Settings.OpenToCategory then
     Settings.OpenToCategory(c.GetID and c:GetID() or c)
+    if ns.UI and ns.UI.KeepOpenWithOptions then ns.UI.KeepOpenWithOptions() end
     return true
   end
   return false
