@@ -934,8 +934,20 @@ do
   S("THEME").set("dark")
   if T.current.border ~= "thin" or T.current.buttons ~= "flat" then fail("Dark: thin border, flat buttons") end
   if buttons[1].flat.fill._shown ~= true then fail("flat buttons drawn flat") end
+  -- the other controls follow: edit boxes, checkboxes, back and close, scroll bars, rows, the grip
+  local _, _, _, _, ctl = T.Registered()
+  local kinds = {}
+  for _, rec in ipairs(ctl) do kinds[rec.kind] = (kinds[rec.kind] or 0) + 1 end
+  if (kinds.edit or 0) < 3 or (kinds.check or 0) < 3 or (kinds.icon or 0) ~= 2 or (kinds.row or 0) < 10 or (kinds.tint or 0) ~= 1 then
+    local list = {}
+    for k, n in pairs(kinds) do list[#list + 1] = k .. "=" .. n end
+    fail("themed controls: " .. table.concat(list, ","))
+  end
+  local function first(kind) for _, rec in ipairs(ctl) do if rec.kind == kind then return rec end end end
+  if not first("edit").flat.fill._shown or not first("check").flat.fill._shown or not first("icon").glyph._shown then fail("Dark: flat boxes, checkboxes and icon buttons") end
   S("THEMEBUTTONS").set("classic")
-  if T.current.buttons ~= "classic" or buttons[1].flat.fill._shown then fail("Buttons: Classic on top of Dark") end
+  if T.current.buttons ~= "classic" or buttons[1].flat.fill._shown then fail("Controls: Classic on top of Dark") end
+  if first("edit").flat.fill._shown or first("check").flat.fill._shown or first("icon").glyph._shown then fail("Classic controls: the game's art again") end
   S("THEMEBUTTONS").set("theme")
   -- changing a Custom field on a preset: Custom starts as a copy of it
   S("THEMEBORDER").set("none")

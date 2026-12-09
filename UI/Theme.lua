@@ -10,7 +10,8 @@ ns.Theme = Theme
 
 -- colours are { r, g, b }. bg: window background; texture: the dark dialog pattern over it;
 -- border: "dialog" (the game's silver dialog frame) | "gold" (its gold one) | "thin" | "none"; accent: titles, headers and gold text;
--- text: white text; panel: boxes inside the window; buttons: "classic" (red) | "flat";
+-- text: white text; panel: boxes inside the window; buttons: the controls' look, "classic" (the
+-- game's: red buttons, gold-rimmed boxes) | "flat" (the theme's colours);
 -- buttonColor: a flat button's fill; font: "default" (the game's) or a FONT_FILES key
 Theme.PRESETS = {
   classic = { label = "Classic", bg = { 0.03, 0.03, 0.03 }, texture = true, border = "dialog", borderColor = { 1, 1, 1 },
@@ -34,7 +35,7 @@ Theme.FONT_FILES = { friz = "Fonts\\FRIZQT__.TTF", arial = "Fonts\\ARIALN.TTF", 
 Theme.FONT_LABELS = { { "theme", "The theme's" }, { "default", "The game's" }, { "friz", "Friz Quadrata" },
                       { "arial", "Arial Narrow" }, { "morpheus", "Morpheus" }, { "skurri", "Skurri" } }
 Theme.COLOR_FIELDS = { { "bg", "Background" }, { "panel", "Panels" }, { "borderColor", "Border" },
-                       { "accent", "Accent (titles, gold text)" }, { "text", "Text" }, { "buttonColor", "Flat buttons" } }
+                       { "accent", "Accent (titles, gold text)" }, { "text", "Text" }, { "buttonColor", "Flat buttons" } } -- (flat controls: panel colour, border colour)
 
 local function copy(t)
   if type(t) ~= "table" then return t end
@@ -119,7 +120,7 @@ if CreateFont then
   end
 end
 
-local backgrounds, borders, panels, buttons = {}, {}, {}, {}
+local backgrounds, borders, panels, buttons, controls = {}, {}, {}, {}, {}
 
 -- Two textures behind a frame's contents: an opaque base and the dark dialog pattern. inset(t)
 -- gives the insets for a theme (the window: inside its border). cover: always opaque (the All
@@ -238,6 +239,220 @@ function Theme.ApplyButton(b, t)
   end
 end
 
+---------------------------------------------------------------- the game's other controls
+-- With flat controls (the theme's "buttons", or the Controls option) Woogle's edit boxes,
+-- checkboxes, dropdown, back and close buttons, scroll bars, row highlights and resize grip are
+-- drawn in the theme's colours too: the template's own art pieces (as named in the client's UI
+-- source) are hidden and flat pieces drawn instead; classic shows the art again. A piece the
+-- client doesn't have is left alone, so a template difference leaves a control in its game look.
+
+-- A fill, a 1 px border and a hover wash inside a control, offset from its edges (l, r, t, b;
+-- negative reaches outside it). Hidden until a flat theme shows them.
+local function flatPieces(f, l, r, t, b)
+  local p = { edges = {} }
+  l, r, t, b = l or 0, r or 0, t or 0, b or 0
+  p.fill = f:CreateTexture(nil, "BACKGROUND", nil, 2)
+  p.fill:SetPoint("TOPLEFT", f, "TOPLEFT", l, -t)
+  p.fill:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -r, b)
+  local function edge(p1, x1, y1, p2, x2, y2, w, h)
+    local e = f:CreateTexture(nil, "BORDER", nil, 2)
+    e:SetPoint(p1, f, p1, x1, y1)
+    e:SetPoint(p2, f, p2, x2, y2)
+    if w then e:SetWidth(w) else e:SetHeight(h) end
+    p.edges[#p.edges + 1] = e
+  end
+  edge("TOPLEFT", l, -t, "TOPRIGHT", -r, -t, nil, 1)
+  edge("BOTTOMLEFT", l, b, "BOTTOMRIGHT", -r, b, nil, 1)
+  edge("TOPLEFT", l, -t, "BOTTOMLEFT", l, b, 1)
+  edge("TOPRIGHT", -r, -t, "BOTTOMRIGHT", -r, b, 1)
+  p.hl = f:CreateTexture(nil, "HIGHLIGHT")
+  p.hl:SetPoint("TOPLEFT", f, "TOPLEFT", l, -t)
+  p.hl:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -r, b)
+  for _, x in ipairs({ p.fill, p.hl, unpack(p.edges) }) do x:Hide() end
+  return p
+end
+
+local function showFlat(p, on, fill, edge, accent, fillAlpha)
+  p.fill:SetShown(on)
+  p.fill:SetColorTexture(fill[1], fill[2], fill[3], fillAlpha or 0.95)
+  for _, e in ipairs(p.edges) do
+    e:SetShown(on)
+    e:SetColorTexture(edge[1], edge[2], edge[3], 0.7)
+  end
+  p.hl:SetShown(on)
+  p.hl:SetColorTexture(accent[1], accent[2], accent[3], on and 0.22 or 0)
+end
+
+-- a texture or nil (the test VM's mock frames answer any field with a function)
+local function region(x) return type(x) == "table" and x.SetShown and x or nil end
+local function stateTextures(b)
+  local out = {}
+  for _, get in ipairs({ "GetNormalTexture", "GetPushedTexture", "GetHighlightTexture", "GetDisabledTexture" }) do
+    local tex = b[get] and region(b[get](b))
+    if tex then out[#out + 1] = tex end
+  end
+  return out
+end
+
+local function register(rec)
+  controls[#controls + 1] = rec
+  if Theme.current then Theme.ApplyControl(rec, Theme.current) end
+  return rec
+end
+
+-- edit boxes (InputBoxTemplate's nine border pieces, SearchBoxTemplate's magnifier)
+Theme.EDIT_PIECES = { "TopLeftTex", "TopRightTex", "TopTex", "BottomLeftTex", "BottomRightTex", "BottomTex",
+                      "LeftTex", "RightTex", "MiddleTex", "Left", "Right", "Middle" }
+function Theme.EditBox(box)
+  return register({ kind = "edit", obj = box, flat = flatPieces(box, -5, 0, 0, 0) })
+end
+
+-- checkboxes (UICheckButtonTemplate): a flat square; the tick in the accent colour
+function Theme.Check(cb)
+  return register({ kind = "check", obj = cb, flat = flatPieces(cb, 4, 4, 4, 4) })
+end
+
+-- the zone dropdown (WowStyle1DropdownTemplate: Background, Arrow)
+function Theme.Dropdown(dd)
+  return register({ kind = "dropdown", obj = dd, flat = flatPieces(dd, 0, 0, 0, 0) })
+end
+
+-- the back and close buttons: a flat square with a glyph (dimmed while disabled). inset: one
+-- number, or { l, r, t, b } (the square's offsets inside the button; the glyph centres on it).
+-- flatGeom { w, h, point, relativeTo, relativePoint, x, y }: in flat, the button itself takes this
+-- size and place (classic puts back the game's), for a button whose art size isn't known.
+-- nudge: x pixels to move the glyph (a letter's box includes the space after it, so its ink sits
+-- a little left of the box's centre).
+function Theme.IconButton(b, glyph, inset, font, flatGeom, nudge)
+  local l, r, t, bt
+  if type(inset) == "table" then l, r, t, bt = inset[1], inset[2], inset[3], inset[4] else l, r, t, bt = inset, inset, inset, inset end
+  local rec = { kind = "icon", obj = b, flat = flatPieces(b, l, r, t, bt), flatGeom = flatGeom }
+  if flatGeom then
+    rec.classicSize = { b:GetSize() }
+    rec.classicPoint = { b:GetPoint(1) }
+  end
+  rec.glyph = b:CreateFontString(nil, "OVERLAY", font or "WoogleFontNormal")
+  rec.glyph:SetPoint("CENTER", b, "CENTER", (l - r) / 2 + (nudge or 0), (bt - t) / 2)
+  rec.glyph:SetText(glyph)
+  rec.glyph:Hide()
+  local function refresh() if Theme.current then Theme.ApplyControl(rec, Theme.current) end end
+  if b.HookScript then b:HookScript("OnEnable", refresh) b:HookScript("OnDisable", refresh) end
+  return register(rec)
+end
+
+-- a scroll frame's bar (UIPanelScrollBarTemplate: ScrollUpButton, ScrollDownButton, ThumbTexture):
+-- a thin track and a plain knob in the border colour; the arrow buttons tinted
+function Theme.ScrollBar(scroll)
+  local name = scroll.GetName and scroll:GetName()
+  local bar = region(scroll.ScrollBar) or (name and region(_G[name .. "ScrollBar"]))
+  if not bar then return nil end
+  local thumb = region(bar.ThumbTexture) or (bar.GetThumbTexture and region(bar:GetThumbTexture()))
+  local rec = { kind = "scroll", obj = bar, thumb = thumb, up = region(bar.ScrollUpButton), down = region(bar.ScrollDownButton) }
+  if thumb then
+    rec.thumbFile = thumb.GetTexture and thumb:GetTexture()
+    rec.thumbCoords = { thumb:GetTexCoord() }
+    rec.thumbW = thumb:GetWidth()
+  end
+  rec.track = bar:CreateTexture(nil, "BACKGROUND", nil, 1)
+  rec.track:SetPoint("TOP", bar, "TOP", 0, 0)
+  rec.track:SetPoint("BOTTOM", bar, "BOTTOM", 0, 0)
+  rec.track:SetWidth(4)
+  rec.track:Hide()
+  return register(rec)
+end
+
+-- a list row's hover highlight: the quest-title glow, or a wash of the accent colour
+Theme.ROW_HIGHLIGHT = "Interface\\QuestFrame\\UI-QuestTitleHighlight"
+function Theme.RowHighlight(b)
+  b:SetHighlightTexture(Theme.ROW_HIGHLIGHT, "ADD")
+  return register({ kind = "row", obj = b })
+end
+
+-- textures that only take a tint (the resize grip): the border colour, or as drawn
+function Theme.Tint(b)
+  return register({ kind = "tint", obj = b })
+end
+
+function Theme.ApplyControl(rec, t)
+  local flat, o = t.buttons == "flat", rec.obj
+  local accent, edge, panel = t.accent, t.borderColor, t.panel
+  if rec.kind == "edit" then
+    for _, k in ipairs(Theme.EDIT_PIECES) do local x = region(o[k]) if x then x:SetShown(not flat) end end
+    showFlat(rec.flat, flat, panel, edge, accent)
+    rec.flat.hl:SetShown(false) -- an edit box doesn't light up on hover
+    local icon = region(o.searchIcon)
+    if icon then if flat then icon:SetVertexColor(accent[1], accent[2], accent[3]) else icon:SetVertexColor(1, 1, 1) end end
+  elseif rec.kind == "check" then
+    for _, tex in ipairs(stateTextures(o)) do tex:SetAlpha(flat and 0 or 1) end
+    showFlat(rec.flat, flat, panel, edge, accent)
+    local tick = o.GetCheckedTexture and region(o:GetCheckedTexture())
+    if tick then if flat then tick:SetVertexColor(accent[1], accent[2], accent[3]) else tick:SetVertexColor(1, 1, 1) end end
+  elseif rec.kind == "dropdown" then
+    -- the template swaps the arrow's atlas on hover and clicks but never shows the background
+    -- again, so hiding it holds; the arrow's gold button is desaturated, then tinted
+    local bg, arrow, text = region(o.Background), region(o.Arrow), region(o.Text)
+    if bg then bg:SetShown(not flat) end
+    showFlat(rec.flat, flat, panel, edge, accent)
+    if arrow then
+      if arrow.SetDesaturated then arrow:SetDesaturated(flat) end
+      if flat then arrow:SetVertexColor(accent[1], accent[2], accent[3]) else arrow:SetVertexColor(1, 1, 1) end
+    end
+    if text and text.SetFontObject then text:SetFontObject("WoogleFontHighlight") end
+  elseif rec.kind == "icon" then
+    local g = rec.flatGeom
+    if g then
+      local cs, cp = rec.classicSize, rec.classicPoint
+      if flat then
+        o:SetSize(g[1], g[2])
+        o:ClearAllPoints()
+        o:SetPoint(g[3], g[4], g[5], g[6], g[7])
+      elseif cp and cp[1] then
+        if cs[1] and cs[2] then o:SetSize(cs[1], cs[2]) end
+        o:ClearAllPoints()
+        o:SetPoint(cp[1], cp[2], cp[3], cp[4], cp[5])
+      end
+    end
+    for _, tex in ipairs(stateTextures(o)) do tex:SetAlpha(flat and 0 or 1) end
+    showFlat(rec.flat, flat, t.buttonColor, edge, accent)
+    rec.glyph:SetShown(flat)
+    local on = not o.IsEnabled or o:IsEnabled()
+    if on then rec.glyph:SetTextColor(accent[1], accent[2], accent[3]) else rec.glyph:SetTextColor(0.45, 0.45, 0.45) end
+  elseif rec.kind == "scroll" then
+    rec.track:SetShown(flat)
+    rec.track:SetColorTexture(panel[1] * 1.6, panel[2] * 1.6, panel[3] * 1.6, 0.9)
+    local th = rec.thumb
+    if th then
+      if flat then
+        th:SetColorTexture(edge[1], edge[2], edge[3], 0.9)
+        th:SetWidth(8)
+      else
+        if rec.thumbFile then th:SetTexture(rec.thumbFile) end
+        if #rec.thumbCoords == 8 then th:SetTexCoord(unpack(rec.thumbCoords)) end
+        if rec.thumbW and rec.thumbW > 0 then th:SetWidth(rec.thumbW) end
+      end
+    end
+    for _, btn in ipairs({ rec.up, rec.down }) do
+      for _, tex in ipairs(stateTextures(btn)) do
+        if flat then tex:SetVertexColor(edge[1], edge[2], edge[3]) else tex:SetVertexColor(1, 1, 1) end
+      end
+    end
+  elseif rec.kind == "row" then
+    local hl = o.GetHighlightTexture and region(o:GetHighlightTexture())
+    if hl then
+      if flat then
+        hl:SetColorTexture(accent[1], accent[2], accent[3], 0.16)
+      else
+        hl:SetTexture(Theme.ROW_HIGHLIGHT)
+      end
+      if hl.SetBlendMode then hl:SetBlendMode("ADD") end
+    end
+  elseif rec.kind == "tint" then
+    for _, tex in ipairs(stateTextures(o)) do
+      if flat then tex:SetVertexColor(edge[1], edge[2], edge[3]) else tex:SetVertexColor(1, 1, 1) end
+    end
+  end
+end
+
 function Theme.ApplyFonts(t)
   local file = Theme.FONT_FILES[t.font]
   local scale = math.max(0.7, math.min(1.4, t.fontScale or 1))
@@ -257,6 +472,7 @@ function Theme.Apply()
   for _, f in ipairs(borders) do Theme.ApplyBorder(f, t) end
   for _, rec in ipairs(panels) do Theme.ApplyPanel(rec, t) end
   for _, b in ipairs(buttons) do Theme.ApplyButton(b, t) end
+  for _, rec in ipairs(controls) do Theme.ApplyControl(rec, t) end
   return t
 end
 
@@ -282,4 +498,4 @@ function Theme.PickColor(field)
 end
 
 -- for tests: what is registered
-function Theme.Registered() return backgrounds, borders, panels, buttons end
+function Theme.Registered() return backgrounds, borders, panels, buttons, controls end

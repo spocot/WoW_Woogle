@@ -28,7 +28,7 @@ Options.DEFAULTS = {
   themeFont = "theme",         -- "theme" | "default" | a Theme.FONT_FILES key
   themeFontScale = 1,          -- 0.8 to 1.3
   themeOpacity = 1,            -- the window's background, 0.3 to 1
-  themeButtons = "theme",      -- "theme" | "classic" | "flat"
+  themeButtons = "theme",      -- controls: "theme" | "classic" | "flat" (buttons, boxes, checkboxes, scroll bars ...)
   -- recorder
   recordFishing = true,
   recordVendors = true,
@@ -205,8 +205,9 @@ function Options.BuildAppearance(layout)
     { default = "dialog", choices = { { "dialog", "Silver frame" }, { "gold", "Gold frame" }, { "thin", "Thin" }, { "none", "None" } } },
     function() return cur().border end, function(v) T.SetCustom("border", v, Options.Get, Options.Set) end)
   addHeader(layout, "Appearance: any theme") -- settings that apply on top of whichever theme
-  addControl("dropdown", "themeButtons", "Buttons", "The look of Woogle's buttons, on any theme.",
-    { choices = { { "theme", "The theme's" }, { "classic", "Classic (red)" }, { "flat", "Flat" } } })
+  addControl("dropdown", "themeButtons", "Controls",
+    "The look of Woogle's buttons, search boxes, checkboxes, dropdown, scroll bars and row highlights, on any theme: the game's own (Classic) or flat in the theme's colours.",
+    { choices = { { "theme", "The theme's" }, { "classic", "Classic (the game's look)" }, { "flat", "Flat (the theme's colours)" } } })
   addControl("dropdown", "themeFont", "Font", "The font of Woogle's text, on any theme.", { choices = T.FONT_LABELS })
   addControl("slider", "themeFontScale", "Font size", "The size of Woogle's text.", { min = 0.8, max = 1.3, step = 0.05, fmt = percent })
   addControl("slider", "themeOpacity", "Background opacity",

@@ -886,6 +886,7 @@ end
 
 local function toolCheck(key, text, anchor, onClick, checked, parent)
   local c = CreateFrame("CheckButton", nil, parent or G, "UICheckButtonTemplate")
+  ns.Theme.Check(c)
   c:SetSize(22, 22)
   if anchor then c:SetPoint("LEFT", anchor, "RIGHT", 10, 0) end
   c.key = key
