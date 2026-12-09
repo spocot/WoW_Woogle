@@ -58,6 +58,8 @@ local KINDS = { -- `npcLabel`: the NPCs view
   { key = "litems", listLabel = "Items" },
   { key = "lquests", listLabel = "Quests" },
   { key = "lnpcs", listLabel = "NPCs" },
+  { key = "lobjects", listLabel = "Objects" },
+  { key = "lspells", listLabel = "Spells" },
 }
 -- The NPCs view (search any NPC; its drops, wares, trainer spells, quests). Its functions are
 -- defined further down; one table rather than many locals (Lua 5.1 allows 200 per file chunk).
@@ -105,6 +107,8 @@ local COLUMN_LABELS = {
   litems = { name = "Item", level = "Have", zone = "Best source", chance = "Chance" },
   lquests = { name = "Quest", level = "Lvl", req = "Req", zone = "Zone", chance = "Status" },
   lnpcs = { name = "NPC", level = "Lvl", zone = "Zone", dist = "Dist", chance = "" },
+  lobjects = { name = "Object", level = "", zone = "Zone", dist = "Dist", chance = "Kind" },
+  lspells = { name = "Spell", level = "Lvl", zone = "Class or skill", chance = "Cost" },
   oloot = { name = "Item", level = "", zone = "Also from", chance = "Chance" },
   ospawns = { name = "Zone", level = "", zone = "Spawn points", dist = "Dist", chance = "" },
   strainers = { name = "Trainer", level = "Lvl", zone = "Zone", dist = "Dist", chance = "Cost" },
@@ -185,6 +189,7 @@ local state = {
             zquests = { key = "level", desc = false }, zmobs = { key = "level", desc = false }, znpcs = { key = "zone", desc = false },
             zgather = { key = "name", desc = false }, zfish = { key = "chance", desc = true },
             litems = { key = "order", desc = false }, lquests = { key = "chance", desc = false }, lnpcs = { key = "order", desc = false },
+            lobjects = { key = "order", desc = false }, lspells = { key = "order", desc = false },
             oloot = { key = "chance", desc = true }, ospawns = { key = "dist", desc = false },
             strainers = { key = "dist", desc = false }, srecipe = { key = "order", desc = false } },
   filter = { zone = nil, text = "", hideFriendly = false, hideSoD = false, hideOtherFaction = false, hideDone = false, nextOnly = false },
@@ -3326,7 +3331,7 @@ end
 -- on a list: right-click its row, or the "+ List" button by its name in the header.
 ListView.ICON = "Interface\\Icons\\INV_Misc_Note_01"
 ListView.ACTIVE = "|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_1:12:12|t "
-ListView.KIND = { litems = "item", lquests = "quest", lnpcs = "npc" }
+ListView.KIND = { litems = "item", lquests = "quest", lnpcs = "npc", lobjects = "object", lspells = "spell" }
 -- a quest's status on a list: sort order and the Status column
 ListView.STATUS = { ready = { 1, "|cff33ff99Turn in|r" }, active = { 2, "|cffffd100In log|r" }, open = { 3, "Available" },
                     locked = { 4, "|cff888888Locked|r" }, done = { 5, "|cff888888Done|r" } }
@@ -3337,11 +3342,12 @@ ListView.DIALOGS = {
   delete = { "Delete the list \"%s\"? This can't be undone.", "Delete" },
 }
 
--- "2 items, 3 quests, 1 NPC" (or "empty")
+-- "2 items, 3 quests, 1 NPC, 4 objects, 1 spell" (or "empty")
 function ListView.summary(listId)
   local c = ns.Lists.Counts(listId)
   local parts = {}
-  for _, k in ipairs({ { "item", "item", "items" }, { "quest", "quest", "quests" }, { "npc", "NPC", "NPCs" } }) do
+  for _, k in ipairs({ { "item", "item", "items" }, { "quest", "quest", "quests" }, { "npc", "NPC", "NPCs" },
+                      { "object", "object", "objects" }, { "spell", "spell", "spells" } }) do
     local n = c[k[1]]
     if n > 0 then parts[#parts + 1] = n .. " " .. (n == 1 and k[2] or k[3]) end
   end
@@ -3449,15 +3455,40 @@ function ListView.questRow(le)
   return e
 end
 
+-- An object on a list: where it is, how far, and its kind
+function ListView.objectRow(le, from)
+  local e = enrich({ id = le.id, chance = 0 }, true, from)
+  local kind = DB.ObjectKind(le.id)
+  e.chance, e.rightText = 0, kind and ("|cff" .. (Obj.COLOR[kind] or "ffffff") .. DB.OBJECT_KINDS[kind] .. "|r") or ""
+  return e
+end
+
+-- A spell on a list: the level or skill it is learned at, its class or profession, the cost
+function ListView.spellRow(le)
+  local s = DB.GetSpell(le.id)
+  if not s then
+    local name = "spell " .. le.id
+    return { id = le.id, isSpellRef = true, zones = {}, located = true, rankName = "", name = name, lname = name,
+             level = 0, levelText = "", zone = "", chance = 0, rightText = "" }
+  end
+  local lv = Spell.levelOf(s)
+  return { id = le.id, isSpellRef = true, zones = {}, located = true, rankName = "",
+           name = Spell.label(s), lname = s.lname, level = lv, levelText = lv > 0 and tostring(lv) or "",
+           zone = DB.SpellCategory(s), chance = s.cost or 0,
+           rightText = s.trained and ((s.cost or 0) > 0 and DB.FormatMoney(s.cost) or "|cff888888free|r") or "" }
+end
+
 -- Rows of the selected list's tab (buildSources)
 function ListView.rows(kind)
   local k = ListView.KIND[kind]
   if not k or not state.list then return end
-  local from = k == "npc" and playerPosition() or nil
+  local from = (k == "npc" or k == "object") and playerPosition() or nil
   for _, x in ipairs(ns.Lists.Entries(state.list.id, k)) do
     local le, e = x.entry, nil
     if k == "item" then e = ListView.itemRow(le)
     elseif k == "quest" then e = ListView.questRow(le)
+    elseif k == "object" then e = ListView.objectRow(le, from)
+    elseif k == "spell" then e = ListView.spellRow(le)
     else
       e = enrich({ id = le.id, chance = 0 }, false, from)
       local n = e.entity
@@ -3471,7 +3502,9 @@ end
 
 function ListView.note(filtered)
   local n, k = #state.all, state.kind
-  if n == 0 then return "This list is empty. Right-click an item, quest or NPC anywhere in Woogle, or use + List by its name, to add it here." end
+  if n == 0 then return "This list is empty. Right-click an item, quest, NPC, object or spell anywhere in Woogle, or use + List by its name, to add it here." end
+  if k == "lobjects" then return string.format("%d objects%s. Click one to open it in Objects; right-click to show it on the map or remove it.", n, filtered) end
+  if k == "lspells" then return string.format("%d spells%s. Click one to open it in Spells; right-click to remove it.", n, filtered) end
   if k == "litems" then return string.format("%d items%s. Have counts your bags and bank. Click to look one up; right-click to set a goal or remove it.", n, filtered) end
   if k == "lquests" then return string.format("%d quests%s. Click one to open it; right-click to remove it.", n, filtered) end
   return string.format("%d NPCs%s. Click one to open it in NPCs; right-click to show it on the map or remove it.", n, filtered)
@@ -3493,6 +3526,8 @@ function ListView.rowTooltip(e)
     questTooltip(le.id)
     if e.listStatus == "locked" then GameTooltip:AddLine("Earlier steps of its chain aren't done yet", 0.6, 0.6, 0.6, true) end
     GameTooltip:AddLine("Right-click to remove it", 0.5, 0.8, 1)
+  elseif le.kind == "spell" then
+    Spell.tooltip(le.id, "Click to open; right-click to remove it")
   else
     sourceTooltip(e)
     if ListView.hasMenus() then GameTooltip:AddLine("Right-click also removes it", 0.5, 0.8, 1) end
@@ -3510,6 +3545,11 @@ function ListView.rowTarget(e)
   if (e.isObjective or e.isGiver) and e.objKind == "item" then return "item", e.id end
   local npc = Npc.ofRow(e)
   if npc then return "npc", npc end
+  local obj = Obj.ofRow(e)
+  if obj then return "object", obj end
+  if e.isSpellRef then return "spell", e.id end
+  if e.isTrainSpell and DB.GetSpell(e.spell.id) then return "spell", e.spell.id end
+  if e.isRecipe and e.recipe and DB.GetSpell(e.recipe.id) then return "spell", e.recipe.id end
   return nil
 end
 
@@ -3519,6 +3559,8 @@ function ListView.headerTarget()
   if state.view == "quests" and state.quest then return "quest", state.quest.id end
   if state.view == "npcs" and state.npc then return "npc", state.npc.id end
   if state.view == "mobs" and state.mob and state.mob.kind == "npc" then return "npc", state.mob.id end
+  if state.view == "objects" and Obj.sel then return "object", Obj.sel.id end
+  if state.view == "spells" and Spell.sel then return "spell", Spell.sel.id end
   return nil
 end
 
@@ -3549,10 +3591,11 @@ end
 function ListView.rowMenu(owner, e)
   local kind, id = ListView.rowTarget(e)
   local npcId = Npc.ofRow(e)
+  local objId = not npcId and Obj.ofRow(e) or nil
   if not kind and not npcId then return false end
   local le = e.listEntry
   local l = le and state.list and ns.Lists.Get(state.list.id)
-  local map = npcId and ns.Map
+  local map = (npcId or objId) and ns.Map
   return ListView.menu(owner, kind, id, function(root)
     if l then
       if le.kind == "item" then
@@ -3561,7 +3604,7 @@ function ListView.rowMenu(owner, e)
       end
       root:CreateButton("Remove from " .. l.name, function() ns.Lists.Remove(l.id, le.kind, le.id) end)
     end
-    if map then root:CreateButton("Show on map", function() Npc.showOnMap(npcId) end) end
+    if map then root:CreateButton("Show on map", function() if objId then Npc.showOnMap(objId, true) else Npc.showOnMap(npcId) end end) end
     if (l or map) and root.CreateDivider then root:CreateDivider() end
   end)
 end
@@ -3572,7 +3615,9 @@ function ListView.resultMenu(row)
   if row.item then kind, id = "item", row.item.id
   elseif row.questId then kind, id = "quest", row.questId
   elseif row.npcId then kind, id = "npc", row.npcId
-  elseif row.src and row.src.kind == "npc" then kind, id = "npc", row.src.id end
+  elseif row.src and row.src.kind == "npc" then kind, id = "npc", row.src.id
+  elseif row.viewId and state.view == "objects" then kind, id = "object", row.viewId
+  elseif row.viewId and state.view == "spells" then kind, id = "spell", row.viewId end
   if not kind then return false end
   local toNpcs = row.src ~= nil
   local toLoot = row.npcId ~= nil and Npc.hasLoot(row.npcId)
@@ -4670,7 +4715,7 @@ function SearchView.build()
   local cb = SP.callbacks
   cb.open, cb.showAll, cb.lucky = SearchView.openResult, SearchView.showAll, SearchView.lucky
   cb.label, cb.icon, cb.context, cb.tooltip = SearchView.label, SearchView.icon, SearchView.context, SearchView.tooltip
-  cb.menu = function(owner, e) if e.kind == "item" or e.kind == "quest" or e.kind == "npc" then ListView.menu(owner, e.kind, e.id) end end
+  cb.menu = function(owner, e) if ns.Lists.KINDS[e.kind] then ListView.menu(owner, e.kind, e.id) end end
   local b = ns.Theme.Button(frame)
   b:SetSize(60, 20)
   b:SetPoint("TOPLEFT", 18, -14)
@@ -4881,6 +4926,7 @@ local function sourceRowClick(row, button)
     end
     if e.isInfo then return end
     if e.isTrainSpell then Npc.clickSpell(e) return end
+    if e.isSpellRef then Spell.open(e.id) return end
     if e.isDeGroup then listItemGroup("de:" .. e.id) return end
     if e.isPoolRow then listItemGroup("pool:" .. e.id) return end
     if e.isFish then openZoneMap(e.uiMap) return end

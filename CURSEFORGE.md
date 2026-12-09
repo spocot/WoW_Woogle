@@ -63,7 +63,7 @@ Every spell trainers teach and every profession recipe, searchable by name: pick
 
 ### Lists
 
-Make your own lists of items, quests and NPCs to keep track of: a farming run, mats for a recipe, rares to find, quests to pick up. Add anything with the **+ List** button by its name, or right-click it in any of Woogle's lists and pick **Add to list**; one thing can be on several lists. The Lists view shows each list's **items** (how many you have, bags and bank, against a goal you can set, and the best mob to farm), **quests** (in your log, available, locked behind earlier steps, or done) and **NPCs** (where they are, how far). Item tooltips say which lists an item is on. Lists are shared by all your characters; what they show is for the one you are playing.
+Make your own lists of items, quests, NPCs, objects and spells to keep track of: a farming run, mats for a recipe, rares to find, herbs and veins to gather, quests to pick up, spells and recipes to train. Add anything with the **+ List** button by its name, or right-click it in any of Woogle's lists and pick **Add to list**; one thing can be on several lists. The Lists view shows each list's **items** (how many you have, bags and bank, against a goal you can set, and the best mob to farm), **quests** (in your log, available, locked behind earlier steps, or done), **NPCs** and **objects** (where they are, how far) and **spells** (class or profession, level or skill, training cost). Item tooltips say which lists an item is on. Lists are shared by all your characters; what they show is for the one you are playing.
 
 ### My Loot
 
@@ -97,7 +97,7 @@ Options > AddOns > Woogle (or `/woogle options`):
 - `/woogle object [name]`: open the Objects view (chests, containers, herbs, veins, quest objects)
 - `/woogle spell [name]`: open the Spells view (trainer spells and recipes)
 - `/woogle loot [mob]`: open My Loot
-- `/woogle lists`: open your lists; `/woogle add <link>`: put an item or quest on your active list
+- `/woogle lists`: open your lists; `/woogle add <link>`: put an item, quest or spell on your active list
 - `/woogle chat <item>` and `/woogle chat quest <name>`: print to chat
 - `/woogle recorder [on|off]`: loot and vendor recorder status
 - `/woogle minimap`: hide or show the minimap button

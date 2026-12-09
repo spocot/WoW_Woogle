@@ -286,13 +286,14 @@ local function addCommand(arg)
   local L = ns.Lists
   local kind, id
   if ns.Lookup then kind, id = ns.Lookup.Parse(arg) end
+  if not kind and arg:find("|Hspell:") then kind, id = "spell", tonumber(arg:match("|Hspell:(%d+)")) end
   if not kind and arg:match("^%d+$") then kind, id = "item", tonumber(arg) end
   if not kind and arg ~= "" and ns.Search then
     local found = ns.Search.Find(arg, 1)
     if found[1] then kind, id = "item", found[1].id end
   end
-  local thing = kind == "item" and DB.GetItem(id) or kind == "quest" and DB.GetQuest(id) or nil
-  if not thing then msg("nothing to add: give an item or quest link, an item id or an item name") return end
+  local thing = kind == "item" and DB.GetItem(id) or kind == "quest" and DB.GetQuest(id) or kind == "spell" and DB.GetSpell(id) or nil
+  if not thing then msg("nothing to add: give an item, quest or spell link, an item id or an item name") return end
   local l = L.Active() or L.Create("My list")
   if not l then return end
   local _, added = L.Add(l.id, kind, id)
@@ -302,7 +303,7 @@ end
 local function handler(input)
   input = (input or ""):gsub("^%s+", ""):gsub("%s+$", "")
   if input == "help" then
-    msg("usage: /woogle <text> searches everything (items, quests, NPCs, spells, objects, zones, lists)  |  /woogle lucky <text> opens the top result  |  /woogle item <name|link|id> opens Items  |  /woogle loot [mob] opens My Loot  |  /woogle quest <name> opens Quests  |  /woogle npc <name> opens NPCs  |  /woogle zone [name] opens Zones (your zone without a name)  |  /woogle object [name] opens Objects (chests, herbs, veins)  |  /woogle spell [name] opens Spells  |  /woogle lists opens your lists  |  /woogle add <link> puts an item or quest on your active list  |  /woogle chat <query> or chat quest <name> prints to chat  |  /woogle stats  |  /woogle recorder  |  /woogle minimap shows or hides the minimap button  |  /woogle reset restores the window's default size and position  |  /woogle options opens the options  |  /woogle sync shows what other players shared")
+    msg("usage: /woogle <text> searches everything (items, quests, NPCs, spells, objects, zones, lists)  |  /woogle lucky <text> opens the top result  |  /woogle item <name|link|id> opens Items  |  /woogle loot [mob] opens My Loot  |  /woogle quest <name> opens Quests  |  /woogle npc <name> opens NPCs  |  /woogle zone [name] opens Zones (your zone without a name)  |  /woogle object [name] opens Objects (chests, herbs, veins)  |  /woogle spell [name] opens Spells  |  /woogle lists opens your lists  |  /woogle add <link> puts an item, quest or spell on your active list  |  /woogle chat <query> or chat quest <name> prints to chat  |  /woogle stats  |  /woogle recorder  |  /woogle minimap shows or hides the minimap button  |  /woogle reset restores the window's default size and position  |  /woogle options opens the options  |  /woogle sync shows what other players shared")
     return
   end
   local syncArgs = input:match("^sync%s*(.*)$")

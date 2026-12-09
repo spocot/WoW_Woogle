@@ -2032,6 +2032,33 @@ do
   hover(objRes)
   objRes._scripts.OnClick(objRes, "LeftButton")
   if P._shown or not OF._shown or not strip(F.header.name._text):find("^Peacebloom") then fail("an object result opens in Objects") end
+  -- lists take objects and spells: + List by their names, and tabs of their own on the list
+  if not F.listButton._shown or strip(F.listButton._text) ~= "+ List" then fail("+ List by an object's name") end
+  local L = Woogle.Lists
+  local gl = L.Create("Gathering")
+  L.Add(gl.id, "object", 1731)
+  L.Add(gl.id, "spell", 143)
+  UI.OpenObjects("1731")
+  if strip(F.listButton._text) ~= "On list" then fail("an object on a list says so") end
+  UI.OpenSpells("143")
+  if not F.listButton._shown or strip(F.listButton._text) ~= "On list" then fail("a spell on a list says so") end
+  UI.OpenLists("Gathering")
+  if strip(F.header.name._text) ~= "Gathering" or not strip(F.header.info._text):find("1 object, 1 spell") then fail("the list's summary: " .. strip(F.header.info._text)) end
+  if not tab("lobjects") or not tab("lspells") or tab("litems") then fail("Objects and Spells tabs on the list") end
+  clickTab("lobjects")
+  local orow = visibleRows(F.sources)[1]
+  if not orow or not strip(orow.left._text):find("^Copper Vein") or not strip(orow.right._text):find("Mining") then fail("the object row: " .. table.concat(rowTexts(), " / ")) end
+  hover(orow)
+  click(orow)
+  if not OF._shown or not strip(F.header.name._text):find("^Copper Vein") then fail("a listed object opens in Objects") end
+  F.back._scripts.OnClick(F.back)
+  clickTab("lspells")
+  local srow = visibleRows(F.sources)[1]
+  if not srow or not strip(srow.left._text):find("^Fireball %(Rank 2%)") or not strip(srow.mid._text):find("Mage") then fail("the spell row: " .. table.concat(rowTexts(), " / ")) end
+  hover(srow)
+  click(srow)
+  if not SF._shown or not strip(F.header.name._text):find("^Fireball %(Rank 2%)") then fail("a listed spell opens in Spells") end
+  L.Delete(gl.id)
   F.viewButtons[1]._scripts.OnClick(F.viewButtons[1])
 end
 

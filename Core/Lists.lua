@@ -1,5 +1,5 @@
--- Your lists: named sets of items, quests and NPCs to keep track of (a farming run, mats for a
--- recipe, rares to find). Stored account-wide in WoogleDB.lists, so every character sees them;
+-- Your lists: named sets of items, quests, NPCs, objects and spells to keep track of (a farming
+-- run, mats for a recipe, rares to find, herbs to gather, spells to train). Stored account-wide in WoogleDB.lists, so every character sees them;
 -- what each entry shows (how many you have, a quest's status) is worked out for whoever is
 -- logged in. Pure: the window (UI/Window.lua), the tooltip and /woogle add use it, and the tests
 -- call it headless.
@@ -10,7 +10,7 @@ local _, ns = ...
 local Lists = {}
 ns.Lists = Lists
 
-Lists.KINDS = { item = true, quest = true, npc = true }
+Lists.KINDS = { item = true, quest = true, npc = true, object = true, spell = true }
 Lists.MAX_NAME = 40
 Lists.MAX_GOAL = 9999
 
@@ -188,9 +188,9 @@ function Lists.Entries(listId, kind)
   return out
 end
 
--- { item = 2, quest = 3, npc = 1 } for a list
+-- { item = 2, quest = 3, npc = 1, object = 0, spell = 0 } for a list
 function Lists.Counts(listId)
-  local c = { item = 0, quest = 0, npc = 0 }
+  local c = { item = 0, quest = 0, npc = 0, object = 0, spell = 0 }
   local l = Lists.Get(listId)
   for _, e in ipairs(l and l.entries or {}) do c[e.kind] = (c[e.kind] or 0) + 1 end
   return c
