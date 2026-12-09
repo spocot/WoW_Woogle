@@ -153,6 +153,17 @@ for (const [id, row] of items) {
 }
 check(badMade === 0, `${badMade} created-by entries don't match the recipe's created item`);
 check(items.get(4305) && /(^|;)3839(;|$)/.test(items.get(4305)[11] || ""), "Bolt of Silk Cloth (4305) should be created by recipe 3839");
+// origin: item field 26 (index 25), NPC field 14 (13), object field 6 (5): 2 new in Forever, 1 SoD (items)
+check(items.get(226374) && items.get(226374)[25] === 1, "Occult Poison I (226374) is a SoD item");
+check(items.get(2447) && items.get(2447)[25] == null, "Peacebloom (2447) is a Classic item");
+check(npcs.get(242554) && npcs.get(242554)[13] === 2, "Jorn (242554) is an NPC new in Forever");
+check(npcs.get(448) && npcs.get(448)[13] == null, "Hogger (448) is a Classic NPC");
+check(objects.get(1731) && objects.get(1731)[5] == null, "Copper Vein (1731) is a Classic object");
+{
+  let bad = 0, newItems = 0;
+  for (const row of items.values()) { const o = row[25]; if (o != null && o !== 1 && o !== 2) bad++; if (o === 2) newItems++; }
+  check(bad === 0 && newItems > 1000, `item origins: ${bad} bad, ${newItems} new in Forever`);
+}
 check(items.get(12640) && items.get(12640)[11], "Lionheart Helm (12640) should have a created-by recipe");
 check(danglingRecipe === 0, `${danglingRecipe} used-in entries reference unknown recipes`);
 check(missingBackref === 0, `${missingBackref} used-in entries not matching the recipe's reagent list`);

@@ -18,7 +18,7 @@ Options.DEFAULTS = {
   tipEvent = true,             -- "Only during Hallow's End"
   tipLists = true,             -- "On your list: Westfall run (14/20)" (Core/Lists.lua)
   -- window
-  openView = "last",           -- "last" | "all" | "items" | "mobs" | "quests" | "npcs" | "zones" | "lists"
+  openView = "last",           -- "last" | "all" | "items" | "mobs" | "quests" | "npcs" | "zones" | "objects" | "spells" | "lists"
   scale = 1,
   escapeCloses = true,
   lookupModifier = "alt",      -- "alt" | "ctrl" | "shift" | "none": key-click an item or quest to open it (UI/Lookup.lua)
@@ -249,7 +249,7 @@ function Options.BuildPanel()
     { default = true }, minimapShown,
     function(v) if ns.MinimapButton and minimapShown() ~= v then ns.MinimapButton.Toggle() end end)
   addControl("dropdown", "openView", "Open on", "Which view the window opens on from the minimap button or /woogle.",
-    { choices = { { "last", "The last one used" }, { "all", "All (search everything)" }, { "items", "Items" }, { "mobs", "My Loot" }, { "quests", "Quests" }, { "npcs", "NPCs" }, { "zones", "Zones" }, { "lists", "Lists" } } })
+    { choices = { { "last", "The last one used" }, { "all", "All (search everything)" }, { "items", "Items" }, { "mobs", "My Loot" }, { "quests", "Quests" }, { "npcs", "NPCs" }, { "zones", "Zones" }, { "objects", "Objects" }, { "spells", "Spells" }, { "lists", "Lists" } } })
   addControl("slider", "scale", "Window scale", "Size of the Woogle window.",
     { min = 0.7, max = 1.3, step = 0.05, fmt = function(v) return string.format("%d%%", math.floor(v * 100 + 0.5)) end })
   addControl("check", "escapeCloses", "Close with Escape", "Pressing Escape closes the Woogle window.")

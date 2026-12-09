@@ -1120,6 +1120,34 @@ const encodePools = (list) => list && list.length
   if (off || missing) console.warn(`pool self-check: ${off} chances off, ${missing} mobs missing`, worst);
 }
 
+// Where an item, NPC or object comes from (item field 26, NPC field 14, object field 6): 2 = new in
+// WoW: Forever (QuestieDB's Forever data creates it and CMaNGOS classic-db doesn't have it), 1 =
+// Season of Discovery (items only: every recipe that makes or teaches it is a SoD recipe, so it is
+// likely not in Forever either), nil = Classic.
+const itemOrigin = new Map(), npcOrigin = new Map(), objOrigin = new Map();
+let originStats = {};
+{
+  const classicItems = new Set(itemTemplate.rows.map((r) => itemTemplate.col(r, "entry")));
+  const classicNpcs = new Set(creatureTemplate.rows.map((r) => creatureTemplate.col(r, "Entry")));
+  const classicObjs = new Set(gameobjectTemplate.rows.map((r) => gameobjectTemplate.col(r, "entry")));
+  const sodOnly = new Map(); // item -> true while every recipe making or teaching it is SoD
+  for (const r of recipes.values()) {
+    for (const id of [r.item, r.teachItem]) if (id) sodOnly.set(id, (sodOnly.has(id) ? sodOnly.get(id) : true) && r.origin === 1);
+  }
+  for (const [id, sod] of sodOnly) if (sod && !classicItems.has(id) && items.has(id)) itemOrigin.set(id, 1);
+  const forever = (origins, classic, into, known) => {
+    for (const [idStr, o] of Object.entries(origins)) {
+      const id = Number(idStr);
+      if (o === 2 && !classic.has(id) && known(id) && !into.has(id)) into.set(id, 2);
+    }
+  };
+  forever(corrected.item.origin, classicItems, itemOrigin, (id) => items.has(id));
+  forever(corrected.npc.origin, classicNpcs, npcOrigin, (id) => npcs.has(id));
+  forever(corrected.object.origin, classicObjs, objOrigin, () => true);
+  const count = (m, v) => [...m.values()].filter((x) => x === v).length;
+  originStats = { itemsNew: count(itemOrigin, 2), itemsSoD: count(itemOrigin, 1), npcsNew: npcOrigin.size, objectsNew: objOrigin.size };
+}
+
 // Items in buckets of 10,000 ids so a file stays a few hundred KB.
 const bucketed = new Map();
 for (const id of [...items.keys()].sort((a, b) => a - b)) {
@@ -1153,7 +1181,7 @@ for (const [b, ids] of bucketed) {
     lines.push(`I[${id}]=${luaRow([it.name, it.q, it.cls, it.sub, it.ilvl, it.rlvl, drops, objs, skin, pick, used, made,
       iq && qlist(iq.reward), iq && qlist(iq.needed), iq && qlist(iq.starts), sold, price ? price.price : null, price && price.stack > 1 ? price.stack : null,
       fished, encodeCounted(itemFromItems.get(id)), encodeCounted(itemContents.get(id)), itemDeId.get(id) || null,
-      de ? encodeCounted(de) : null, itemEvent.get(id) || null, pools])}`);
+      de ? encodeCounted(de) : null, itemEvent.get(id) || null, pools, itemOrigin.get(id) || null])}`);
   }
   writeData(`Items_${String(b).padStart(2, "0")}`, lines.join("\n") + "\n");
 }
@@ -1169,19 +1197,19 @@ const orphanItems = [...itemSources.keys()].filter((id) => !items.has(id));
     const qlist = (set) => (set && set.size ? [...set].sort((a, b) => a - b).join(";") : null);
     lines.push(`N[${id}]=${luaRow([n.name, n.min, n.max, n.rank, encodeSpawns(n), zoneUi, n.sub || null, n.flags || null,
       nq && qlist(nq.starts), nq && qlist(nq.ends), npcEvent.get(id) || null,
-      npcTrainer.has(id) ? npcTrainer.get(id).list : null, npcTrainer.has(id) ? npcTrainer.get(id).kind : null])}`);
+      npcTrainer.has(id) ? npcTrainer.get(id).list : null, npcTrainer.has(id) ? npcTrainer.get(id).kind : null, npcOrigin.get(id) || null])}`);
   }
   writeData("Npcs", lines.join("\n") + "\n");
 }
 {
-  // O[id]={name, spawns, startsQuests, endsQuests, event}; objects with neither loot nor quests carry a name only
+  // O[id]={name, spawns, startsQuests, endsQuests, event, origin}; objects with neither loot nor quests carry a name only
   const lines = ["local O = WoogleData.objects"];
   const qlist = (set) => (set && set.size ? [...set].sort((a, b) => a - b).join(";") : null);
   const allIds = new Set([...objects.keys(), ...objectNames.keys()]);
   for (const id of [...allIds].sort((a, b) => a - b)) {
     const o = objects.get(id);
     const oq = objQuests.get(id);
-    lines.push(`O[${id}]=${luaRow([o ? o.name : objectNames.get(id), o ? encodeSpawns(o) : null, oq && qlist(oq.starts), oq && qlist(oq.ends), objEvent.get(id) || null])}`);
+    lines.push(`O[${id}]=${luaRow([o ? o.name : objectNames.get(id), o ? encodeSpawns(o) : null, oq && qlist(oq.starts), oq && qlist(oq.ends), objEvent.get(id) || null, objOrigin.get(id) || null])}`);
   }
   writeData("Objects", lines.join("\n") + "\n");
 }
@@ -1262,7 +1290,7 @@ const meta = {
   foreverBuild: FOREVER_BUILD,
   sources: ["cmangos/classic-db (GPLv3)", "Questie/QuestieDB data/Forever (GPLv3)", "wago.tools ItemSparse/Item/UiMap/Spell*/SkillLine* " + FOREVER_BUILD],
   pruning: { minChance: MIN_CHANCE, keepTop: KEEP_TOP, maxSources: Number.isFinite(MAX_SOURCES) ? MAX_SOURCES : 0, prunedPairs, longestContainerList: countedMax }, // maxSources 0 = no cap
-  counts: { items: items.size, itemsWithAnySource, dropPairs, directPairs, ...poolStats, npcs: npcs.size, npcWithSpawns, npcQuestieOnly, objects: objects.size, classicOnlyItems, orphanLootItems: orphanItems.length, itemsUsedInRecipes, itemsCrafted, npcForeverNew, objectNames: objectNames.size, ...recipeStats, ...questStats, ...vendorStats, ...questieStats, itemsSoldEmitted: itemsSold, ...sourceStats, ...eventStats, ...trainerStats },
+  counts: { items: items.size, itemsWithAnySource, dropPairs, directPairs, ...poolStats, npcs: npcs.size, npcWithSpawns, npcQuestieOnly, objects: objects.size, classicOnlyItems, orphanLootItems: orphanItems.length, itemsUsedInRecipes, itemsCrafted, npcForeverNew, objectNames: objectNames.size, ...recipeStats, ...questStats, ...vendorStats, ...questieStats, itemsSoldEmitted: itemsSold, ...sourceStats, ...eventStats, ...trainerStats, ...originStats },
 };
 writeData("Meta", `WoogleData.meta=${JSON.stringify(meta).replace(/"(\w+)":/g, "$1=").replace(/\[/g, "{").replace(/\]/g, "}")}\n`);
 

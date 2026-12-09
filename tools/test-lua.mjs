@@ -294,6 +294,53 @@ end
 check(headers >= 4 and showAll >= 1, "a header per kind found, Show all where there is more")
 check(SP.Rows(nil)[1].info and SP.Rows(S.All("zzzqqxx"))[1].info:find("Nothing found"), "hints when there is nothing to show")
 `);
+// ---- objects and spells (the Objects and Spells views): kinds, searches, trainers
+run(`
+local S, DB = Woogle.Search, Woogle.DB
+local function check(cond, msg) if not cond then error("objects and spells test: " .. msg, 2) end end
+-- an object's kind comes from what it holds
+check(DB.ObjectKind(1618) == "herb" and DB.ObjectKind(1617) == "herb", "Peacebloom and Silverleaf are herbs")
+check(DB.ObjectKind(1731) == "mining", "Copper Vein is a mining vein")
+check(DB.ObjectKind(2843) == "chest", "Battered Chest is a chest")
+check(DB.ObjectKind(68) == "quest", "Wanted Poster is a quest object: " .. tostring(DB.ObjectKind(68)))
+local herbs = S.FindObjects("", nil, "herb")
+check(#herbs > 20, "every herb, with an empty search: " .. #herbs)
+for _, r in ipairs(herbs) do check(r.entry.kind == "herb", "only herbs: " .. r.name) end
+local cv = S.FindObjects("copper vein", 10)
+check(cv[1] and cv[1].name == "Copper Vein" and cv[1].score == 3, "an object by name")
+check(#S.FindObjects("copper vein", 10, "herb") == 0, "the kind filters a name search")
+check(#S.FindObjects("1731") == 1 and S.FindObjects("1731")[1].name == "Copper Vein", "an object by id")
+local loot = DB.GetNpcLoot(1731, "objs")
+local ore = false
+for _, x in ipairs(loot) do if x.id == 2770 then ore = true end end
+check(ore, "Copper Vein gives Copper Ore")
+-- spells: trainer spells by class, recipes by profession
+local fb = DB.GetSpell(143)
+check(fb and fb.name == "Fireball" and fb.rank == "Rank 2" and fb.kind == "class" and fb.classId == 8 and fb.level == 6, "Fireball (Rank 2): mage, level 6")
+check(DB.SpellCategory(fb) == "Mage" and (fb.cost or 0) > 0 and fb.trained, "a trainer spell's class and cost")
+local silk = DB.GetSpell(3839)
+check(silk and silk.recipe and silk.kind == "profession" and DB.SpellCategory(silk) == "Tailoring", "Bolt of Silk Cloth is a tailoring recipe")
+local trainers = DB.SpellTrainers(3839)
+check(#trainers >= 3, "tailoring trainers teach it: " .. #trainers)
+for _, t in ipairs(trainers) do check(DB.GetTrainer(t.id).label == "Tailoring trainer" and t.cost >= 0, "a tailoring trainer") end
+local ranks = S.FindSpells("fireball", 50)
+check(#ranks >= 5 and ranks[1].name == "Fireball", "Fireball's ranks: " .. #ranks)
+local last = 0
+for _, r in ipairs(ranks) do
+  if r.name == "Fireball" then
+    check((r.entry.level or 0) >= last, "ranks in level order")
+    last = r.entry.level or 0
+  end
+end
+local mage = S.FindSpells("", nil, function(s) return s.kind == "class" and s.classId == 8 end)
+check(#mage > 50, "every mage spell: " .. #mage)
+check(S.FindSpells("|cff71d5ff|Hspell:143:0|h[Fireball]|h|r")[1].id == 143, "a spell link")
+-- the All search has spells and objects
+local a = S.All("peacebloom")
+check(#a.sections.object >= 1 and a.sections.object[1].name == "Peacebloom" and #a.sections.item >= 1, "Peacebloom: the herb and the item")
+local f = S.All("fireball")
+check(#f.sections.spell >= 5, "Fireball: its ranks")
+`);
 // ---- themes (UI/Theme.lua): presets, Custom as a copy, options on top of any theme
 run(`
 local T = Woogle.Theme

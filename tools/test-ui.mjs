@@ -860,8 +860,8 @@ local silkRow
 for _, line in ipairs(rowTexts()) do if line:find("^Bolt of Silk Cloth") then silkRow = line end end
 if not silkRow or not silkRow:find("Tailoring 125") then fail("the trainer teaches Bolt of Silk Cloth at Tailoring 125: " .. tostring(silkRow)) end
 for _, r in ipairs(visibleRows(F.sources)) do if strip(r.left._text):find("^Bolt of Silk Cloth") then click(r) break end end
-if strip(F.header.name._text) ~= "Bolt of Silk Cloth" then fail("a recipe row opens the item it makes: " .. strip(F.header.name._text)) end
--- Quests view: click an NPC in the Givers panel opens it; an object giver shows on the map
+if strip(F.header.name._text) ~= "Bolt of Silk Cloth" or strip(F.search.Instructions._text) ~= "Spell or recipe name" then fail("a trainer's spell row opens it in Spells: " .. strip(F.header.name._text)) end
+-- Quests view: click an NPC in the Givers panel opens it; an object giver opens in Objects
 UI.OpenQuests("176")
 local givers = details().giv.rows
 local poster, dughan
@@ -870,9 +870,16 @@ for _, r in ipairs(givers) do
   if name:find("^Wanted Poster") then poster = r end
   if name:find("^Marshal Dughan") then dughan = r end
 end
-poster._scripts.OnClick(poster, "LeftButton")
 poster._scripts.OnClick(poster, "RightButton")
-if strip(F.header.name._text) ~= 'WANTED: "Hogger" Group' then fail("clicking an object giver stays on the quest") end
+if strip(F.header.name._text) ~= 'WANTED: "Hogger" Group' then fail("right-clicking an object giver stays on the quest") end
+poster._scripts.OnClick(poster, "LeftButton")
+if not strip(F.header.name._text):find("^Wanted Poster") or not strip(F.header.info._text):find("Quest object") then
+  fail("clicking an object giver opens it in Objects: " .. strip(F.header.name._text) .. " / " .. strip(F.header.info._text))
+end
+F.back._scripts.OnClick(F.back)
+if strip(F.header.name._text) ~= 'WANTED: "Hogger" Group' then fail("back from Objects to the quest: " .. strip(F.header.name._text)) end
+givers = details().giv.rows
+for _, r in ipairs(givers) do if strip(r.left._text):find("^Marshal Dughan") then dughan = r end end
 dughan._scripts.OnClick(dughan, "RightButton")
 if strip(F.header.name._text) ~= 'WANTED: "Hogger" Group' then fail("right-click a quest giver without menus pins it, staying here") end
 dughan._scripts.OnClick(dughan, "LeftButton")
@@ -1879,6 +1886,153 @@ do
   if F._shown then fail("closing Woogle alone closes it") end
   F:Show()
   SettingsPanel = savedPanel
+end
+
+-- 40. Objects and Spells views: browse chests, herbs and veins by kind, what one holds and where;
+-- a spell's trainers, recipe and ranks; clicks from other views open them; the All page has both
+do
+  local OB, SB
+  for _, b in ipairs(F.viewButtons) do if b.view == "objects" then OB = b elseif b.view == "spells" then SB = b end end
+  if not OB or strip(OB._text) ~= "Objects" or not SB or strip(SB._text) ~= "Spells" then fail("Objects and Spells view buttons") end
+  local function choose(dd, label)
+    for _ = 1, 40 do if strip(dd._text) == label then return end dd._scripts.OnClick(dd) end
+    fail("filter never reads " .. label .. ": " .. strip(dd._text))
+  end
+  local function results() local out = {} for _, r in ipairs(visibleRows(F.results)) do out[#out + 1] = strip(r.left._text) end return out end
+  OB._scripts.OnClick(OB)
+  local OF = F.objectFilters
+  if not OF or not OF._shown or strip(F.search.Instructions._text) ~= "Chest, herb, vein or object" then fail("the Objects sidebar") end
+  -- Herbs: every herb with nothing typed
+  setSearch("")
+  choose(OF.kind, "Herbs")
+  local herbs = results()
+  if #herbs < 10 or not strip(OF.count._text):find("objects") then fail("Herbs lists herbs: " .. #herbs .. " / " .. strip(OF.count._text)) end
+  for _, id in ipairs({ 1618 }) do if Woogle.DB.ObjectKind(id) ~= "herb" then fail("Peacebloom is a herb") end end
+  -- a name: Copper Vein, under Mining veins; several share the name, each says where
+  choose(OF.kind, "Mining veins")
+  setSearch("copper vein")
+  local veins = results()
+  if #veins < 2 or not veins[1]:find("^Copper Vein ") then fail("Copper Veins with their places: " .. table.concat(veins, " / ")) end
+  hover(visibleRows(F.results)[1])
+  click(visibleRows(F.results)[1])
+  if not strip(F.header.name._text):find("^Copper Vein") or not strip(F.header.info._text):find("Mining") then fail("a vein's header: " .. strip(F.header.info._text)) end
+  if not tab("oloot") or not tab("ospawns") then fail("Contains and Spawns tabs") end
+  clickTab("oloot")
+  local ore = false
+  for _, line in ipairs(rowTexts()) do if line:find("^Copper Ore") then ore = true end end
+  if not ore then fail("Copper Vein holds Copper Ore: " .. table.concat(rowTexts(), " / ")) end
+  hover(visibleRows(F.sources)[1])
+  clickTab("ospawns")
+  local spawnRows = visibleRows(F.sources)
+  if #spawnRows < 1 or not strip(F.sourceNote._text):find("places") then fail("Spawns: a row per zone") end
+  hover(spawnRows[1])
+  click(spawnRows[1])
+  -- Back from an item it holds returns to the vein
+  clickTab("oloot")
+  for _, r in ipairs(visibleRows(F.sources)) do if strip(r.left._text):find("^Copper Ore") then click(r) break end end
+  if strip(F.header.name._text) ~= "Copper Ore" then fail("an item it holds opens in Items") end
+  F.back._scripts.OnClick(F.back)
+  if not strip(F.header.name._text):find("^Copper Vein") or not OF._shown then fail("Back returns to the vein: " .. strip(F.header.name._text)) end
+  choose(OF.kind, "All objects")
+  -- from another view: the Zones view's gathering rows and Items' Contained in open in Objects
+  UI.Open("copper ore")
+  clickTab("objs")
+  local objRow = visibleRows(F.sources)[1]
+  objRow._scripts.OnClick(objRow, "RightButton") -- the map; stays here
+  if strip(F.header.name._text) ~= "Copper Ore" then fail("right-click an object row stays") end
+  click(objRow)
+  if not OF._shown or not strip(F.header.name._text):find("Vein") then fail("Contained in: an object opens in Objects: " .. strip(F.header.name._text)) end
+  F.back._scripts.OnClick(F.back)
+
+  -- Spells: a class's spells in level order; Fireball's ranks; trainers
+  SB._scripts.OnClick(SB)
+  local SF = F.spellFilters
+  if not SF or not SF._shown or OF._shown or strip(F.search.Instructions._text) ~= "Spell or recipe name" then fail("the Spells sidebar") end
+  setSearch("")
+  choose(SF.kind, "Mage")
+  local mage = results()
+  if #mage < 10 or not strip(SF.count._text):find("spells") then fail("Mage spells: " .. #mage) end
+  choose(SF.kind, "All spells")
+  setSearch("fireball")
+  local ranks = results()
+  if #ranks < 5 or not ranks[1]:find("^Fireball %(Rank") then fail("Fireball's ranks: " .. table.concat(ranks, " / ")) end
+  if strip(F.header.name._text):find("Fireball") and F.header._shown then fail("ranks share a name: nothing selected") end
+  hover(visibleRows(F.results)[2])
+  click(visibleRows(F.results)[2])
+  if not strip(F.header.name._text):find("^Fireball %(Rank") or not strip(F.header.info._text):find("Mage") then fail("a rank's header: " .. strip(F.header.info._text)) end
+  hover(F.header)
+  clickTab("strainers")
+  local tr = visibleRows(F.sources)
+  if #tr < 2 or not strip(F.sourceNote._text):find("trainers") then fail("Fireball's trainers: " .. #tr) end
+  click(tr[1])
+  if not F.npcFilters._shown or not strip(F.header.info._text):find("Mage trainer") then
+    fail("a trainer row opens the NPC: " .. strip(F.header.name._text) .. " / " .. strip(F.header.info._text))
+  end
+  F.back._scripts.OnClick(F.back)
+  if not SF._shown or not strip(F.header.name._text):find("^Fireball") then fail("Back to the spell") end
+  -- a recipe: what it makes, reagents, the trainers
+  setSearch("bolt of silk cloth")
+  if not strip(F.header.name._text):find("^Bolt of Silk Cloth") then fail("one name selects it: " .. strip(F.header.name._text)) end
+  clickTab("srecipe")
+  local recipe = rowTexts()
+  if not recipe[1] or not recipe[1]:find("^Bolt of Silk Cloth .*makes") or not table.concat(recipe, " / "):find("Silk Cloth | 4 | reagent") then
+    fail("the recipe tab: " .. table.concat(recipe, " / "))
+  end
+  -- SoD and New recipes say so in the sidebar (as quests do)
+  setSearch("occult poison")
+  local occult = results()
+  if not occult[1] or not occult[1]:find("^Occult Poison.* SoD$") then fail("a SoD recipe is marked: " .. table.concat(occult, " / ")) end
+  setSearch("acolyte's silvered chain leggings")
+  local acolyte = results()
+  if not acolyte[1] or not acolyte[1]:find(" New$") then fail("a recipe new in Forever is marked: " .. table.concat(acolyte, " / ")) end
+  if not strip(F.header.name._text):find("New in Forever$") then fail("the header says New in Forever: " .. strip(F.header.name._text)) end
+  -- Hide SoD (shared with Created By's checkbox) leaves SoD recipes out
+  setSearch("occult poison")
+  local cb = SF.hideSoD
+  cb:SetChecked(true) cb._scripts.OnClick(cb)
+  if #results() ~= 0 then fail("Hide SoD hides Occult Poison: " .. table.concat(results(), " / ")) end
+  setSearch("instant poison")
+  if #results() < 3 then fail("Hide SoD keeps the other poisons") end
+  cb:SetChecked(false) cb._scripts.OnClick(cb)
+  setSearch("occult poison")
+  if #results() == 0 then fail("unticked, Occult Poison is back") end
+  -- items, NPCs and objects carry the marks too; Hide SoD works on the Items sidebar
+  UI.Open("occult poison")
+  local function itemResults() local out = {} for _, r in ipairs(visibleRows(F.results)) do out[#out + 1] = strip(r.left._text) end return out end
+  local found = itemResults()
+  if not found[1] or not found[1]:find("^Occult Poison I SoD$") then fail("a SoD item in the Items sidebar: " .. table.concat(found, " / ")) end
+  if not F.itemFilters or not F.itemFilters._shown then fail("the Items sidebar's Hide SoD") end
+  local icb = F.itemFilters.hideSoD
+  icb:SetChecked(true) icb._scripts.OnClick(icb)
+  if #itemResults() ~= 0 then fail("Hide SoD hides both Occult Poisons") end
+  UI.Open("poison")
+  for _, name in ipairs(itemResults()) do if name:find("SoD$") then fail("Hide SoD hides SoD items: " .. name) end end
+  if #itemResults() < 1 then fail("Hide SoD keeps other poisons in Items") end
+  UI.Open("226374") -- an id still finds it
+  if not strip(F.header.name._text):find("^Occult Poison I.*SoD: may not be in Forever") then fail("a SoD item's header: " .. strip(F.header.name._text)) end
+  icb:SetChecked(false) icb._scripts.OnClick(icb)
+  UI.OpenNpcs("242554")
+  if not strip(visibleRows(F.results)[1].left._text):find("^Jorn New") or not strip(F.header.name._text):find("New in Forever") then
+    fail("an NPC new in Forever: " .. strip(visibleRows(F.results)[1].left._text) .. " / " .. strip(F.header.name._text))
+  end
+  UI.OpenNpcs("hogger")
+  if strip(visibleRows(F.results)[1].left._text):find("New") then fail("a Classic NPC has no mark") end
+  -- /woogle spell and /woogle object; the All page has both kinds
+  SlashCmdList.WOOGLE("object peacebloom")
+  if not OF._shown or F.search:GetText() ~= "peacebloom" then fail("/woogle object <name>") end
+  SlashCmdList.WOOGLE("spell frost armor")
+  if not SF._shown or F.search:GetText() ~= "frost armor" then fail("/woogle spell <name>") end
+  local res = Woogle.Search.All("peacebloom")
+  if #res.sections.object == 0 then fail("All: objects") end
+  UI.OpenAll("peacebloom")
+  local P = F.searchPage
+  local objRes
+  for _, b in ipairs(P.rows) do if b._shown and b.row and b.row.entry and b.row.entry.kind == "object" then objRes = b end end
+  if not objRes or not strip(objRes.context._text):find("Herb") then fail("an object on the All page: " .. (objRes and strip(objRes.context._text) or "none")) end
+  hover(objRes)
+  objRes._scripts.OnClick(objRes, "LeftButton")
+  if P._shown or not OF._shown or not strip(F.header.name._text):find("^Peacebloom") then fail("an object result opens in Objects") end
+  F.viewButtons[1]._scripts.OnClick(F.viewButtons[1])
 end
 
 -- 8. empty recorder message

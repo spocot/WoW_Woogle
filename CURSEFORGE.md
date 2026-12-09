@@ -12,7 +12,7 @@ Search any item, quest, mob or vendor: who drops it, who sells it, where to find
 
 ### Search everything
 
-The **All** button (or `/woogle <text>`) is one search box across everything: items, quests, NPCs, zones and your lists. The top results come first, mixed across kinds (exact names lead), then a section per kind with **Show all** to open that view on the same search. Click a result to open it in its own view; Back brings you back to the results. **I'm Feeling Lucky** (or `/woogle lucky <text>`) opens the top result straight away.
+The **All** button (or `/woogle <text>`) is one search box across everything: items, quests, NPCs, spells, objects, zones and your lists. The top results come first, mixed across kinds (exact names lead), then a section per kind with **Show all** to open that view on the same search. Click a result to open it in its own view; Back brings you back to the results. **I'm Feeling Lucky** (or `/woogle lucky <text>`) opens the top result straight away.
 
 ### Items
 
@@ -28,13 +28,15 @@ Search by name, any part of a word (`thick clam` finds *Thick-shelled Clam*), an
 - **Created By** and **Used In**: the recipes that make the item and the recipes it is a reagent for, with profession and skill level.
 - **Quests**: quests the item starts, is needed for, or is a reward of.
 
-Click a mob, object or vendor to pin it on the world map; the Dist column shows how far away the nearest one is. Items, mobs, vendors and quests that exist only during a world event (Hallow's End, the Darkmoon Faire, invasions) are labelled with it. Item tooltips also show the top drop sources and vendors, or where an item is fished or found.
+Items, NPCs, objects, quests and recipes that are not in Classic are marked **New** wherever they are listed; Season of Discovery recipes, and items only they make, are marked **SoD** (they are in the client's data, but most are not in Forever). **Hide SoD** above the item results (also on Created By and in the Spells view; one setting) leaves them out.
+
+Click a mob or vendor to open it in the NPCs view and an object in the Objects view (right-click either to pin it on the world map); the Dist column shows how far away the nearest one is. Items, mobs, vendors and quests that exist only during a world event (Hallow's End, the Darkmoon Faire, invasions) are labelled with it. Item tooltips also show the top drop sources and vendors, or where an item is fished or found.
 
 ### Quests
 
 Search quests by name or id, or switch the sidebar to **My quest log**: your log grouped like the game's, searchable on its own and filtered by zone and status (ready to turn in, in progress). **Only next in chain** (here, and on every quest list: a zone's, an item's, an NPC's) hides quests you have completed and quests whose earlier steps you haven't done, leaving what you can pick up now. Each quest shows its level, required level, side, zone and text, and lays everything else out in one grid:
 
-- **Objectives**: mobs to kill, objects to use and items to collect (click to pin or look up).
+- **Objectives**: mobs to kill, objects to use and items to collect (click to open or look up; right-click a mob or object for the map).
 - **Givers**: who starts and who ends the quest.
 - **Rewards**: items, choices, money and reputation.
 - **Chain**: every step of the quest's chain in order, with level and required level, your step highlighted ("2nd of 7") and side quests indented. Quests outside a chain show what comes before and after them.
@@ -45,11 +47,19 @@ Quests you have completed get a check mark, quests in your log a grey ?, and que
 
 ### NPCs
 
-Search any NPC by name or by title ("mage trainer"), or pick Vendors, Trainers, Quest givers or Rares & elites to list them nearest first. Each NPC shows its level, location, distance and faction, and tabs for what it **drops**, is **skinned** or **pickpocketed** for, **sells** (with prices and stock), **trains** (every spell with rank, required level and skill, and cost) and the **quests** it starts, ends or is the objective of (the ones that have you kill it). Click the header to pin it on the map. Click any NPC in another list (a drop source, a vendor, a quest giver) to open it here, or right-click it and pick **Show on map** to pin it instead; click a recipe taught by trainers in Created By to list them, nearest first.
+Search any NPC by name or by title ("mage trainer"), or pick Vendors, Trainers, Quest givers or Rares & elites to list them nearest first. Each NPC shows its level, location, distance and faction, and tabs for what it **drops**, is **skinned** or **pickpocketed** for, **sells** (with prices and stock), **trains** (every spell with rank, required level and skill, and cost; click one to open it in Spells) and the **quests** it starts, ends or is the objective of (the ones that have you kill it). Click the header to pin it on the map. Click any NPC in another list (a drop source, a vendor, a quest giver) to open it here, or right-click it and pick **Show on map** to pin it instead; click a recipe taught by trainers in Created By to list them, nearest first.
 
 ### Zones
 
-Pick a zone, or a dungeon or raid, to see everything in it. The list runs from the lowest level up, with the zone you are in at the top, and can be narrowed to zones, dungeons and raids, or cities and battlegrounds. Each zone shows its level range and tabs for its **quests** (where each one starts; completed ones, the other faction's, and later steps of chains you haven't reached can be hidden), **mobs** (with rank and distance), **NPCs** (vendors, trainers, flight masters, quest givers), **gathering** (herbs, veins and chests) and **fishing**. Click a mob or NPC to open it in the NPCs view, and right-click it to show it on the map or put it on a list; click a quest to open it, or a herb, vein or chest to see where it spawns. `/woogle zone` opens the zone you are in.
+Pick a zone, or a dungeon or raid, to see everything in it. The list runs from the lowest level up, with the zone you are in at the top, and can be narrowed to zones, dungeons and raids, or cities and battlegrounds. Each zone shows its level range and tabs for its **quests** (where each one starts; completed ones, the other faction's, and later steps of chains you haven't reached can be hidden), **mobs** (with rank and distance), **NPCs** (vendors, trainers, flight masters, quest givers), **gathering** (herbs, veins and chests) and **fishing**. Click a mob or NPC to open it in the NPCs view, and right-click it to show it on the map or put it on a list; click a quest to open it, or a herb, vein or chest to open it in the Objects view. `/woogle zone` opens the zone you are in.
+
+### Objects
+
+Every chest, container, herb, mining vein and quest object in the world, browsable on its own: pick **Containers**, **Herbs**, **Mining veins** or **Quest objects** to list them all, nearest first, or search by name (objects that share a name, like *Battered Chest*, say where each one is). Each object shows what it **contains** (with chances, and your own rates from My Loot), where it **spawns** (each zone with its number of spawn points and the nearest one's distance; click one to pin them on that zone's map) and the **quests** it starts, ends or is used in. Click the header to pin it on the map, or right-click it for your loot from it in My Loot. A herb, vein or chest in any other list (an item's Contained in, a zone's gathering, a quest's objectives) opens here. `/woogle object [name]` opens it.
+
+### Spells
+
+Every spell trainers teach and every profession recipe, searchable by name: pick a class, a profession, riding or pet training to list them all in the order you learn them. Recipes added in WoW: Forever are marked **New**, and Season of Discovery recipes (in the client data, but mostly not in Forever) **SoD**; **Hide SoD** leaves those out. Each spell shows the **trainers** who teach it (with cost, level, zone and distance; click one to open it in NPCs), for a recipe what it **makes**, its **reagents** and the recipe item that teaches it, and the **quests** whose reward teaches it. Hover the header for the game's own tooltip, shift-click it to link the spell. `/woogle spell [name]` opens it.
 
 ### Lists
 
@@ -78,12 +88,14 @@ Options > AddOns > Woogle (or `/woogle options`):
 ### Commands
 
 - `/woogle` (or `/woo`): open or close the window
-- `/woogle <text>`: search everything (the All page); an item or quest link opens it directly
+- `/woogle <text>`: search everything (the All page); an item, quest or spell link opens it directly
 - `/woogle lucky <text>`: open the top result
 - `/woogle item <item>`: open the Items view on an item
 - `/woogle quest <name or id>`: open a quest
 - `/woogle npc <name or title>`: open the NPCs view
 - `/woogle zone [name]`: open the Zones view (without a name: the zone you are in)
+- `/woogle object [name]`: open the Objects view (chests, containers, herbs, veins, quest objects)
+- `/woogle spell [name]`: open the Spells view (trainer spells and recipes)
 - `/woogle loot [mob]`: open My Loot
 - `/woogle lists`: open your lists; `/woogle add <link>`: put an item or quest on your active list
 - `/woogle chat <item>` and `/woogle chat quest <name>`: print to chat

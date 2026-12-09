@@ -191,7 +191,8 @@ function DB.GetItem(id)
            hasFished = row[19] ~= nil or recHas(id, "fish"), hasFoundIn = row[20] ~= nil, hasContents = row[21] ~= nil,
            hasDisenchant = row[22] ~= nil and data.disenchant[row[22]] ~= nil, hasDisenchantedFrom = row[23] ~= nil,
            event = row[24], eventName = row[24] and DB.GetEventName(row[24]) or nil,
-           hasPool = row[25] ~= nil } -- a world drop: in loot pools many mobs share (DB.GetItemPools)
+           hasPool = row[25] ~= nil, -- a world drop: in loot pools many mobs share (DB.GetItemPools)
+           isNewInForever = row[26] == 2, isSoD = row[26] == 1 }
 end
 
 -- A world event's name ("Hallow's End"), or nil.
@@ -1208,7 +1209,7 @@ function DB.GetNpc(id)
   return { id = id, name = row[1], minLevel = row[2], maxLevel = row[3], rank = row[4], rankName = DB.RANK[row[4]] or "",
            spawns = spawns, recordedSpawns = recordedOnlySpawns, instances = instances, zoneUiMap = row[6], subName = row[7], flags = flags,
            friendlyAlliance = flags % 2 == 1, friendlyHorde = math.floor(flags / 2) % 2 == 1, hasNpcFunction = math.floor(flags / 4) % 2 == 1,
-           event = row[11], eventName = DB.GetEventName(row[11]) }
+           event = row[11], eventName = DB.GetEventName(row[11]), isNewInForever = row[14] == 2 }
 end
 
 -- True when the player can reasonably farm this NPC (hostile to them, no vendor/trainer role).
@@ -1340,7 +1341,7 @@ function DB.GetObject(id)
     if rs then spawns, recordedOnlySpawns = rs, true end
   end
   return { id = id, name = row[1], spawns = spawns, recordedSpawns = recordedOnlySpawns, instances = instances,
-           event = row[5], eventName = DB.GetEventName(row[5]) }
+           event = row[5], eventName = DB.GetEventName(row[5]), isNewInForever = row[6] == 2 }
 end
 
 function DB.GetInstance(areaId)
@@ -1835,6 +1836,165 @@ function DB.ObjectHasLoot(id)
     end
   end
   return lootObjects[id] == true
+end
+
+---------------------------------------------------------------- the Objects and Spells views
+-- What an object is, from what it holds: "herb" or "mining" when most of its loot (by chance, not
+-- counting quest-only items) is herbs or ore and stone (trade goods subclass 9 / 7) and its name
+-- is not a container's ("chest", ...), "chest" (a container) for any other loot, "quest" when it holds only quest items or starts,
+-- ends or is used in quests. Objects with none of that (a name only) are left out. Built once over
+-- item field 8, the objects and the quest objectives.
+DB.OBJECT_KINDS = { herb = "Herb", mining = "Mining", chest = "Container", quest = "Quest object" }
+DB.CHEST_WORDS = { "chest", "crate", "box", "locker", "trunk", "coffer", "cache", "barrel", "strongbox", "stash", "sack" }
+local objectList
+local function buildObjectList()
+  local sums, questLoot = {}, {} -- sums[objId] = { herb, ore, other } chance totals
+  for itemId, row in pairs(data.items) do
+    if row[8] then
+      local k = row[3] == 7 and (row[4] == 9 and 1 or row[4] == 7 and 2) or 3
+      for token in gmatch(row[8], "[^;]+") do
+        local o, ch, fl = token:match("^(%d+):([%d%.%?]*)(%a*)$")
+        o = tonumber(o)
+        if o and fl:find("q") then questLoot[o] = true
+        elseif o then
+          local s = sums[o]
+          if not s then s = { 0, 0, 0 } sums[o] = s end
+          s[k] = s[k] + (tonumber(ch) or 1)
+        end
+      end
+    end
+  end
+  if not objectiveIndex then buildObjectiveIndex() end
+  objectList = { list = {}, byId = {} }
+  for id, row in pairs(data.objects) do
+    local kind
+    local s = sums[id]
+    if s then
+      local lname = string.lower(row[1] or "")
+      local chestName = false
+      for _, w in ipairs(DB.CHEST_WORDS) do if lname:find(w, 1, true) then chestName = true break end end
+      kind = chestName and "chest" or (s[1] > s[2] + s[3]) and "herb" or (s[2] > s[1] + s[3]) and "mining" or "chest"
+    elseif questLoot[id] or row[3] or row[4] or objectiveIndex.object[id] then
+      kind = "quest"
+    end
+    if kind and type(row[1]) == "string" and row[1] ~= "" then
+      local e = { id = id, name = row[1], lname = string.lower(row[1]), kind = kind, isNewInForever = row[6] == 2 }
+      objectList.list[#objectList.list + 1] = e
+      objectList.byId[id] = e
+    end
+  end
+  table.sort(objectList.list, function(a, b) if a.lname ~= b.lname then return a.lname < b.lname end return a.id < b.id end)
+end
+-- Every object with loot or a quest: { { id, name, lname, kind, isNewInForever }, ... } by name (shared: don't modify)
+function DB.GetObjects()
+  if not objectList then buildObjectList() end
+  return objectList.list
+end
+function DB.ObjectKind(id)
+  if not objectList then buildObjectList() end
+  local e = objectList.byId[id]
+  return e and e.kind
+end
+
+-- Every spell Woogle knows: what trainers teach (WoogleData.spellNames) and every recipe.
+-- { { id, name, rank, lname, kind = "class"|"profession"|"riding"|"pet"|"other", classId, skillLine,
+--     level = lowest required level, cost = lowest training cost, skillValue = lowest required skill
+--     (trainer spells), trained = taught by a trainer, recipe = a recipe, learnAt = its skill,
+--     isSoD = a Season of Discovery recipe }, ... }
+--     by name, then level
+DB.SPELL_KIND_NAMES = { riding = "Riding", pet = "Pet training", other = "Other" }
+local spellList
+local function buildSpellList()
+  spellList = { list = {}, byId = {} }
+  local codes = {} -- [trainer list id] = its trainers' kind code (DB.GetTrainer)
+  for _, row in pairs(data.npcs) do
+    if row[12] and row[13] and not codes[row[12]] then codes[row[12]] = row[13] end
+  end
+  local function entry(id, name)
+    local e = spellList.byId[id]
+    if not e then
+      e = { id = id, name = name, lname = string.lower(name) }
+      spellList.byId[id] = e
+      spellList.list[#spellList.list + 1] = e
+    end
+    return e
+  end
+  for listId, list in pairs(data.trainerLists) do
+    local code = codes[listId] or ""
+    local k, arg = code:sub(1, 1), tonumber(code:sub(2))
+    for spell, cost, lvl, rest in gmatch(list, "(%d+):(%d+):(%d+)([^;]*)") do
+      spell, cost, lvl = tonumber(spell), tonumber(cost), tonumber(lvl)
+      local sn = data.spellNames[spell]
+      local e = entry(spell, sn and sn[1] or ("Spell " .. spell))
+      if sn and sn[2] and sn[2] ~= "" then e.rank = sn[2] end
+      e.trained = true
+      local sk, skv = rest:match("^:(%d+):(%d+)")
+      sk, skv = tonumber(sk), tonumber(skv)
+      if skv and (not e.skillValue or skv < e.skillValue) then e.skillValue = skv end
+      if k == "c" then e.kind, e.classId = "class", arg
+      elseif sk or k == "t" then e.kind, e.skillLine = "profession", sk or arg
+      elseif not e.kind then e.kind = k == "m" and "riding" or k == "p" and "pet" or "other" end
+      if not e.level or lvl < e.level then e.level = lvl end
+      if not e.cost or cost < e.cost then e.cost = cost end
+    end
+  end
+  for id, row in pairs(data.recipes) do
+    local e = entry(id, row[1])
+    e.recipe, e.kind, e.skillLine = true, "profession", row[2]
+    e.learnAt = (row[3] and row[3] ~= 0) and row[3] or nil
+    e.isSoD = row[10] == 1 or nil -- a Season of Discovery recipe (likely not in Forever)
+  end
+  table.sort(spellList.list, function(a, b)
+    if a.lname ~= b.lname then return a.lname < b.lname end
+    if (a.level or 0) ~= (b.level or 0) then return (a.level or 0) < (b.level or 0) end
+    return a.id < b.id
+  end)
+end
+-- Every spell (shared: don't modify); one by id (or nil)
+function DB.GetSpells()
+  if not spellList then buildSpellList() end
+  return spellList.list
+end
+function DB.GetSpell(id)
+  if not spellList then buildSpellList() end
+  return id and spellList.byId[id] or nil
+end
+-- What a spell belongs to: its class, its profession, "Riding", "Pet training"
+function DB.SpellCategory(s)
+  if not s then return "" end
+  if s.kind == "class" then return DB.CLASS_NAMES[s.classId] or "Class" end
+  if s.kind == "profession" then return s.skillLine and DB.GetProfessionName(s.skillLine) or "Profession" end
+  return DB.SPELL_KIND_NAMES[s.kind] or ""
+end
+
+-- Who teaches a spell, with what it costs there: { { id = npcId, cost, level }, ... } by NPC id
+function DB.SpellTrainers(spellId)
+  local out = {}
+  local needle, prefix = ";" .. spellId .. ":", spellId .. ":"
+  for _, npcId in ipairs(DB.TrainersOf(spellId)) do
+    local list = data.trainerLists[data.npcs[npcId][12]]
+    local p = list:sub(1, #prefix) == prefix and 1 or ((list:find(needle, 1, true) or 0) + 1)
+    local cost, lvl = list:match("^%d+:(%d+):(%d+)", p)
+    out[#out + 1] = { id = npcId, cost = tonumber(cost) or 0, level = tonumber(lvl) or 0 }
+  end
+  return out
+end
+
+-- Quests whose reward casts or teaches the spell (quest field 23), by id
+local spellQuests
+function DB.QuestsForSpell(spellId)
+  if not spellQuests then
+    spellQuests = {}
+    for qid, row in pairs(data.quests) do
+      local s = row[23]
+      if s and s ~= 0 then
+        spellQuests[s] = spellQuests[s] or {}
+        table.insert(spellQuests[s], qid)
+      end
+    end
+    for _, l in pairs(spellQuests) do table.sort(l) end
+  end
+  return spellQuests[spellId] or {}
 end
 
 -- The zone you are in (a key for DB.GetZone), or nil: your map, else an instance named like the

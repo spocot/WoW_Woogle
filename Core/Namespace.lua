@@ -31,6 +31,8 @@ WoogleData.disenchant = WoogleData.disenchant or {} -- [disenchantId] = {descrip
 -- [poolId] = {label, minMobLevel, maxMobLevel, "itemId:chance[q][xmin[-max]];...", "npcId:gate[xRolls][q];..."}
 -- (chance per roll and gate in percent; a mob's chance = gate * (1 - (1 - chance)^rolls)).
 -- items 25 pools "poolId:chance[q];..." (the pools an item is in; item field 7 drops leaves pools out)
+-- items 26, npcs 14, objects 6 origin: 2 new in WoW: Forever (not in Classic), 1 Season of Discovery (items
+-- only: made or taught only by SoD recipes), nil Classic
 WoogleData.pools = WoogleData.pools or {}
 
 ns.name = ADDON

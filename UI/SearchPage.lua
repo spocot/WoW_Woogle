@@ -1,4 +1,4 @@
--- The All page: one search box across items, quests, NPCs, zones and your lists (Search.All), a
+-- The All page: one search box across items, quests, NPCs, spells, objects, zones and your lists (Search.All), a
 -- la a web search: a big box with "Woogle Search" and "I'm Feeling Lucky", then the top results
 -- mixed across kinds, then a section per kind with a "Show all" link into that kind's view.
 -- The window (UI/Window.lua, SearchView) creates it, shows it over its body and sets the callbacks.
@@ -8,8 +8,10 @@ ns.SearchPage = SearchPage
 
 SearchPage.ROW_H = 20
 SearchPage.SECTION_ROWS = 5 -- rows per section; the rest behind "Show all"
-SearchPage.KIND_LABEL = { item = "Items", quest = "Quests", npc = "NPCs", zone = "Zones", list = "Your lists" }
+SearchPage.KIND_LABEL = { item = "Items", quest = "Quests", npc = "NPCs", spell = "Spells", object = "Objects",
+                          zone = "Zones", list = "Your lists" }
 SearchPage.KIND_TAG = { item = "|cff66b3ffItem|r", quest = "|cffffd100Quest|r", npc = "|cffff8060NPC|r",
+                        spell = "|cffb48cffSpell|r", object = "|cffd0b070Object|r",
                         zone = "|cff7fc97fZone|r", list = "|cffc0a0ffList|r" }
 
 -- The rows the page shows for a Search.All result: { header = text } | { entry = e } |
@@ -17,7 +19,7 @@ SearchPage.KIND_TAG = { item = "|cff66b3ffItem|r", quest = "|cffffd100Quest|r", 
 function SearchPage.Rows(res)
   local rows = {}
   if not res or not res.query or res.query:match("^%s*$") then
-    rows[1] = { info = "Search items, quests, NPCs, zones and your lists all at once." }
+    rows[1] = { info = "Search items, quests, NPCs, spells, objects, zones and your lists all at once." }
     rows[2] = { info = "Enter searches; I'm Feeling Lucky opens the top result." }
     return rows
   end
@@ -207,7 +209,7 @@ function SearchPage.Create(parent)
   box:SetSize(380, 26)
   box:SetPoint("TOP", P.title, "BOTTOM", 0, -10)
   box:SetAutoFocus(false)
-  if box.Instructions then box.Instructions:SetText("Search items, quests, NPCs, zones and lists") end
+  if box.Instructions then box.Instructions:SetText("Search items, quests, NPCs, spells, objects, zones and lists") end
   box:HookScript("OnTextChanged", boxChanged)
   box:SetScript("OnEnterPressed", function(self) P.pending = nil SearchPage.Search(self:GetText()) self:ClearFocus() end)
   box:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)

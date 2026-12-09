@@ -4,6 +4,8 @@
 -- /woogle chat <item name | link | id>          prints where an item comes from
 -- /woogle npc <name or title>                   opens the NPCs view
 -- /woogle zone [name]                           opens the Zones view (no name: the zone you are in)
+-- /woogle object [name]                         opens the Objects view (chests, herbs, veins)
+-- /woogle spell [name]                          opens the Spells view (trainer spells, recipes)
 -- /woogle lists [name]                          opens the Lists view (your lists, Core/Lists.lua)
 -- /woogle add <item or quest link, item id or name>  puts it on your active list
 -- /woogle stats                               data counts
@@ -300,7 +302,7 @@ end
 local function handler(input)
   input = (input or ""):gsub("^%s+", ""):gsub("%s+$", "")
   if input == "help" then
-    msg("usage: /woogle <text> searches everything (items, quests, NPCs, zones, lists)  |  /woogle lucky <text> opens the top result  |  /woogle item <name|link|id> opens Items  |  /woogle loot [mob] opens My Loot  |  /woogle quest <name> opens Quests  |  /woogle npc <name> opens NPCs  |  /woogle zone [name] opens Zones (your zone without a name)  |  /woogle lists opens your lists  |  /woogle add <link> puts an item or quest on your active list  |  /woogle chat <query> or chat quest <name> prints to chat  |  /woogle stats  |  /woogle recorder  |  /woogle minimap shows or hides the minimap button  |  /woogle reset restores the window's default size and position  |  /woogle options opens the options  |  /woogle sync shows what other players shared")
+    msg("usage: /woogle <text> searches everything (items, quests, NPCs, spells, objects, zones, lists)  |  /woogle lucky <text> opens the top result  |  /woogle item <name|link|id> opens Items  |  /woogle loot [mob] opens My Loot  |  /woogle quest <name> opens Quests  |  /woogle npc <name> opens NPCs  |  /woogle zone [name] opens Zones (your zone without a name)  |  /woogle object [name] opens Objects (chests, herbs, veins)  |  /woogle spell [name] opens Spells  |  /woogle lists opens your lists  |  /woogle add <link> puts an item or quest on your active list  |  /woogle chat <query> or chat quest <name> prints to chat  |  /woogle stats  |  /woogle recorder  |  /woogle minimap shows or hides the minimap button  |  /woogle reset restores the window's default size and position  |  /woogle options opens the options  |  /woogle sync shows what other players shared")
     return
   end
   local syncArgs = input:match("^sync%s*(.*)$")
@@ -363,6 +365,16 @@ local function handler(input)
   local zoneQuery = input == "zone" and "" or input:match("^zone%s+(.+)$")
   if zoneQuery then
     if ns.UI and ns.UI.OpenZones then ns.UI.OpenZones(zoneQuery) else msg("the window is not available") end
+    return
+  end
+  local objectQuery = (input == "object" or input == "objects") and "" or input:match("^objects?%s+(.+)$")
+  if objectQuery then
+    if ns.UI and ns.UI.OpenObjects then ns.UI.OpenObjects(objectQuery) else msg("the window is not available") end
+    return
+  end
+  local spellQuery = (input == "spell" or input == "spells") and "" or input:match("^spells?%s+(.+)$")
+  if spellQuery then
+    if ns.UI and ns.UI.OpenSpells then ns.UI.OpenSpells(spellQuery) else msg("the window is not available") end
     return
   end
   local addArg = input:match("^add%s+(.+)$")

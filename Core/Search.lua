@@ -275,20 +275,57 @@ function Search.FindNpcs(query, limit, pred)
   return results
 end
 
+-- A Rank over one of DB's shared lists ({ id, name, lname }), as fresh { id, name, score, entry }
+-- rows; `pred(entry)` filters, an id finds just that entry. An empty query lists all that pass.
+local function rankEntries(entries, query, limit, pred, better)
+  local id = tonumber((query or ""):match("^%s*(%d+)%s*$"))
+  local rows = {}
+  for _, e in ipairs(entries) do
+    if not pred or pred(e) then
+      if id then
+        if e.id == id then return { { id = e.id, name = e.name, score = 3, entry = e } } end
+      else
+        e.pname = e.pname or (" " .. norm(e.name)) -- cached on the shared entry: the name never changes
+        rows[#rows + 1] = { id = e.id, name = e.name, lname = e.lname, pname = e.pname, entry = e }
+      end
+    end
+  end
+  if id then return {} end
+  return Search.Rank(rows, query, limit, better)
+end
+
+-- Objects: chests, herbs, veins and quest objects (DB.GetObjects). `kind` filters ("chest", "herb",
+-- "mining", "quest"; nil or "all" for every kind).
+function Search.FindObjects(query, limit, kind)
+  local pred = kind and kind ~= "all" and function(e) return e.kind == kind end or nil
+  return rankEntries(ns.DB.GetObjects(), query, limit, pred)
+end
+
+-- Spells: trainer spells and recipes (DB.GetSpells); a spell link or id finds that spell. Ranks of
+-- one spell in level order. `pred(spell)` filters.
+function Search.FindSpells(query, limit, pred)
+  local q = query or ""
+  q = q:match("|Hspell:(%d+)") or q
+  return rankEntries(ns.DB.GetSpells(), q, limit, pred, function(a, b)
+    if a.lname ~= b.lname then return false end
+    return (a.entry.level or a.entry.learnAt or 0) < (b.entry.level or b.entry.learnAt or 0)
+  end)
+end
+
 function Search.Count()
   if not index then build() end
   return #index
 end
 
--- Everything at once (the window's All page, /woogle <text>): items, quests, NPCs, zones and your
--- lists matching a query, each section ranked by its own search, plus a short mixed top list.
--- An item or quest link (or "quest:<id>") finds just that. Returns
--- { query, sections = { item = {...}, quest = {...}, npc = {...}, zone = {...}, list = {...} },
---   more = { [kind] = true when the section hit ALL_LIMIT }, top = {...} }
--- with entries { kind = "item"|"quest"|"npc"|"zone"|"list", id = (a zone's key), name, score }.
+-- Everything at once (the window's All page, /woogle <text>): items, quests, NPCs, spells, objects,
+-- zones and your lists matching a query, each section ranked by its own search, plus a short
+-- mixed top list. An item, quest or spell link (or "quest:<id>") finds just that. Returns
+-- { query, sections = { item = {...}, quest = {...}, npc = {...}, spell = {...}, object = {...},
+--   zone = {...}, list = {...} }, more = { [kind] = true when the section hit ALL_LIMIT }, top = {...} }
+-- with entries { kind = "item"|"quest"|"npc"|"spell"|"object"|"zone"|"list", id = (a zone's key), name, score }.
 -- opts.faction ("Alliance"/"Horde") puts your side's quests first.
 Search.ALL_LIMIT, Search.ALL_TOP = 100, 6
-Search.ALL_KINDS = { "item", "quest", "npc", "zone", "list" } -- section order; ties in the top list
+Search.ALL_KINDS = { "item", "quest", "npc", "spell", "object", "zone", "list" } -- section order; ties in the top list
 function Search.All(query, opts)
   opts = opts or {}
   local out = { query = query, sections = {}, more = {}, top = {} }
@@ -309,10 +346,14 @@ function Search.All(query, opts)
     if data.quests[id] then put("quest", { { id = id, name = data.quests[id][1], score = 3 } }) end
   elseif q:find("|Hitem:") then
     put("item", Search.Find(q, 1))
+  elseif q:find("|Hspell:") then
+    put("spell", Search.FindSpells(q, 1))
   else
     put("item", Search.Find(q, LIM))
     put("quest", Search.FindQuests(q, LIM, opts.faction))
     put("npc", Search.FindNpcs(q, LIM))
+    put("spell", Search.FindSpells(q, LIM))
+    put("object", Search.FindObjects(q, LIM))
     local zones = {}
     for _, z in ipairs(ns.DB.GetZones and ns.DB.GetZones() or {}) do zones[#zones + 1] = { id = z.key, name = z.name } end
     put("zone", Search.Rank(zones, q, LIM))
