@@ -10,6 +10,10 @@ Search any item, quest, mob or vendor: who drops it, who sells it, where to find
 
 **Woogle** is a search window for WoW: Forever. Type an item, quest, mob or vendor and see where it comes from and where to go.
 
+### Search everything
+
+The **All** button (or `/woogle <text>`) is one search box across everything: items, quests, NPCs, zones and your lists. The top results come first, mixed across kinds (exact names lead), then a section per kind with **Show all** to open that view on the same search. Click a result to open it in its own view; Back brings you back to the results. **I'm Feeling Lucky** (or `/woogle lucky <text>`) opens the top result straight away.
+
 ### Items
 
 Search by name, any part of a word (`thick clam` finds *Thick-shelled Clam*), an item link or an id. Each item has tabs for every way to get it:
@@ -73,7 +77,9 @@ Options > AddOns > Woogle (or `/woogle options`):
 ### Commands
 
 - `/woogle` (or `/woo`): open or close the window
-- `/woogle <item>`: open the window on an item
+- `/woogle <text>`: search everything (the All page); an item or quest link opens it directly
+- `/woogle lucky <text>`: open the top result
+- `/woogle item <item>`: open the Items view on an item
 - `/woogle quest <name or id>`: open a quest
 - `/woogle npc <name or title>`: open the NPCs view
 - `/woogle zone [name]`: open the Zones view (without a name: the zone you are in)

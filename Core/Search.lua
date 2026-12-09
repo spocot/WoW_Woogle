@@ -279,3 +279,61 @@ function Search.Count()
   if not index then build() end
   return #index
 end
+
+-- Everything at once (the window's All page, /woogle <text>): items, quests, NPCs, zones and your
+-- lists matching a query, each section ranked by its own search, plus a short mixed top list.
+-- An item or quest link (or "quest:<id>") finds just that. Returns
+-- { query, sections = { item = {...}, quest = {...}, npc = {...}, zone = {...}, list = {...} },
+--   more = { [kind] = true when the section hit ALL_LIMIT }, top = {...} }
+-- with entries { kind = "item"|"quest"|"npc"|"zone"|"list", id = (a zone's key), name, score }.
+-- opts.faction ("Alliance"/"Horde") puts your side's quests first.
+Search.ALL_LIMIT, Search.ALL_TOP = 100, 6
+Search.ALL_KINDS = { "item", "quest", "npc", "zone", "list" } -- section order; ties in the top list
+function Search.All(query, opts)
+  opts = opts or {}
+  local out = { query = query, sections = {}, more = {}, top = {} }
+  for _, k in ipairs(Search.ALL_KINDS) do out.sections[k] = {} end
+  local q = (query or ""):match("^%s*(.-)%s*$")
+  if q == "" then return out end
+  local LIM = Search.ALL_LIMIT
+  local function put(kind, list)
+    local s = out.sections[kind]
+    for _, r in ipairs(list) do
+      s[#s + 1] = { kind = kind, id = r.id, name = r.name, score = r.score or 0 }
+    end
+    out.more[kind] = #s >= LIM
+  end
+  local questLink = q:match("|Hquest:(%d+)") or q:match("^quest:(%d+)$")
+  if questLink then
+    local id = tonumber(questLink)
+    if data.quests[id] then put("quest", { { id = id, name = data.quests[id][1], score = 3 } }) end
+  elseif q:find("|Hitem:") then
+    put("item", Search.Find(q, 1))
+  else
+    put("item", Search.Find(q, LIM))
+    put("quest", Search.FindQuests(q, LIM, opts.faction))
+    put("npc", Search.FindNpcs(q, LIM))
+    local zones = {}
+    for _, z in ipairs(ns.DB.GetZones and ns.DB.GetZones() or {}) do zones[#zones + 1] = { id = z.key, name = z.name } end
+    put("zone", Search.Rank(zones, q, LIM))
+    local lists = {}
+    for _, l in ipairs(ns.Lists and ns.Lists.All() or {}) do lists[#lists + 1] = { id = l.id, name = l.name } end
+    put("list", Search.Rank(lists, q, LIM))
+  end
+  -- top: the best few across sections. Higher scores first; among equals, each section's best
+  -- before any section's second (so the list mixes kinds), sections in ALL_KINDS order.
+  local cand = {}
+  for ki, k in ipairs(Search.ALL_KINDS) do
+    for i, e in ipairs(out.sections[k]) do
+      if i > Search.ALL_TOP then break end
+      cand[#cand + 1] = { e = e, rank = i, kind = ki }
+    end
+  end
+  table.sort(cand, function(a, b)
+    if a.e.score ~= b.e.score then return a.e.score > b.e.score end
+    if a.rank ~= b.rank then return a.rank < b.rank end
+    return a.kind < b.kind
+  end)
+  for i = 1, math.min(Search.ALL_TOP, #cand) do out.top[i] = cand[i].e end
+  return out
+end

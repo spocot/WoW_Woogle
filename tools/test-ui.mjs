@@ -1714,6 +1714,82 @@ do
   if F.graphButton._shown or F.questGraph._shown then fail("no graph outside the Quests view") end
 end
 
+-- 39. The All page (UI/SearchPage.lua): one search across everything; results open in their own
+-- view and Back returns; Show all, I'm Feeling Lucky, links, /woogle <text> and /woogle item
+do
+  local P = F.searchPage
+  local AB
+  for _, b in ipairs(F.viewButtons) do if b.view == "all" then AB = b end end
+  if not P or not AB or strip(AB._text) ~= "All" then fail("an All button and its page") end
+  local function pageRows()
+    local out = {}
+    for _, b in ipairs(P.rows) do if b._shown and b.row then out[#out + 1] = b end end
+    return out
+  end
+  local function find(pred) for _, b in ipairs(pageRows()) do if pred(b.row) then return b end end end
+  -- the All button: the page over the window, nothing searched yet
+  UI.Open("linen cloth")
+  AB._scripts.OnClick(AB)
+  if not P._shown then fail("the All button shows the page") end
+  local first = pageRows()[1]
+  if not first or not first.row.info then fail("hints before a search") end
+  -- /woogle hogger: the page searches; Hogger (NPC) first, then WANTED: "Hogger"
+  SlashCmdList.WOOGLE("hogger")
+  if not P._shown or P.box:GetText() ~= "hogger" then fail("/woogle <text> opens the page searching it") end
+  local rows = pageRows()
+  if not rows[1].row.header or not (rows[2].row.entry and rows[2].row.entry.id == 448) then fail("Top results: Hogger first") end
+  if not strip(rows[2].left._text):find("^Hogger") or not strip(rows[2].tag._text):find("NPC") or strip(rows[2].context._text) == "" then
+    fail("a result row: name, kind and a context line: " .. strip(rows[2].left._text) .. " / " .. strip(rows[2].context._text))
+  end
+  hover(rows[2])
+  -- a result opens in its own view; Back returns to the results
+  rows[2]._scripts.OnClick(rows[2], "LeftButton")
+  if P._shown or not F.npcFilters._shown or strip(F.header.name._text) ~= "Hogger" then fail("an NPC result opens in NPCs: " .. strip(F.header.name._text)) end
+  F.back._scripts.OnClick(F.back)
+  if not P._shown or P.box:GetText() ~= "hogger" then fail("Back returns to the All results") end
+  local questRow = find(function(r) return r.entry and r.entry.kind == "quest" end)
+  questRow._scripts.OnClick(questRow, "LeftButton")
+  if P._shown or not strip(F.header.name._text):find("Hogger") or not F.questGraph then fail("a quest result opens in Quests") end
+  F.back._scripts.OnClick(F.back)
+  -- Show all: that kind's view searching the same text
+  P.box:SetText("westfall")
+  P.box._scripts.OnEnterPressed(P.box)
+  local zoneRow = find(function(r) return r.entry and r.entry.kind == "zone" end)
+  if not zoneRow then fail("Westfall: the zone among the results") end
+  local more = find(function(r) return r.showAll == "item" end)
+  if not more or not strip(more.left._text):find("^Show all %d+ in Items") then fail("Show all ... in Items") end
+  more._scripts.OnClick(more, "LeftButton")
+  if P._shown or F.search:GetText() ~= "westfall" or #visibleRows(F.results) < 3 then fail("Show all: the Items view searching westfall") end
+  F.back._scripts.OnClick(F.back)
+  if not P._shown or P.box:GetText() ~= "westfall" then fail("Back from Show all") end
+  zoneRow = find(function(r) return r.entry and r.entry.kind == "zone" end)
+  zoneRow._scripts.OnClick(zoneRow, "LeftButton")
+  if not F.zoneFilters._shown or strip(F.header.name._text) ~= "Westfall" then fail("a zone result opens in Zones: " .. strip(F.header.name._text)) end
+  -- I'm Feeling Lucky, from the page and from /woogle lucky
+  UI.OpenAll("linen cloth")
+  P.lucky._scripts.OnClick(P.lucky)
+  if P._shown or strip(F.header.name._text) ~= "Linen Cloth" then fail("I'm Feeling Lucky opens the top result") end
+  F.back._scripts.OnClick(F.back)
+  if not P._shown then fail("Back from a lucky result") end
+  SlashCmdList.WOOGLE("lucky hogger")
+  if P._shown or strip(F.header.name._text) ~= "Hogger" then fail("/woogle lucky <text>") end
+  -- an item link opens the item; /woogle item searches Items; a view button leaves the page
+  SlashCmdList.WOOGLE("|cffffffff|Hitem:2592::::::::1:::::|h[Wool Cloth]|h|r")
+  if P._shown or strip(F.header.name._text) ~= "Wool Cloth" then fail("a link opens the item directly") end
+  SlashCmdList.WOOGLE("item linen")
+  if P._shown or F.search:GetText() ~= "linen" then fail("/woogle item <text>: the Items view") end
+  AB._scripts.OnClick(AB)
+  if not P._shown or P.box:GetText() ~= "hogger" then fail("the All button keeps the last search: " .. P.box:GetText()) end
+  F.viewButtons[1]._scripts.OnClick(F.viewButtons[1])
+  if P._shown then fail("a view button hides the page") end
+  -- Open on: All
+  Woogle.Options.Set("openView", "all")
+  UI.Toggle() UI.Toggle()
+  if not P._shown then fail("Open on All") end
+  Woogle.Options.Set("openView", "last")
+  F.viewButtons[1]._scripts.OnClick(F.viewButtons[1])
+end
+
 -- 8. empty recorder message
 R.Reset()
 UI.OpenLoot("")

@@ -21,6 +21,7 @@ Recorder\Sync.lua
 UI\MapPins.xml
 UI\MapPins.lua
 UI\QuestGraph.lua
+UI\SearchPage.lua
 UI\Window.lua
 UI\Tooltip.lua
 UI\MinimapButton.lua

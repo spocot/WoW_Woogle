@@ -1,4 +1,7 @@
--- /woogle <item name | item link | item id>   prints where an item comes from
+-- /woogle <text>                               searches everything at once (the All page)
+-- /woogle item <item name | link | id>          opens the Items view
+-- /woogle lucky <text>                          opens the top result of /woogle <text>
+-- /woogle chat <item name | link | id>          prints where an item comes from
 -- /woogle npc <name or title>                   opens the NPCs view
 -- /woogle zone [name]                           opens the Zones view (no name: the zone you are in)
 -- /woogle lists [name]                          opens the Lists view (your lists, Core/Lists.lua)
@@ -297,7 +300,7 @@ end
 local function handler(input)
   input = (input or ""):gsub("^%s+", ""):gsub("%s+$", "")
   if input == "help" then
-    msg("usage: /woogle [item name|link|id] opens the window  |  /woogle loot [mob] opens My Loot  |  /woogle quest <name> opens Quests  |  /woogle npc <name> opens NPCs  |  /woogle zone [name] opens Zones (your zone without a name)  |  /woogle lists opens your lists  |  /woogle add <link> puts an item or quest on your active list  |  /woogle chat <query> or chat quest <name> prints to chat  |  /woogle stats  |  /woogle recorder  |  /woogle minimap shows or hides the minimap button  |  /woogle reset restores the window's default size and position  |  /woogle options opens the options  |  /woogle sync shows what other players shared")
+    msg("usage: /woogle <text> searches everything (items, quests, NPCs, zones, lists)  |  /woogle lucky <text> opens the top result  |  /woogle item <name|link|id> opens Items  |  /woogle loot [mob] opens My Loot  |  /woogle quest <name> opens Quests  |  /woogle npc <name> opens NPCs  |  /woogle zone [name] opens Zones (your zone without a name)  |  /woogle lists opens your lists  |  /woogle add <link> puts an item or quest on your active list  |  /woogle chat <query> or chat quest <name> prints to chat  |  /woogle stats  |  /woogle recorder  |  /woogle minimap shows or hides the minimap button  |  /woogle reset restores the window's default size and position  |  /woogle options opens the options  |  /woogle sync shows what other players shared")
     return
   end
   local syncArgs = input:match("^sync%s*(.*)$")
@@ -397,8 +400,12 @@ local function handler(input)
     return
   end
   local chatQuery = input:match("^chat%s+(.+)$")
+  local itemQuery = input:match("^item%s*(.*)$")
+  if ns.UI and itemQuery then ns.UI.Open(itemQuery) return end
+  local luckyQuery = input:match("^lucky%s+(.+)$")
+  if ns.UI and luckyQuery then ns.UI.Lucky(luckyQuery) return end
   if ns.UI and not chatQuery and input ~= "stats" then
-    ns.UI.Open(input)
+    ns.UI.OpenAll(input)
     return
   end
   input = chatQuery or input

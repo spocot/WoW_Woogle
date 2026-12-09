@@ -65,6 +65,8 @@ local Zone = {}
 local ListView = {}
 -- The Quests view's Graph mode (every linked quest as a graph; drawing in UI/QuestGraph.lua).
 local GraphView = {}
+-- The All page: one search across everything (UI/SearchPage.lua), shown over the window's body.
+local SearchView = {}
 -- Items-view tabs whose rows are other items (click opens that item) or disenchant groups
 local ITEM_LIST_KINDS = { found = true, contents = true, de = true, defrom = true }
 -- Column header labels per mode.
@@ -1552,6 +1554,7 @@ local function updateBackButton()
 end
 
 local function currentEntry()
+  if SearchView.shown then return { view = "all", query = ns.SearchPage.Query() } end
   if state.view == "mobs" then
     if not state.mob then return nil end
     return { view = "mobs", id = state.mob.id, mobKind = state.mob.kind, kind = state.kind, query = state.query }
@@ -1808,6 +1811,7 @@ local VIEW_HINT = { items = "Item name, link or id", mobs = "Mob, node, vendor o
 
 -- Switch between the Items, My Loot and Quests views, keeping each view's search and selection.
 local function setView(view)
+  SearchView.hide() -- any view switch leaves the All page
   if state.view == view then return end
   state.queries[state.view] = state.query
   state.kinds[state.view] = state.kind
@@ -1849,6 +1853,8 @@ end
 local function goBack()
   local entry = table.remove(state.history)
   if not entry then return end
+  if entry.view == "all" then SearchView.show(entry.query, true) return end
+  SearchView.hide()
   if entry.view ~= state.view then
     -- switch without disturbing the other view's saved state, then restore the entry
     setView(entry.view)
@@ -3616,6 +3622,7 @@ end
 
 -- The back button's line for a Lists, NPCs or Zones entry ("" if it is gone); nil for other views
 function ListView.historyLine(prev)
+  if prev.view == "all" then return "Search: " .. (prev.query or "") .. " |cff888888(All)|r" end
   if prev.view == "lists" then local l = ns.Lists.Get(prev.id) return l and (l.name .. " |cff888888(Lists)|r") or "" end
   if prev.view == "npcs" then local n = DB.GetNpc(prev.id) return n and (n.name .. " |cff888888(NPCs)|r") or "" end
   if prev.view == "zones" then local z = DB.GetZone(prev.id) return z and (z.name .. " |cff888888(Zones)|r") or "" end
@@ -3762,6 +3769,196 @@ function GraphView.build(header)
   b:SetScript("OnLeave", function() GameTooltip:Hide() end)
   b:Hide()
   frame.graphButton = b
+end
+
+---------------------------------------------------------------- the All page (UI/SearchPage.lua)
+-- The "All" button shows one search across everything over the window's body; the views keep
+-- their state underneath and any view switch hides the page. While it shows, it is the history's
+-- current entry, so a result opened from it comes back to it with Back.
+function SearchView.highlight()
+  for _, b in ipairs(frame.viewButtons) do
+    local on
+    if SearchView.shown then on = b.view == "all" else on = b.view == state.view end
+    if on then b:LockHighlight() else b:UnlockHighlight() end
+  end
+end
+
+-- Show the page, searching `query` (nil keeps the last search). restoring: from Back (no history).
+function SearchView.show(query, restoring)
+  local page = frame and frame.searchPage
+  if not page then return end
+  local P = ns.SearchPage
+  if not restoring and (not SearchView.shown or (query ~= nil and query ~= P.Query())) then pushHistory() end
+  if not SearchView.shown then
+    SearchView.shown = true
+    page:Show()
+    frame.back:SetFrameLevel((page:GetFrameLevel() or 0) + 5) -- Back stays usable over the page
+    SearchView.highlight()
+  end
+  if query ~= nil then P.Search(query) end
+  if not query or query == "" then page.box:SetFocus() end
+  updateBackButton()
+end
+
+function SearchView.hide()
+  if not SearchView.shown then return end
+  SearchView.shown = false
+  frame.searchPage:Hide()
+  frame.back:SetFrameLevel(SearchView.backLevel or ((frame:GetFrameLevel() or 0) + 1))
+  SearchView.highlight()
+end
+
+-- A result: open it in its own view (the open functions record the page for Back).
+function SearchView.openResult(e)
+  if e.kind == "item" then openItemFromOther(e.id)
+  elseif e.kind == "npc" then Npc.open(e.id)
+  elseif e.kind == "quest" then
+    if state.view == "quests" then
+      pushHistory()
+      SearchView.hide()
+      selectQuest(e.id, true)
+      updateBackButton()
+    else
+      openQuest(e.id)
+    end
+  elseif e.kind == "zone" then
+    pushHistory()
+    setView("zones")
+    local z = DB.GetZone(e.id)
+    state.query = z and z.name or ""
+    setSearchText(state.query)
+    state.results = Zone.search(state.query)
+    FauxScrollFrame_SetOffset(frame.results.scroll, 0)
+    Zone.select(e.id, true)
+    updateBackButton()
+  elseif e.kind == "list" then
+    pushHistory()
+    setView("lists")
+    state.query = ""
+    setSearchText("")
+    state.results = ListView.search("")
+    ListView.select(e.id, true)
+    updateBackButton()
+  end
+end
+
+-- "Show all N": that kind's view searching the same text
+function SearchView.showAll(kind, query)
+  pushHistory()
+  if kind == "item" then UI.Open(query)
+  elseif kind == "quest" then UI.OpenQuests(query)
+  elseif kind == "npc" then UI.OpenNpcs(query)
+  elseif kind == "zone" then UI.OpenZones(query)
+  else UI.OpenLists(query) end
+  updateBackButton()
+end
+
+-- I'm Feeling Lucky: the top result, straight away
+function SearchView.lucky(query)
+  local res = ns.SearchPage.Search(query or "")
+  if res.top[1] then SearchView.openResult(res.top[1]) end
+end
+
+function SearchView.label(e)
+  if e.kind == "item" then
+    local it = DB.GetItem(e.id)
+    return it and qcolor(it.name, it.quality) or e.name
+  end
+  if e.kind == "quest" then
+    local q = DB.GetQuest(e.id)
+    return (STATUS_ICON[questStatus(e.id)] or "") .. (e.name or "") .. (q and DB.QuestTags(q) or "")
+  end
+  return e.name
+end
+
+function SearchView.icon(e)
+  if e.kind == "item" then return itemIcon(e.id) end
+  if e.kind == "quest" then return QUEST_ICON end
+  if e.kind == "npc" then
+    local tr = DB.GetTrainer(e.id)
+    return tr and Npc.ICON_TRAINER or (DB.GetNpcWares(e.id)[1] and Npc.ICON_VENDOR) or ICON_MOB
+  end
+  if e.kind == "zone" then
+    local z = DB.GetZone(e.id)
+    return z and z.kind == "instance" and Zone.ICON_INSTANCE or Zone.ICON
+  end
+  return ListView.ICON
+end
+
+SearchView.ITEM_WAYS = { { "hasDrops", "drops" }, { "hasVendors", "vendors" }, { "hasCreatedBy", "crafted" },
+                         { "hasQuests", "quests" }, { "hasFished", "fished" }, { "hasObjects", "gathered" },
+                         { "hasFoundIn", "containers" }, { "hasPool", "world drop" } }
+
+-- the line after a result: how you get an item; a quest's level and zone; an NPC's level, title
+-- and place; a zone's kind and levels; how much a list holds
+function SearchView.context(e)
+  if e.kind == "item" then
+    local it, ways = DB.GetItem(e.id), {}
+    for _, w in ipairs(SearchView.ITEM_WAYS) do
+      if it and it[w[1]] and #ways < 3 then ways[#ways + 1] = w[2] end
+    end
+    return #ways > 0 and table.concat(ways, " · ") or "no known source"
+  end
+  if e.kind == "quest" then
+    local q = DB.GetQuest(e.id)
+    if not q then return "" end
+    return "Lvl " .. q.level .. (q.zoneName and (" · " .. q.zoneName) or "") .. (q.side ~= 0 and ("  " .. SIDE_TAG[q.side]) or "")
+  end
+  if e.kind == "npc" then
+    local n = DB.GetNpc(e.id)
+    if not n then return "" end
+    local lv = n.minLevel and n.minLevel > 0 and ("Lvl " .. (n.minLevel == n.maxLevel and n.minLevel or (n.minLevel .. "-" .. n.maxLevel))) or ""
+    local parts = {}
+    if lv ~= "" then parts[#parts + 1] = lv .. ((n.rankName or "") ~= "" and (" " .. n.rankName) or "") end
+    if (n.subName or "") ~= "" then parts[#parts + 1] = "<" .. n.subName .. ">" end
+    local where = DB.DescribeLocation(n)
+    if where and where ~= "" then parts[#parts + 1] = where end
+    return table.concat(parts, " · ")
+  end
+  if e.kind == "zone" then
+    local z = DB.GetZone(e.id)
+    if not z then return "" end
+    local lv = Zone.levelText(z)
+    return (DB.ZONE_KIND[z.kind] or "") .. (lv ~= "" and (" · " .. lv) or "")
+  end
+  local l = ns.Lists.Get(e.id)
+  return l and (#l.entries .. (#l.entries == 1 and " entry" or " entries")) or ""
+end
+
+function SearchView.tooltip(_, e)
+  if e.kind == "item" then
+    local it = DB.GetItem(e.id)
+    if it and not it.recordedOnly then GameTooltip:SetItemByID(e.id) else GameTooltip:SetText(e.name or "", 1, 1, 1) end
+  elseif e.kind == "quest" then questTooltip(e.id)
+  elseif e.kind == "npc" then sourceTooltip({ id = e.id, inNpcView = true })
+  elseif e.kind == "zone" then Zone.tooltip(e.id)
+  else ListView.tooltip(e.id) end
+end
+
+-- The "All" view button (first, left of Items) and the page over the window's body. From build().
+function SearchView.build()
+  local SP = ns.SearchPage
+  if not (SP and SP.Create) then return end
+  local page = SP.Create(frame)
+  page:SetPoint("TOPLEFT", frame, "TOPLEFT", 14, -40)
+  page:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -14, 30)
+  page:SetFrameLevel((frame:GetFrameLevel() or 0) + 100) -- above the views' own frames (the graph's included)
+  frame.searchPage = page
+  SearchView.backLevel = frame.back:GetFrameLevel()
+  local cb = SP.callbacks
+  cb.open, cb.showAll, cb.lucky = SearchView.openResult, SearchView.showAll, SearchView.lucky
+  cb.label, cb.icon, cb.context, cb.tooltip = SearchView.label, SearchView.icon, SearchView.context, SearchView.tooltip
+  cb.menu = function(owner, e) if e.kind ~= "zone" and e.kind ~= "list" then ListView.menu(owner, e.kind, e.id) end end
+  local b = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+  b:SetSize(60, 20)
+  b:SetPoint("TOPLEFT", 18, -14)
+  b:SetText("All")
+  b.view = "all"
+  b:SetScript("OnClick", function() SearchView.show() end)
+  local items = frame.viewButtons[1]
+  items:ClearAllPoints()
+  items:SetPoint("LEFT", b, "RIGHT", 4, 0)
+  frame.viewButtons[#frame.viewButtons + 1] = b
 end
 
 -- Showing the window refreshes it; so does closing a loot or merchant window while it is open;
@@ -4028,7 +4225,20 @@ local function build()
   frame:RegisterForDrag("LeftButton")
   frame:SetScript("OnDragStart", frame.StartMoving)
   frame:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() saveLayout() end)
-  frame:SetBackdrop({ bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark", edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border", tile = true, tileSize = 32, edgeSize = 32, insets = { left = 11, right = 12, top = 12, bottom = 11 } })
+  -- the border from the backdrop; the background drawn here: an opaque base under the dark dialog
+  -- texture (which is partly see-through), so nothing behind the window shows through
+  frame:SetBackdrop({ edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border", tile = true, tileSize = 32, edgeSize = 32, insets = { left = 11, right = 12, top = 12, bottom = 11 } })
+  for i, tex in ipairs({ false, "Interface\\DialogFrame\\UI-DialogBox-Background-Dark" }) do
+    local t = frame:CreateTexture(nil, "BACKGROUND", nil, i - 8)
+    t:SetPoint("TOPLEFT", 11, -12)
+    t:SetPoint("BOTTOMRIGHT", -12, 11)
+    if tex then
+      t:SetTexture(tex, "REPEAT", "REPEAT")
+      if t.SetHorizTile then t:SetHorizTile(true) t:SetVertTile(true) end
+    else
+      t:SetColorTexture(0.03, 0.03, 0.03, 1)
+    end
+  end
   frame:Hide()
   tinsert(UISpecialFrames, "WoogleFrame")
 
@@ -4336,6 +4546,7 @@ local function build()
   QuestLog.buildFilters()
   Zone.buildFilters()
   ListView.build()
+  SearchView.build()
   restoreLayout()
   applySidebarWidth()
   layoutSidebar()
@@ -4416,18 +4627,40 @@ function UI.OpenLoot(query)
   if not query or query == "" then frame.search:SetFocus() end
 end
 
--- Show/hide, keeping whichever view was open.
+-- The All page: one search across items, quests, NPCs, zones and your lists (/woogle <text>).
+-- An item or quest link is unambiguous: it opens straight away.
+function UI.OpenAll(query)
+  if not frame then build() end
+  frame:Show()
+  if query and (query:find("|Hitem:") or query:find("|Hquest:")) then
+    local res = ns.Search.All(query)
+    if res.top[1] then SearchView.openResult(res.top[1]) return end
+  end
+  SearchView.show(query or nil)
+end
+
+-- I'm Feeling Lucky: the top result of the All search, opened in its own view (Back: the results).
+function UI.Lucky(query)
+  if not frame then build() end
+  frame:Show()
+  SearchView.show(query or "")
+  SearchView.lucky(query or "")
+end
+
 -- Show/hide. Opens on the view chosen in Options ("Open on"), or the last one used.
+local function openOn(view)
+  if view == "all" then SearchView.show() elseif view ~= "last" then setView(view) end
+end
 function UI.Toggle()
   local view = ns.Options and ns.Options.Get("openView") or "last"
   if not frame then
     UI.Open()
-    if view ~= "last" and view ~= "items" then setView(view) end
+    if view ~= "items" then openOn(view) end
     return
   end
   if frame:IsShown() then frame:Hide() return end
   frame:Show()
-  if view ~= "last" then setView(view) end
+  openOn(view)
 end
 
 function UI.ShowItem(id)

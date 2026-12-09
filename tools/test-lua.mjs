@@ -260,6 +260,40 @@ for _, q in ipairs(fg.nodes) do
 end
 UnitFactionGroup, UnitClass = nil, nil
 `);
+// ---- the All search (Search.All, UI/SearchPage.lua's rows): everything at once
+run(`
+local S, SP = Woogle.Search, Woogle.SearchPage
+local function check(cond, msg) if not cond then error("all search test: " .. msg, 2) end end
+local r = S.All("hogger", { faction = "Alliance" })
+check(r.top[1] and r.top[1].kind == "npc" and r.top[1].id == 448, "exact NPC name first: " .. tostring(r.top[1] and r.top[1].name))
+check(r.top[2] and r.top[2].kind == "quest" and r.top[2].id == 176, "then the quest that contains it")
+local w = S.All("westfall", { faction = "Alliance" })
+check(w.top[1].kind == "zone" and w.top[1].name == "Westfall", "Westfall: the zone first")
+local kinds = {}
+for i = 1, 4 do kinds[w.top[i].kind] = true end
+check(kinds.item and kinds.quest and kinds.npc, "equal scores mix the kinds in the top results")
+check(#w.sections.item >= 3 and #w.sections.quest >= 3, "sections per kind")
+local link = S.All("|cffffffff|Hitem:2589::::::::1:::::|h[Linen Cloth]|h|r")
+check(#link.sections.item == 1 and link.sections.item[1].id == 2589 and #link.sections.quest == 0 and #link.sections.npc == 0, "an item link finds just the item")
+local ql = S.All("quest:7")
+check(#ql.top == 1 and ql.top[1].kind == "quest" and ql.top[1].id == 7, "quest:<id>")
+check(#S.All("   ").top == 0 and #S.All("zzzqqxx").top == 0, "nothing for blank or unknown text")
+-- the page's rows: top results, then sections without repeats, and Show all links
+local rows = SP.Rows(w)
+check(rows[1].header == "Top results" and rows[2].entry == w.top[1], "Top results first")
+local seen, showAll, headers = {}, 0, 0
+for _, row in ipairs(rows) do
+  if row.entry then
+    local key = row.entry.kind .. ":" .. tostring(row.entry.id)
+    check(not seen[key], "no result twice: " .. key)
+    seen[key] = true
+  end
+  if row.showAll then showAll = showAll + 1 end
+  if row.header then headers = headers + 1 end
+end
+check(headers >= 4 and showAll >= 1, "a header per kind found, Show all where there is more")
+check(SP.Rows(nil)[1].info and SP.Rows(S.All("zzzqqxx"))[1].info:find("Nothing found"), "hints when there is nothing to show")
+`);
 // ---- your lists (Core/Lists.lua): create, add, goals, order, the tooltip line and /woogle add
 run(`
 local L, O = Woogle.Lists, Woogle.Options
