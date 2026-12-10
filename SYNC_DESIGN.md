@@ -1,7 +1,7 @@
 # Recorder sync between players (design)
 
 Status: built (all three phases) in `Recorder/Sync.lua`, pooled into lookups by `Core/DB.lua`,
-settings in Options > Sharing, `/woogle sync`. Written 2026-12-02. Idea 21 in `IMPROVEMENTS.md`.
+settings in Options > Sharing, `/woogle sync`. Written 2026-12-02. Idea 21 (built: `FEATURES.md`; the export into the bundled data is still open in `IMPROVEMENTS.md`).
 
 What the build does differently from the design below:
 
