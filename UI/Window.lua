@@ -3340,7 +3340,10 @@ ListView.DIALOGS = {
   rename = { "New name for the list:", "Rename" },
   goal = { "How many do you want? (0 for no goal)", "Set" },
   delete = { "Delete the list \"%s\"? This can't be undone.", "Delete" },
+  share = { "Copy this (Ctrl+C) and send it to another player: they paste it into Import in the Lists view.", "Done" },
+  import = { "Paste a shared list (Ctrl+V):", "Import" },
 }
+ListView.SHARE_LETTERS = 4000 -- share and import boxes: a long list's text
 
 -- "2 items, 3 quests, 1 NPC, 4 objects, 1 spell" (or "empty")
 function ListView.summary(listId)
@@ -3392,7 +3395,8 @@ function ListView.tooltip(listId)
   GameTooltip:AddLine(ListView.summary(listId), 0.8, 0.8, 0.8)
   local active = ns.Lists.Active()
   if active and active.id == listId then GameTooltip:AddLine("Active list: /woogle add <link> puts things here", 1, 0.82, 0, true) end
-  GameTooltip:AddLine("Right-click: rename, move, delete", 0.5, 0.8, 1)
+  if l.tracked then GameTooltip:AddLine("In the tracker while you play", 0.4, 0.7, 1) end
+  GameTooltip:AddLine("Right-click: track, show on map, share, rename, move, delete", 0.5, 0.8, 1, true)
 end
 
 function ListView.hasKind(kind)
@@ -3406,7 +3410,7 @@ function ListView.showHeader(l)
   frame.header.name:SetText(l.name)
   local active = ns.Lists.Active()
   frame.header.info:SetText(ListView.summary(l.id) .. ((active and active.id == l.id) and "  ·  |cffffd100active list|r" or "")
-    .. "  |cff888888right-click: rename, delete|r")
+    .. (l.tracked and "  ·  |cff66b3ffin the tracker|r" or "") .. "  |cff888888right-click: track, map, share, rename|r")
 end
 
 -- Show a list (Lists view). Records the previous selection for the back button unless restoring.
@@ -3636,6 +3640,11 @@ function ListView.listMenu(owner, listId)
   if not ListView.hasMenus() then ListView.prompt("rename", { listId = listId }) return end
   MenuUtil.CreateContextMenu(owner, function(_, root)
     if root.CreateTitle then root:CreateTitle(l.name) end
+    root:CreateCheckbox("Track while playing", function() local x = L.Get(listId) return x ~= nil and x.tracked == true end,
+      function() local x = L.Get(listId) if x then ListView.setTracked(listId, not x.tracked) end end)
+    root:CreateButton("Show on map", function() ListView.showOnMap(listId) end)
+    root:CreateButton("Share...", function() ListView.prompt("share", { listId = listId }) end)
+    if root.CreateDivider then root:CreateDivider() end
     root:CreateButton("Rename...", function() ListView.prompt("rename", { listId = listId }) end)
     local active = L.Active()
     if not (active and active.id == listId) then root:CreateButton("Make active (/woogle add)", function() L.SetActive(listId) end) end
@@ -3643,6 +3652,12 @@ function ListView.listMenu(owner, listId)
     if i < #L.All() then root:CreateButton("Move down", function() L.Move(listId, 1) end) end
     root:CreateButton("|cffff5555Delete...|r", function() ListView.prompt("delete", { listId = listId, name = l.name }) end)
   end)
+end
+
+-- Track a list (the tracker comes back if it was hidden)
+function ListView.setTracked(listId, on)
+  if on and ns.Options and ns.Options.Get("trackerShown") == false then ns.Options.Set("trackerShown", true) end
+  ns.Lists.SetTracked(listId, on)
 end
 
 -- The header's "+ List" button: a menu of your lists; without menus, the active list.
@@ -3700,6 +3715,7 @@ function ListView.editBox(dlg) return (dlg.GetEditBox and dlg:GetEditBox()) or d
 function ListView.promptDefault(kind, data)
   local l = data and data.listId and ns.Lists.Get(data.listId)
   if kind == "rename" and l then return l.name end
+  if kind == "share" and l then return ns.Lists.Export(l.id) or "" end
   if kind == "goal" and l then
     local e = ns.Lists.Find(l, "item", data.id)
     return e and e.goal and tostring(e.goal) or ""
@@ -3716,10 +3732,26 @@ function ListView.accept(kind, data, text)
     if not l then return end
     if data.kind then L.Add(l.id, data.kind, data.id)
     elseif frame and frame:IsShown() and state.view == "lists" then ListView.select(l.id) end
+  elseif kind == "import" then ListView.import(text)
   elseif kind == "rename" then L.Rename(data.listId, text)
   elseif kind == "goal" then L.SetGoal(data.listId, data.id, text)
   elseif kind == "delete" then L.Delete(data.listId) end
 end
+
+-- A pasted share string becomes a new list (shown when the window is on Lists)
+function ListView.import(text)
+  local l, n = ns.Lists.Import(text)
+  local say = DEFAULT_CHAT_FRAME and function(m) DEFAULT_CHAT_FRAME:AddMessage("|cff33ccffWoogle|r: " .. m) end or print
+  if not l then say("could not import: " .. tostring(n)) return end
+  say(string.format("imported the list %s (%d %s)", l.name, n, n == 1 and "entry" or "entries"))
+  if frame and frame:IsShown() and state.view == "lists" then
+    state.results = ListView.search(state.query)
+    ListView.select(l.id)
+  end
+end
+
+-- Everything on a list on the world map (UI/Tracker.lua works out where: Lists.MapTargets)
+function ListView.showOnMap(listId) if ns.Tracker then ns.Tracker.Map(listId) end end
 
 -- Ask for a name or a goal, or confirm a delete. False when the client has no popups.
 function ListView.prompt(kind, data)
@@ -3728,8 +3760,9 @@ function ListView.prompt(kind, data)
   if not StaticPopupDialogs[which] then
     local d = ListView.DIALOGS[kind]
     StaticPopupDialogs[which] = {
-      text = d[1], button1 = d[2], button2 = CANCEL or "Cancel",
-      hasEditBox = kind ~= "delete", maxLetters = kind == "goal" and 4 or ns.Lists.MAX_NAME,
+      text = d[1], button1 = d[2], button2 = kind ~= "share" and (CANCEL or "Cancel") or nil,
+      hasEditBox = kind ~= "delete",
+      maxLetters = kind == "goal" and 4 or (kind == "share" or kind == "import") and ListView.SHARE_LETTERS or ns.Lists.MAX_NAME,
       timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
       OnShow = function(self, dt)
         local eb = ListView.editBox(self)
@@ -3804,22 +3837,25 @@ function ListView.build()
     return b
   end
   lf.new = button("New list", function() if not ListView.prompt("new") then ListView.accept("new", nil, "") end end)
+  lf.import = button("Import", function() ListView.prompt("import") end)
   lf.rename = button("Rename", function() if state.list then ListView.prompt("rename", { listId = state.list.id }) end end)
   lf.delete = button("Delete", function()
     local l = state.list and ns.Lists.Get(state.list.id)
     if l then ListView.prompt("delete", { listId = l.id, name = l.name }) end
   end)
   lf.new:SetPoint("TOPLEFT", lf, "TOPLEFT", 0, 0)
-  lf.rename:SetPoint("LEFT", lf.new, "RIGHT", 4, 0)
+  lf.import:SetPoint("LEFT", lf.new, "RIGHT", 4, 0)
+  lf.rename:SetPoint("LEFT", lf.import, "RIGHT", 4, 0)
   lf.delete:SetPoint("LEFT", lf.rename, "RIGHT", 4, 0)
   lf.count = lf:CreateFontString(nil, "ARTWORK", "WoogleFontDisableSmall")
   lf.count:SetPoint("BOTTOMLEFT", lf, "BOTTOMLEFT", 4, 6)
   function frame.layoutListFilters(w)
     lf:SetWidth(w)
-    local third = math.floor((w - 8) / 3)
-    lf.new:SetWidth(third)
-    lf.rename:SetWidth(third)
-    lf.delete:SetWidth(third)
+    local quarter = math.floor((w - 12) / 4)
+    lf.new:SetWidth(quarter)
+    lf.import:SetWidth(quarter)
+    lf.rename:SetWidth(quarter)
+    lf.delete:SetWidth(quarter)
   end
   lf:Hide()
   frame.listFilters = lf
@@ -5372,6 +5408,9 @@ local function build()
 end
 
 ---------------------------------------------------------------- public API
+-- Your progress on a quest ("done", "ready", "active" or nil), for the tracker
+UI.QuestStatus = questStatus
+
 -- Open the Items view, optionally searching for `query`.
 function UI.Open(query)
   if not frame then build() end

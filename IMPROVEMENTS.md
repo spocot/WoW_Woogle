@@ -89,9 +89,14 @@ Forever build.
 24. **Lists** (M). **Phase 1 done** (branch `feature/alt-click`): your own lists of items, quests
     and NPCs (`Core/Lists.lua`, the window's Lists view): "+ List" by a name and "Add to list" in
     every right-click menu, item goals with counts (bags and bank), quest status, a tooltip line,
-    `/woogle add`. Still open: phase 2, a small movable tracker frame showing pinned lists while you
-    play, and "Show on map" per list (MapPins); phase 3, sharing a list (an export string, or the
-    sync channel). Could also feed #14 (a recipe's reagents as a list) and #18 (a farm tracker).
+    `/woogle add`. Objects and spells can go on lists too (branch `feature/objects-spells`).
+    **Phase 2 done**: a movable tracker frame (`UI/Tracker.lua`) with the lists you track ("Track
+    while playing" in a list's menu; option and `/woogle tracker`), and "Show on map" per list
+    (`Lists.MapTargets`, `Map.ShowMany`: NPCs and objects, quest givers or turn-ins, items' best
+    mobs, spells' nearest trainers). **Phase 3, the export string, done**: "Share..." shows a list as
+    text (`Lists.Export`), Import in the Lists view makes it again (`Lists.Import`). Still open:
+    sharing over the sync channel (a new message kind: `Sync.PROTO`). Could also feed #14 (a
+    recipe's reagents as a list) and #18 (a farm tracker).
 
 ## Data layout
 

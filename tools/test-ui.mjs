@@ -1689,6 +1689,73 @@ do
   if #Lists.All() ~= 1 or strip(F.header.name._text) ~= "Westfall" then fail("deleted; the view shows the list left") end
   if not WoogleDB.lists or #WoogleDB.lists.lists ~= 1 then fail("lists are saved in WoogleDB.lists") end
 
+  -- the tracker (UI/Tracker.lua): Track while playing in a list's menu
+  local T = Woogle.Tracker
+  local wl = Lists.All()[1]
+  first = visibleRows(F.results)[1]
+  first._scripts.OnClick(first, "RightButton")
+  if not find(menu, "Track while playing") or not find(menu, "Show on map") or not find(menu, "Share") then fail("a list's menu: track, map, share") end
+  pick("Track while playing")
+  T.Refresh()
+  local TF = T.frame
+  if not wl.tracked or not TF or not TF._shown then fail("tracking a list shows the tracker") end
+  if not strip(F.header.info._text):find("in the tracker") then fail("the list's header says it is tracked") end
+  local function trackerRows() local out = {} for _, r in ipairs(TF.rows) do if r._shown then out[#out + 1] = r end end return out end
+  local trows = trackerRows()
+  if not strip(trows[1].left._text):find("Westfall") then fail("the list's name heads the tracker: " .. strip(trows[1].left._text)) end
+  local linen, quest
+  for _, r in ipairs(trows) do
+    local t = strip(r.left._text)
+    if t:find("Linen Cloth") then linen = r end
+    if r.line and r.line.kind == "quest" and r.line.id == 176 then quest = r end
+  end
+  if not linen or strip(linen.right._text) ~= "14/10" or not linen.right._text:find("33ff99") then fail("the tracker: Linen Cloth with how many you have, of the goal (met: green): " .. (linen and strip(linen.right._text) or "none")) end
+  if not quest or strip(quest.right._text) ~= "In log" then fail("the tracker: a quest with its status") end
+  hover(linen) hover(trows[1])
+  -- right-click an entry: its place on the map; right-click the list's name: Show on map for all
+  local pinned
+  Woogle.Map = { ShowMany = function(t) pinned = t return true end }
+  linen._scripts.OnClick(linen, "RightButton")
+  if not pinned or #pinned ~= 1 or pinned[1].kind ~= "npc" then fail("right-click an item in the tracker pins its best mob") end
+  trows[1]._scripts.OnClick(trows[1], "RightButton")
+  pick("Show on map")
+  if not pinned or #pinned < 2 then fail("Show on map pins the list's places: " .. (pinned and #pinned or 0)) end
+  -- click the name: fold; click an entry: open it in Woogle
+  trows[1]._scripts.OnClick(trows[1], "LeftButton")
+  T.Refresh()
+  if #trackerRows() ~= 1 or not strip(TF.rows[1].left._text):find("^%+ Westfall") then fail("a folded list shows its name only") end
+  TF.rows[1]._scripts.OnClick(TF.rows[1], "LeftButton")
+  T.Refresh()
+  for _, r in ipairs(trackerRows()) do if strip(r.left._text):find("Linen Cloth") then linen = r end end
+  linen._scripts.OnClick(linen, "LeftButton")
+  if strip(F.header.name._text) ~= "Linen Cloth" then fail("click an entry: it opens in Woogle") end
+  -- the x hides the tracker; /woogle tracker shows it again
+  TF.close._scripts.OnClick(TF.close)
+  if TF._shown or Woogle.Options.Get("trackerShown") ~= false then fail("the tracker's x hides it") end
+  SlashCmdList.WOOGLE("tracker")
+  if not TF._shown then fail("/woogle tracker shows it again") end
+  -- share and import: the list as text, and back into a new list
+  UI.OpenLists()
+  first = visibleRows(F.results)[1]
+  first._scripts.OnClick(first, "RightButton")
+  pick("Share")
+  local code = popup and popup.dlg.editBox:GetText() or ""
+  if popup.which ~= "WOOGLE_LIST_SHARE" or not code:find("^WOOGLE:1:i2589") or not code:find(":Westfall$") then fail("Share shows the list as text: " .. code) end
+  answer(code)
+  F.listFilters.import._scripts.OnClick(F.listFilters.import)
+  if not popup or popup.which ~= "WOOGLE_LIST_IMPORT" then fail("Import asks for the text") end
+  answer(code)
+  local copy = Lists.All()[2]
+  if not copy or copy.name ~= "Westfall 2" or #copy.entries ~= #wl.entries or strip(F.header.name._text) ~= "Westfall 2" then
+    fail("Import makes the list again: " .. (copy and (copy.name .. " " .. #copy.entries) or "none"))
+  end
+  Lists.Delete(copy.id)
+  Lists.SetTracked(wl.id, false)
+  T.Refresh()
+  if TF._shown then fail("no tracked list: no tracker") end
+  Woogle.Map = nil
+  UI.OpenLists()
+
   -- without the Menu API: right-click works as before, + List uses the active list
   MenuUtil = nil
   UI.Open("wool cloth")

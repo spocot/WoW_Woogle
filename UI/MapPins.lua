@@ -1,4 +1,5 @@
--- World map pins for the spawn points of the selected NPC or object.
+-- World map pins for the spawn points of the selected NPC or object, or of everything a list
+-- needs (Map.ShowMany).
 local _, ns = ...
 if not CreateFrame or not MapCanvasDataProviderMixin then return end -- headless test VM
 local DB = ns.DB
@@ -14,7 +15,8 @@ local ICON = {
   entrance = { 0.25, 0.5, 0.25, 0.5 },
 }
 
--- current target: { kind = "npc"|"object", id =, name =, spawns = {[uiMap]={{x,y}}}, entrances = {[uiMap]={{x,y,label}}} }
+-- what is pinned: { title =, list = { { kind = "npc"|"object", id =, name =, why = text|nil,
+-- spawns = {[uiMap]={{x,y}}}, entrances = {[uiMap]={{x,y,label}}} }, ... } }
 local target
 
 ---------------------------------------------------------------- data provider
@@ -31,16 +33,18 @@ function Provider:RefreshAllData()
   self:RemoveAllData()
   if not target then return end
   local uiMapId = map:GetMapID()
-  local pts = target.spawns and target.spawns[uiMapId]
-  if pts then
-    for i = 1, #pts do
-      map:AcquirePin(TEMPLATE, target.kind, target.name, pts[i][1] / 100, pts[i][2] / 100, nil)
+  for _, t in ipairs(target.list) do
+    local pts = t.spawns and t.spawns[uiMapId]
+    if pts then
+      for i = 1, #pts do
+        map:AcquirePin(TEMPLATE, t.kind, t.name, pts[i][1] / 100, pts[i][2] / 100, t.why)
+      end
     end
-  end
-  local ents = target.entrances and target.entrances[uiMapId]
-  if ents then
-    for i = 1, #ents do
-      map:AcquirePin(TEMPLATE, "entrance", target.name, ents[i][1] / 100, ents[i][2] / 100, ents[i][3])
+    local ents = t.entrances and t.entrances[uiMapId]
+    if ents then
+      for i = 1, #ents do
+        map:AcquirePin(TEMPLATE, "entrance", t.name, ents[i][1] / 100, ents[i][2] / 100, ents[i][3])
+      end
     end
   end
 end
@@ -69,6 +73,7 @@ function WoogleMapPinMixin:OnMouseEnter()
     GameTooltip:AddLine(self.name .. " is inside", 0.8, 0.8, 0.8)
   else
     GameTooltip:SetText(self.name, 1, 0.82, 0)
+    if self.label then GameTooltip:AddLine(self.label, 1, 1, 1, true) end
     GameTooltip:AddLine(self.kind == "object" and "Object spawn point" or "Spawn point", 0.8, 0.8, 0.8)
   end
   GameTooltip:AddLine("|cff888888Woogle|r", 0.5, 0.5, 0.5)
@@ -140,11 +145,17 @@ local function openMap(uiMapId)
   return true
 end
 
-local function show(kind, id)
+local function pinOf(kind, id, why)
   local entity = kind == "npc" and DB.GetNpc(id) or DB.GetObject(id)
-  if not entity then return false end
+  if not entity then return nil end
+  return { kind = kind, id = id, name = entity.name, why = why, spawns = entity.spawns, entrances = collectEntrances(entity) }, entity
+end
+
+local function show(kind, id)
+  local pin, entity = pinOf(kind, id)
+  if not pin then return false end
   ensureProvider()
-  target = { kind = kind, id = id, name = entity.name, spawns = entity.spawns, entrances = collectEntrances(entity) }
+  target = { title = pin.name, list = { pin } }
   local uiMap = chooseMap(entity)
   if not uiMap then
     target = nil
@@ -157,6 +168,38 @@ end
 
 function Map.ShowNpc(id) return show("npc", id) end
 function Map.ShowObject(id) return show("object", id) end
+
+-- Pin several NPCs and objects at once (a list: Lists.MapTargets), each with why it is there
+-- ({ "Linen Cloth", ... }). Opens the map you are on when something is pinned there, else the one
+-- with the most pins. Returns true, or false and why not.
+function Map.ShowMany(targets, title)
+  local list, counts = {}, {}
+  for _, t in ipairs(targets or {}) do
+    local pin, entity = pinOf(t.kind, t.id, t.why and #t.why > 0 and table.concat(t.why, ", ") or nil)
+    if pin then
+      list[#list + 1] = pin
+      for uiMap, pts in pairs(entity.spawns or {}) do counts[uiMap] = (counts[uiMap] or 0) + #pts end
+      if not next(entity.spawns or {}) then
+        local m = chooseMap(entity)
+        if m then counts[m] = (counts[m] or 0) + 1 end
+      end
+    end
+  end
+  if #list == 0 then return false, "nothing on it with a known location" end
+  local here = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+  if type(issecretvalue) == "function" and issecretvalue(here) then here = nil end
+  local uiMap = here and counts[here] and here or nil
+  if not uiMap then
+    local best = 0
+    for m, n in pairs(counts) do if n > best then uiMap, best = m, n end end
+  end
+  if not uiMap then return false, "nothing on it with a known location" end
+  ensureProvider()
+  target = { title = title, list = list }
+  if not openMap(uiMap) then return false, "cannot open map " .. uiMap end
+  refresh()
+  return true
+end
 
 function Map.Clear()
   target = nil

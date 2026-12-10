@@ -7,6 +7,7 @@
 -- /woogle object [name]                         opens the Objects view (chests, herbs, veins)
 -- /woogle spell [name]                          opens the Spells view (trainer spells, recipes)
 -- /woogle lists [name]                          opens the Lists view (your lists, Core/Lists.lua)
+-- /woogle tracker                               shows or hides the list tracker (UI/Tracker.lua)
 -- /woogle add <item or quest link, item id or name>  puts it on your active list
 -- /woogle stats                               data counts
 local ADDON, ns = ...
@@ -303,7 +304,7 @@ end
 local function handler(input)
   input = (input or ""):gsub("^%s+", ""):gsub("%s+$", "")
   if input == "help" then
-    msg("usage: /woogle <text> searches everything (items, quests, NPCs, spells, objects, zones, lists)  |  /woogle lucky <text> opens the top result  |  /woogle item <name|link|id> opens Items  |  /woogle loot [mob] opens My Loot  |  /woogle quest <name> opens Quests  |  /woogle npc <name> opens NPCs  |  /woogle zone [name] opens Zones (your zone without a name)  |  /woogle object [name] opens Objects (chests, herbs, veins)  |  /woogle spell [name] opens Spells  |  /woogle lists opens your lists  |  /woogle add <link> puts an item, quest or spell on your active list  |  /woogle chat <query> or chat quest <name> prints to chat  |  /woogle stats  |  /woogle recorder  |  /woogle minimap shows or hides the minimap button  |  /woogle reset restores the window's default size and position  |  /woogle options opens the options  |  /woogle sync shows what other players shared")
+    msg("usage: /woogle <text> searches everything (items, quests, NPCs, spells, objects, zones, lists)  |  /woogle lucky <text> opens the top result  |  /woogle item <name|link|id> opens Items  |  /woogle loot [mob] opens My Loot  |  /woogle quest <name> opens Quests  |  /woogle npc <name> opens NPCs  |  /woogle zone [name] opens Zones (your zone without a name)  |  /woogle object [name] opens Objects (chests, herbs, veins)  |  /woogle spell [name] opens Spells  |  /woogle lists opens your lists  |  /woogle tracker shows or hides the list tracker  |  /woogle add <link> puts an item, quest or spell on your active list  |  /woogle chat <query> or chat quest <name> prints to chat  |  /woogle stats  |  /woogle recorder  |  /woogle minimap shows or hides the minimap button  |  /woogle reset restores the window's default size and position  |  /woogle options opens the options  |  /woogle sync shows what other players shared")
     return
   end
   local syncArgs = input:match("^sync%s*(.*)$")
@@ -355,6 +356,14 @@ local function handler(input)
     if not (ns.UI and ns.UI.ResetLayout) then msg("the window is not available") return end
     ns.UI.ResetLayout()
     msg("window size, position and sidebar width reset")
+    return
+  end
+  if input == "tracker" then
+    if not ns.Tracker then msg("the list tracker is not available") return end
+    local on = ns.Tracker.Toggle()
+    local n = #ns.Lists.Tracked()
+    msg(on and (n > 0 and "list tracker shown" or "list tracker on: track a list from its right-click menu in the Lists view")
+      or "list tracker hidden (/woogle tracker shows it again)")
     return
   end
   if input == "minimap" then

@@ -24,6 +24,7 @@ UI\Theme.lua
 UI\QuestGraph.lua
 UI\SearchPage.lua
 UI\Window.lua
+UI\Tracker.lua
 UI\Tooltip.lua
 UI\MinimapButton.lua
 UI\Options.lua

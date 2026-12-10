@@ -63,7 +63,7 @@ Every spell trainers teach and every profession recipe, searchable by name: pick
 
 ### Lists
 
-Make your own lists of items, quests, NPCs, objects and spells to keep track of: a farming run, mats for a recipe, rares to find, herbs and veins to gather, quests to pick up, spells and recipes to train. Add anything with the **+ List** button by its name, or right-click it in any of Woogle's lists and pick **Add to list**; one thing can be on several lists. The Lists view shows each list's **items** (how many you have, bags and bank, against a goal you can set, and the best mob to farm), **quests** (in your log, available, locked behind earlier steps, or done), **NPCs** and **objects** (where they are, how far) and **spells** (class or profession, level or skill, training cost). Item tooltips say which lists an item is on. Lists are shared by all your characters; what they show is for the one you are playing.
+Make your own lists of items, quests, NPCs, objects and spells to keep track of: a farming run, mats for a recipe, rares to find, herbs and veins to gather, quests to pick up, spells and recipes to train. Add anything with the **+ List** button by its name, or right-click it in any of Woogle's lists and pick **Add to list**; one thing can be on several lists. The Lists view shows each list's **items** (how many you have, bags and bank, against a goal you can set, and the best mob to farm), **quests** (in your log, available, locked behind earlier steps, or done), **NPCs** and **objects** (where they are, how far) and **spells** (class or profession, level or skill, training cost). Item tooltips say which lists an item is on. Right-click a list for **Track while playing**: a small frame you can move anywhere shows your tracked lists while you play, with how many of each item you have, each quest's status, how far each NPC and object is, and which spells you have learned (click an entry to open it in Woogle, right-click it for the map, click a list's name to fold it). **Show on map** pins everything a list needs at once: its NPCs and objects, where each quest starts (or ends, once it is in your log), the best mob for each item and the nearest trainer for each spell. **Share...** turns a list into text to send to a friend, who pastes it into **Import**. Lists are shared by all your characters; what they show is for the one you are playing.
 
 ### My Loot
 
@@ -81,7 +81,7 @@ Options > AddOns > Woogle (or `/woogle options`):
 
 - **Item tooltips**: turn Woogle's lines on or off, show them only while holding Shift, Ctrl or Alt, and choose what they include: drop sources and vendors (and how many of each), vendors while a merchant is open, where an item is fished or found, world events, and which of your lists an item is on.
 - **Appearance: theme**: a theme (Classic, Dark, Alliance, Horde, Arcane) or **Custom**: start it from any theme and change its colours (background, panels, border, accent, text, flat buttons), background pattern and border (silver or gold frame, thin, or none). **Appearance: any theme**: the look of the controls (the game's, or flat in the theme's colours: buttons, search boxes, checkboxes, the dropdown, scroll bars and highlights), the font, the font size and how see-through the window's background is.
-- **Window**: the minimap button, which view the window opens on, window scale, closing with Escape, the key for click to look up (Alt, Ctrl, Shift or off), the key for quest tooltips in the quest graph, and a reset for its size and position.
+- **Window**: the minimap button, which view the window opens on, window scale, closing with Escape, the list tracker, the key for click to look up (Alt, Ctrl, Shift or off), the key for quest tooltips in the quest graph, and a reset for its size and position.
 - **Loot recorder**: record loot, fishing and vendor visits, and how many corpses you need to loot before your own drop rates replace the Classic ones.
 - **Sharing with other players**: share your data, use others', guild and group channels, players needed for a pooled rate, sharing anonymously, the version notice, and forgetting other players' data.
 
@@ -98,6 +98,7 @@ Options > AddOns > Woogle (or `/woogle options`):
 - `/woogle spell [name]`: open the Spells view (trainer spells and recipes)
 - `/woogle loot [mob]`: open My Loot
 - `/woogle lists`: open your lists; `/woogle add <link>`: put an item, quest or spell on your active list
+- `/woogle tracker`: show or hide the list tracker
 - `/woogle chat <item>` and `/woogle chat quest <name>`: print to chat
 - `/woogle recorder [on|off]`: loot and vendor recorder status
 - `/woogle minimap`: hide or show the minimap button

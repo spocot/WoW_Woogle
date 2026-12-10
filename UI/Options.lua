@@ -23,6 +23,7 @@ Options.DEFAULTS = {
   escapeCloses = true,
   lookupModifier = "alt",      -- "alt" | "ctrl" | "shift" | "none": key-click an item or quest to open it (UI/Lookup.lua)
   graphTooltipKey = "shift",   -- "shift" | "ctrl" | "alt": the quest graph's tooltips only with this key held (UI/QuestGraph.lua)
+  trackerShown = true,         -- the list tracker (UI/Tracker.lua) shows the lists you track
   -- appearance (UI/Theme.lua)
   theme = "classic",           -- a Theme.PRESETS key, or "custom" (themeCustom: a copied preset, changed)
   themeFont = "theme",         -- "theme" | "default" | a Theme.FONT_FILES key
@@ -88,6 +89,7 @@ end
 function Options.Apply(key)
   if (key == nil or key == "minSamples") and ns.Recorder then ns.Recorder.MIN_SAMPLES = Options.Get("minSamples") end
   if (key == nil or key == "scale" or key == "escapeCloses") and ns.UI and ns.UI.ApplyOptions then ns.UI.ApplyOptions() end
+  if key == "trackerShown" and ns.Tracker and ns.Tracker.Refresh then ns.Tracker.Refresh() end
   if (key == nil or key == "graphTooltipKey") and ns.QuestGraph and ns.QuestGraph.UpdateTipCheck then ns.QuestGraph.UpdateTipCheck() end
   if (key == nil or key:find("^theme")) and ns.Theme and ns.Theme.Apply then
     ns.Theme.Apply()
@@ -253,6 +255,7 @@ function Options.BuildPanel()
   addControl("slider", "scale", "Window scale", "Size of the Woogle window.",
     { min = 0.7, max = 1.3, step = 0.05, fmt = function(v) return string.format("%d%%", math.floor(v * 100 + 0.5)) end })
   addControl("check", "escapeCloses", "Close with Escape", "Pressing Escape closes the Woogle window.")
+  addControl("check", "trackerShown", "List tracker", "Show the lists you track (Track while playing, in a list's right-click menu) in a small frame while you play (also /woogle tracker).")
   addControl("dropdown", "lookupModifier", "Click to look up",
     "Hold this key and left-click an item (bags, bank, character sheet, loot, merchant, chat links) or a quest (quest log, objective tracker, chat links) to open it in Woogle. Alt is recommended: the game uses Shift and Ctrl for its own clicks (link in chat, split a stack, preview gear), and those still happen with them.",
     { choices = { { "alt", "Alt-click (recommended)" }, { "ctrl", "Ctrl-click" }, { "shift", "Shift-click" }, { "none", "Off" } } })

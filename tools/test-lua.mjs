@@ -432,6 +432,47 @@ check(L.Find(act, "item", 2592) and L.Find(act, "quest", 7) and L.Find(act, "ite
 WoogleDB = {}
 SlashCmdList.WOOGLE("add 2589")
 check(#L.All() == 1 and L.All()[1].name == "My list" and L.Find(L.All()[1], "item", 2589), "a first list for /woogle add")
+SlashCmdList.WOOGLE("add |cff71d5ff|Hspell:143:0|h[Fireball]|h|r")
+check(L.Find(L.All()[1], "spell", 143), "/woogle add <spell link>")
+-- sharing: a list as text, and back
+local src = L.All()[1]
+L.SetGoal(src.id, 2589, 20)
+L.Add(src.id, "quest", 176) L.Add(src.id, "npc", 448) L.Add(src.id, "object", 1731)
+local code = L.Export(src.id)
+check(code == "WOOGLE:1:i2589*20,s143,q176,n448,o1731:My list", "the share text: " .. tostring(code))
+local copy, n = L.Import("some chat text " .. code)
+check(copy and n == 5 and copy.name == "My list 2" and L.Find(copy, "item", 2589).goal == 20 and L.Find(copy, "object", 1731), "Import makes the list again")
+check(L.Import("hello") == nil and select(2, L.Import("hello")):find("not a shared"), "Import: not a list")
+check(L.Import("WOOGLE:9:i1:x") == nil and select(2, L.Import("WOOGLE:9:i1:x")):find("newer"), "Import: a newer format")
+local odd = L.Import("WOOGLE:1:i5,zz,q,n7:Odd: name")
+check(odd and odd.name == "Odd: name" and #odd.entries == 2, "Import skips what it can't read, keeps a name with colons")
+-- tracking (UI/Tracker.lua's lines are pure)
+check(#L.Tracked() == 0 and L.SetTracked(src.id, true) and #L.Tracked() == 1, "track a list")
+local T = Woogle.Tracker
+local opts = { count = function(id) return id == 2589 and 25 or 0 end,
+               status = function(id) return id == 176 and "active" or nil end,
+               known = function(id) return id == 143 end }
+local lines = T.Lines(opts)
+check(lines[1].header and lines[1].list == src and lines[1].total == 5 and lines[1].done == 2, "a header: 2 of 5 done (the goal met, a spell known)")
+local byKind = {}
+for _, line in ipairs(lines) do if line.kind then byKind[line.kind] = line end end
+check(byKind.item.right:find("25/20") and byKind.item.done, "an item: have/goal, done")
+check(byKind.quest.right:find("In log") and not byKind.quest.done, "a quest: its status")
+check(byKind.spell.right:find("Learned") and byKind.npc.text == "Hogger" and byKind.object.text == "Copper Vein", "a spell learned, an NPC and an object")
+opts.hideDone = true
+check(#T.Lines(opts) == 4, "Hide completed leaves the done ones out: " .. #T.Lines(opts))
+L.SetCollapsed(src.id, true)
+check(#T.Lines(opts) == 1, "a folded list: its header only")
+L.SetTracked(src.id, false)
+check(#T.Lines(opts) == 0 and not src.collapsed, "untracked: nothing, and unfolded")
+-- the map: what to pin for a list
+local pins = L.MapTargets(src.id, { status = function(id) return id == 176 and "active" or nil end })
+local kinds = {}
+for _, p in ipairs(pins) do kinds[p.kind .. ":" .. p.id] = p end
+check(kinds["npc:448"] and kinds["object:1731"], "NPCs and objects pin themselves")
+local q = Woogle.DB.GetQuest(176)
+check(kinds["npc:" .. q.ends.npcs[1]] and kinds["npc:" .. q.ends.npcs[1]].why[1]:find("turn in"), "a quest in your log: its turn-in")
+check(#pins >= 5, "an item's best mob and a spell's trainer too: " .. #pins)
 GetItemCount = nil
 WoogleDB = nil
 `);
