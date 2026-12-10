@@ -54,6 +54,7 @@ local KINDS = { -- `npcLabel`: the NPCs view
   { key = "znpcs", zoneLabel = "NPCs" },
   { key = "zgather", zoneLabel = "Gathering" },
   { key = "zfish", zoneLabel = "Fishing" },
+  { key = "zsubs", zoneLabel = "Subzones" },
   -- the Lists view (`listLabel`): a list's items, quests and NPCs
   { key = "litems", listLabel = "Items" },
   { key = "lquests", listLabel = "Quests" },
@@ -104,6 +105,7 @@ local COLUMN_LABELS = {
   znpcs = { name = "NPC", level = "Lvl", zone = "Role", dist = "Dist", chance = "" },
   zgather = { name = "Herb, vein or chest", level = "", zone = "Spawns here", dist = "Dist", chance = "" },
   zfish = { name = "Catch", level = "", zone = "Where", chance = "Chance" },
+  zsubs = { name = "Subzone", level = "Lvl", zone = "Quests", dist = "Dist", chance = "" },
   litems = { name = "Item", level = "Have", zone = "Best source", chance = "Chance" },
   lquests = { name = "Quest", level = "Lvl", req = "Req", zone = "Zone", chance = "Status" },
   lnpcs = { name = "NPC", level = "Lvl", zone = "Zone", dist = "Dist", chance = "" },
@@ -170,7 +172,7 @@ local state = {
   questFilter = { scope = "log", zone = "", status = "all" },
   zone = nil,                -- selected zone (Zones view), from DB.GetZone
   zoneData = nil,            -- its lists, built once per selection (Zone.load)
-  zoneFilter = "all",        -- Zones sidebar filter: "all" | "zone" | "instance" | "city" (saved)
+  zoneFilter = "all",        -- Zones sidebar filter: "all" | "zone" | "instance" | "city" | "subzone" (saved)
   list = nil,                -- selected list (Lists view): { id = } (read from Core/Lists.lua when shown)
   kind = "drops",            -- current tab
   kinds = { items = "drops", mobs = "drops", quests = "qdetail", npcs = "drops", zones = "zquests", lists = "litems",
@@ -187,7 +189,7 @@ local state = {
             de = { key = "chance", desc = true }, defrom = { key = "chance", desc = true },
             npcloot = { key = "chance", desc = true }, npcvend = { key = "name", desc = false }, trains = { key = "order", desc = false },
             zquests = { key = "level", desc = false }, zmobs = { key = "level", desc = false }, znpcs = { key = "zone", desc = false },
-            zgather = { key = "name", desc = false }, zfish = { key = "chance", desc = true },
+            zgather = { key = "name", desc = false }, zfish = { key = "chance", desc = true }, zsubs = { key = "level", desc = false },
             litems = { key = "order", desc = false }, lquests = { key = "chance", desc = false }, lnpcs = { key = "order", desc = false },
             lobjects = { key = "order", desc = false }, lspells = { key = "order", desc = false },
             oloot = { key = "chance", desc = true }, ospawns = { key = "dist", desc = false },
@@ -294,6 +296,7 @@ end
 -- Open the world map on a zone (fishing rows have no spawn points to pin)
 local function openZoneMap(uiMap)
   if not uiMap then return end
+  if C_Map and C_Map.GetMapInfo and not C_Map.GetMapInfo(uiMap) then return end -- not a map of this client
   if OpenWorldMap then OpenWorldMap(uiMap)
   elseif WorldMapFrame and WorldMapFrame.SetMapID then ShowUIPanel(WorldMapFrame) WorldMapFrame:SetMapID(uiMap) end
 end
@@ -2910,6 +2913,7 @@ local function headerClick(self, button)
   if V and V.selectedId() then V.headerClick(button) return end
   if button == "RightButton" then
     if state.view == "lists" and state.list then ListView.listMenu(self, state.list.id) return end
+    if state.view == "zones" and state.zone and state.zone.kind == "subzone" then Zone.select(state.zone.parent) return end
     if state.view == "mobs" and state.mob and state.mob.kind == "obj" then Obj.open(state.mob.id) return end
     if state.view == "mobs" and state.mob and state.mob.kind == "npc" then Npc.open(state.mob.id)
     elseif state.view == "npcs" and state.npc and Npc.hasLoot(state.npc.id) then Npc.openLoot(state.npc.id) end
@@ -2925,7 +2929,7 @@ local function headerClick(self, button)
   elseif state.view == "mobs" and state.mob and state.mob.kind == "fish" then
     openZoneMap(state.mob.id)
   elseif state.view == "zones" and state.zone then
-    openZoneMap(state.zone.uiMap) -- an instance opens the map of the zone outside it
+    Zone.showMap(state.zone)
   elseif state.view == "npcs" and state.npc and ns.Map then
     local ok, err = ns.Map.ShowNpc(state.npc.id)
     if not ok and err then UIErrorsFrame:AddMessage("Woogle: " .. err, 1, 0.5, 0) end
@@ -3086,7 +3090,8 @@ end
 ---------------------------------------------------------------- Zones view
 -- Pick a zone (or a dungeon or raid) in the sidebar, lowest level first with the zone you are in
 -- on top; its tabs list its quests, mobs, NPCs with a role, herbs/veins/chests and fish.
-Zone.FILTERS = { { "all", "All zones" }, { "zone", "Zones" }, { "instance", "Dungeons & raids" }, { "city", "Cities & battlegrounds" } }
+Zone.FILTERS = { { "all", "All zones" }, { "zone", "Zones" }, { "instance", "Dungeons & raids" }, { "city", "Cities & battlegrounds" },
+                 { "subzone", "Subzones" } }
 Zone.KIND_SHORT = { city = "City", battleground = "PvP", instance = "Instance" }
 Zone.ICON = "Interface\\Icons\\INV_Misc_Map_01"
 Zone.ICON_INSTANCE = "Interface\\Icons\\INV_Misc_Key_04"
@@ -3099,8 +3104,9 @@ function Zone.levelText(z)
 end
 
 -- Zones matching every word of the text and the sidebar filter; the one you are in first.
+-- Subzones only when searching (or with the Subzones filter): there are hundreds.
 function Zone.search(text)
-  local here = DB.CurrentZoneKey()
+  local here, hereSub = DB.CurrentZoneKey(), DB.CurrentSubzoneKey()
   local f = state.zoneFilter
   local q = string.lower((text or ""):match("^%s*(.-)%s*$"))
   local words = {}
@@ -3108,10 +3114,13 @@ function Zone.search(text)
   local out, mine = {}, nil
   for _, z in ipairs(DB.GetZones()) do
     local ok = f == "all" or z.kind == f or (f == "city" and z.kind == "battleground")
+    if z.kind == "subzone" and f ~= "subzone" and #words == 0 then ok = false end
     if ok then for _, w in ipairs(words) do if not z.lname:find(w, 1, true) then ok = false break end end end
     if ok then
-      local r = { key = z.key, zone = z, name = z.name, here = z.key == here, score = (q ~= "" and z.lname == q) and 3 or 1 }
-      if r.here then mine = r else out[#out + 1] = r end
+      local r = { key = z.key, zone = z, name = z.name, here = z.key == here or (z.alias or z.key) == hereSub,
+                  score = (q ~= "" and z.lname == q) and 3 or 1 }
+      if z.kind == "subzone" then r.here = r.here and "sub" end
+      if r.here == true then mine = r else out[#out + 1] = r end
     end
   end
   if mine then table.insert(out, 1, mine) end
@@ -3123,8 +3132,8 @@ function Zone.resultRow(row, r)
   row.zoneKey = r.key
   local lv = Zone.levelText(z)
   row.left:SetText((r.here and "|cff33ff99> |r" or "") .. z.name .. (lv ~= "" and (" |cff888888[" .. lv .. "]|r") or ""))
-  row.right:SetText("|cff888888" .. (Zone.KIND_SHORT[z.kind] or (z.quests .. " quests")) .. "|r")
-  if state.zone and state.zone.key == r.key then row:LockHighlight() else row:UnlockHighlight() end
+  row.right:SetText("|cff888888" .. (z.within or Zone.KIND_SHORT[z.kind] or (z.quests .. " quests")) .. "|r")
+  if state.zone and state.zone.key == (z.alias or r.key) then row:LockHighlight() else row:UnlockHighlight() end
 end
 
 function Zone.tooltip(key)
@@ -3132,10 +3141,12 @@ function Zone.tooltip(key)
   if not z then return end
   GameTooltip:SetText(z.name, 1, 0.82, 0)
   local lv = Zone.levelText(z)
-  GameTooltip:AddLine(DB.ZONE_KIND[z.kind] .. (lv ~= "" and ("  ·  level " .. lv) or ""), 0.8, 0.8, 0.8)
+  local parent = z.parent and DB.GetZone(z.parent)
+  GameTooltip:AddLine(DB.ZONE_KIND[z.kind] .. (parent and (" of " .. parent.name) or "") .. (lv ~= "" and ("  ·  level " .. lv) or ""), 0.8, 0.8, 0.8)
+  if z.alias then GameTooltip:AddLine("Opens " .. z.within .. ": it has no outline on the map of its own", 0.8, 0.8, 0.8, true) end
   if z.kind == "instance" and z.uiMap then GameTooltip:AddLine("Entrance in " .. DB.GetMapName(z.uiMap), 0.8, 0.8, 0.8) end
   GameTooltip:AddLine(string.format("%d quests  ·  %d mobs  ·  %d NPCs with a role", z.quests, z.mobs, z.npcs - z.mobs), 1, 1, 1)
-  if key == DB.CurrentZoneKey() then GameTooltip:AddLine("You are here", 0.2, 1, 0.6) end
+  if key == DB.CurrentZoneKey() or (z.alias or key) == DB.CurrentSubzoneKey() then GameTooltip:AddLine("You are here", 0.2, 1, 0.6) end
 end
 
 -- What an NPC does, for the NPCs tab's Role column
@@ -3169,11 +3180,14 @@ function Zone.hasKind(kind)
   if kind == "znpcs" then return #d.npcs > 0 end
   if kind == "zgather" then return #d.nodes > 0 end
   if kind == "zfish" then return #DB.ZoneFishing(state.zone.key) > 0 end
+  if kind == "zsubs" then return #DB.ZoneSubzones(state.zone.key) > 0 end
   return false
 end
 
 -- Show a zone (Zones view). Records the previous selection for the back button unless restoring.
 function Zone.select(key, restoring)
+  local alias = DB.GetZone(key)
+  if alias and alias.alias then key = alias.alias end -- a spot without an outline: the page it lies in
   if not restoring and (not state.zone or state.zone.key ~= key) then pushHistory() end
   local z = DB.GetZone(key)
   state.zone = z
@@ -3193,9 +3207,11 @@ function Zone.select(key, restoring)
   local lv = Zone.levelText(z)
   if lv ~= "" then parts[#parts + 1] = "Level " .. lv end
   parts[#parts + 1] = DB.ZONE_KIND[z.kind] .. ((z.kind == "instance" and z.uiMap) and (" in " .. DB.GetMapName(z.uiMap)) or "")
+    .. (z.kind == "subzone" and (" of " .. z.within) or "")
   parts[#parts + 1] = string.format("%d quests  ·  %d mobs  ·  %d NPCs", #d.quests, #d.mobs, #d.npcs)
-  if key == DB.CurrentZoneKey() then parts[#parts + 1] = "|cff33ff99you are here|r" end
-  frame.header.info:SetText(table.concat(parts, "  ·  ") .. (z.uiMap and "  |cff888888click: map|r" or ""))
+  if key == DB.CurrentZoneKey() or key == DB.CurrentSubzoneKey() then parts[#parts + 1] = "|cff33ff99you are here|r" end
+  frame.header.info:SetText(table.concat(parts, "  ·  ") .. (z.uiMap and "  |cff888888click: map|r" or "")
+    .. (z.kind == "subzone" and ("  |cff888888right-click: " .. z.within .. "|r") or ""))
   selectKind(layoutTabs(Zone.hasKind, state.kind))
   refreshResults()
 end
@@ -3264,6 +3280,7 @@ function Zone.rows(kind)
       local e = enrich({ id = id, chance = 0 }, true, from)
       local pts = z.kind ~= "instance" and e.entity and e.entity.spawns and e.entity.spawns[z.uiMap]
       local n = pts and #pts or 0
+      if pts and z.rects then n = Zone.countInside(z, pts) end
       e.zone, e.zoneSort = n > 0 and tostring(n) or "", string.format("%05d", n)
       e.chance, e.rightText = 0, ""
       add(e)
@@ -3274,7 +3291,43 @@ function Zone.rows(kind)
       e.zone, e.zoneSort, e.level, e.levelText = f.areaName or "", f.areaName or "", 0, ""
       add(e)
     end
+  elseif kind == "zsubs" then
+    for _, s in ipairs(DB.ZoneSubzones(z.key)) do
+      local cx, cy = DB.SubzoneCenter(s)
+      local e = { id = s.key, isSubzone = true, name = s.name, lname = s.lname, level = s.minLevel or 0,
+                  levelText = Zone.levelText(s), zone = tostring(s.quests), zoneSort = string.format("%05d", s.quests),
+                  chance = 0, rightText = "", located = true, rankName = "",
+                  entity = cx and { spawns = { [s.uiMap] = { { cx, cy } } } } or nil }
+      setDistance(e, from)
+      add(e)
+    end
   end
+end
+
+-- How many of the points ({ {x, y}, ... }) lie in a subzone's outline
+function Zone.countInside(z, pts)
+  local n = 0
+  for _, p in ipairs(pts) do
+    for _, r in ipairs(z.rects) do
+      if p[1] >= r[1] and p[1] <= r[3] and p[2] >= r[2] and p[2] <= r[4] then n = n + 1 break end
+    end
+  end
+  return n
+end
+
+-- The world map on a zone; a subzone gets a pin in its middle
+function Zone.showMap(z)
+  if z and z.rects and ns.Map and ns.Map.ShowArea then
+    local x, y = DB.SubzoneCenter(z)
+    ns.Map.ShowArea(z.uiMap, x, y, z.name, DB.ZONE_KIND.subzone .. " of " .. z.within)
+  elseif z then
+    openZoneMap(z.uiMap) -- an instance opens the map of the zone outside it
+  end
+end
+
+-- A row of the Subzones tab: click opens it, right-click shows it on the map
+function Zone.rowClick(e, button)
+  if button == "RightButton" then Zone.showMap(DB.GetZone(e.id)) else Zone.select(e.id) end
 end
 
 function Zone.note(filtered)
@@ -3291,6 +3344,9 @@ function Zone.note(filtered)
     return string.format("%d NPCs%s: vendors, trainers, flight masters, quest givers. Click one to open it in NPCs; right-click to show it on the map.", n, filtered)
   end
   if k == "zgather" then return string.format("%d herbs, veins and chests%s. Click one to open it in Objects; right-click for the map.", n, filtered) end
+  if k == "zsubs" then
+    return string.format("%d subzones%s. Click one to open it; right-click shows it on the map. Their outlines (from the map) are approximate.", n, filtered)
+  end
   return string.format("%d catches%s (each where its chance is best). Click one to look it up.", n, filtered)
 end
 
@@ -3322,7 +3378,8 @@ function Zone.refreshFilters()
   if not zf then return end
   zf.kind:Refresh()
   local n = #state.results
-  zf.count:SetText(n == 0 and "" or (n .. (n == 1 and " zone" or " zones") .. ", lowest level first"))
+  zf.count:SetText(n == 0 and "" or (n .. (n == 1 and " zone" or " zones") .. ", lowest level first"
+    .. ((state.zoneFilter ~= "subzone" and state.query == "") and "; search for subzones" or "")))
 end
 
 ---------------------------------------------------------------- Lists view
@@ -4720,7 +4777,7 @@ function SearchView.context(e)
     local z = DB.GetZone(e.id)
     if not z then return "" end
     local lv = Zone.levelText(z)
-    return (DB.ZONE_KIND[z.kind] or "") .. (lv ~= "" and (" · " .. lv) or "")
+    return (DB.ZONE_KIND[z.kind] or "") .. (z.within and (" · " .. z.within) or "") .. (lv ~= "" and (" · " .. lv) or "")
   end
   local l = ns.Lists.Get(e.id)
   return l and (#l.entries .. (#l.entries == 1 and " entry" or " entries")) or ""
@@ -4951,6 +5008,7 @@ end
 local function sourceRowClick(row, button)
     local e = row.entry
     if not e then return end
+    if e.isSubzone then Zone.rowClick(e, button) return end
     if button == "RightButton" then
       if ListView.rowMenu(row, e) then return end -- a menu: show an NPC on the map, add to a list
       local objId = Obj.ofRow(e)
@@ -5011,6 +5069,7 @@ local function sourceRowEnter(row)
     elseif e.isInfo then GameTooltip:SetText(e.name, 1, 1, 1)
     elseif e.isFish then fishTooltip(e)
     elseif e.isSpawnZone then Obj.spawnTooltip(e)
+    elseif e.isSubzone then Zone.tooltip(e.id) GameTooltip:AddLine("Click: open it  ·  right-click: map", 0.5, 0.8, 1)
     elseif e.isTrainSpell or e.npcItem or e.isPoolRow then Npc.rowTooltip(e)
     elseif e.isItemRef then itemRefTooltip(e)
     elseif e.isDeGroup then

@@ -13,11 +13,21 @@ local ICON = {
   npc = { 0.75, 1, 0.25, 0.5 },
   object = { 0.5, 0.75, 0, 0.25 },
   entrance = { 0.25, 0.5, 0.25, 0.5 },
+  area = { 0, 0.25, 0, 0.25 }, -- star: a subzone's middle
 }
+-- the ring around each kind's icon, in the icon's colour; behind the icon a dark disc, so a pin
+-- reads on snow, sand, forest or water alike
+local RING = { npc = { 1, 0.82, 0 }, object = { 0.8, 0.5, 1 }, entrance = { 0.4, 0.7, 1 }, area = { 1, 1, 1 } }
+local SIZE = { npc = 24, object = 24, entrance = 28, area = 26 }
+local MASK = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
+-- a ripple out of each pin when you ask for them (Map.Show*): PULSES times, PULSE_TIME seconds each
+local PULSES, PULSE_TIME = 3, 0.9
 
--- what is pinned: { title =, list = { { kind = "npc"|"object", id =, name =, why = text|nil,
+-- what is pinned: { title =, list = { { kind = "npc"|"object"|"area", id =, name =, why = text|nil,
 -- spawns = {[uiMap]={{x,y}}}, entrances = {[uiMap]={{x,y,label}}} }, ... } }
 local target
+-- pins put on the map before this time (GetTime) pulse: the ones a Map.Show* call just asked for
+local pulseUntil = 0
 
 ---------------------------------------------------------------- data provider
 local Provider = CreateFromMixins(MapCanvasDataProviderMixin)
@@ -52,18 +62,74 @@ end
 ---------------------------------------------------------------- pin
 WoogleMapPinMixin = CreateFromMixins(MapCanvasPinMixin)
 
+-- a round texture of the pin, `inset` from its edges (negative: beyond them), masked to a circle
+local function disc(self, sublevel, inset)
+  local t = self:CreateTexture(nil, "BACKGROUND", nil, sublevel)
+  t:SetPoint("TOPLEFT", inset, -inset)
+  t:SetPoint("BOTTOMRIGHT", -inset, inset)
+  local m = self:CreateMaskTexture()
+  m:SetTexture(MASK, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+  m:SetAllPoints(t)
+  t:AddMaskTexture(m)
+  return t
+end
+
+-- The ripple, ring and backing discs, made once. On first use rather than in OnLoad only: the map's
+-- pin pool resets a new pin (OnReleased) before the canvas calls its OnLoad.
+local function ensureParts(self)
+  if self.pulse then return end
+  self.pulse = disc(self, -2, 0)
+  self.ring = disc(self, -1, 0)
+  self.backing = disc(self, 0, 2)
+  self.backing:SetColorTexture(0, 0, 0, 0.75)
+  self.pulse:Hide()
+end
+
 function WoogleMapPinMixin:OnLoad()
-  self:UseFrameLevelType("PIN_FRAME_LEVEL_AREA_POI")
+  -- above quest markers and other addons' area pins; below your own arrow and your group
+  self:UseFrameLevelType("PIN_FRAME_LEVEL_SUPER_TRACKED_QUEST")
   self:SetScalingLimits(1, 1.0, 1.2)
+  ensureParts(self)
 end
 
 function WoogleMapPinMixin:OnAcquired(kind, name, x, y, label)
+  ensureParts(self)
   self.kind, self.name, self.label = kind, name, label
   self:SetPosition(x, y)
-  local size = kind == "entrance" and 22 or 18
+  local size = SIZE[kind] or SIZE.npc
   self:SetSize(size, size)
   self.texture:SetTexture(RAID_ICONS)
   self.texture:SetTexCoord(unpack(ICON[kind] or ICON.npc))
+  local c = RING[kind] or RING.npc
+  self.ring:SetColorTexture(c[1], c[2], c[3], 0.9)
+  self.pulse:SetColorTexture(c[1], c[2], c[3], 1)
+  if GetTime() < pulseUntil then self:StartPulse() else self:StopPulse() end
+end
+
+-- the ripple: a disc in the ring's colour growing out of the pin and fading, PULSES times
+function WoogleMapPinMixin:StartPulse()
+  self.pulseStart = GetTime()
+  self.pulse:Show()
+  self:SetScript("OnUpdate", self.OnPulse)
+end
+
+function WoogleMapPinMixin:StopPulse()
+  if self.pulse then self.pulse:Hide() end
+  self:SetScript("OnUpdate", nil)
+end
+
+function WoogleMapPinMixin:OnPulse()
+  local t = (GetTime() - self.pulseStart) / PULSE_TIME
+  if t >= PULSES then self:StopPulse() return end
+  local f = t % 1
+  local grow = self:GetWidth() * f
+  self.pulse:SetPoint("TOPLEFT", -grow, grow)
+  self.pulse:SetPoint("BOTTOMRIGHT", grow, -grow)
+  self.pulse:SetAlpha(0.6 * (1 - f))
+end
+
+function WoogleMapPinMixin:OnReleased()
+  self:StopPulse()
 end
 
 function WoogleMapPinMixin:OnMouseEnter()
@@ -74,7 +140,8 @@ function WoogleMapPinMixin:OnMouseEnter()
   else
     GameTooltip:SetText(self.name, 1, 0.82, 0)
     if self.label then GameTooltip:AddLine(self.label, 1, 1, 1, true) end
-    GameTooltip:AddLine(self.kind == "object" and "Object spawn point" or "Spawn point", 0.8, 0.8, 0.8)
+    GameTooltip:AddLine(self.kind == "object" and "Object spawn point" or self.kind == "area" and "Middle of its outline on the map"
+      or "Spawn point", 0.8, 0.8, 0.8)
   end
   GameTooltip:AddLine("|cff888888Woogle|r", 0.5, 0.5, 0.5)
   GameTooltip:Show()
@@ -109,6 +176,9 @@ local function chooseMap(entity)
     for _, area in ipairs(entity.instances) do
       local inst = DB.GetInstance(area)
       if inst and inst.parentUiMap and inst.parentUiMap ~= 0 then return inst.parentUiMap end
+      -- no parent zone: the map of its first entrance
+      local m = inst and inst.entrances and tonumber(inst.entrances:match("^(%d+):"))
+      if m and m ~= 0 then return m end
     end
   end
   return entity.zoneUiMap
@@ -135,6 +205,10 @@ end
 
 local function openMap(uiMapId)
   if not uiMapId or uiMapId == 0 then return false end
+  -- a map this client doesn't have (some data names a later expansion's map, like 166 for
+  -- Naxxramas) would break the world map: refuse it
+  if C_Map and C_Map.GetMapInfo and not C_Map.GetMapInfo(uiMapId) then return false end
+  pulseUntil = GetTime() + 1
   if OpenWorldMap then
     OpenWorldMap(uiMapId)
   else
@@ -196,6 +270,16 @@ function Map.ShowMany(targets, title)
   if not uiMap then return false, "nothing on it with a known location" end
   ensureProvider()
   target = { title = title, list = list }
+  if not openMap(uiMap) then return false, "cannot open map " .. uiMap end
+  refresh()
+  return true
+end
+
+-- One pin on a map (a subzone's middle, x and y in percent), labelled `why`
+function Map.ShowArea(uiMap, x, y, name, why)
+  if not uiMap then return false, "no known location" end
+  ensureProvider()
+  target = { title = name, list = x and { { kind = "area", name = name, why = why, spawns = { [uiMap] = { { x, y } } } } } or {} }
   if not openMap(uiMap) then return false, "cannot open map " .. uiMap end
   refresh()
   return true

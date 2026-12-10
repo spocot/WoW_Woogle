@@ -1263,9 +1263,73 @@ const orphanItems = [...itemSources.keys()].filter((id) => !items.has(id));
     if (seen.has(d)) { lines.push(`D[${area}]=D[${[...Object.entries(dungeons)].find(([, v]) => v === d)[0]}]`); continue; }
     seen.add(d);
     const ent = d.entrances.map((e) => `${areaToUiMap[e[0]] || 0}:${luaNumber(e[1])},${luaNumber(e[2])}`).join(";");
-    lines.push(`D[${area}]=${luaRow([d.name, areaToUiMap[d.parentArea] || null, ent || null])}`);
+    // parent zone: QuestieDB's, else the map of its first entrance (Naxxramas has none in Forever)
+    const entMap = d.entrances.map((e) => areaToUiMap[e[0]]).find((m) => m);
+    lines.push(`D[${area}]=${luaRow([d.name, areaToUiMap[d.parentArea] || entMap || null, ent || null])}`);
   }
   writeData("Instances", lines.join("\n") + "\n");
+}
+let subzoneStats = {};
+{
+  // Subzones: S[areaId]={name, uiMap, "x1,y1,x2,y2;..." | nil, targetArea | nil}. Areas under a zone
+  // (AreaTable ParentAreaID). Outlined ones have rectangles on their zone's map, in percent: the
+  // hit rects of the explored-map overlays (WorldMapOverlay on the map art, UiMapXMapArt; zone
+  // maps are 1002 x 668, UiMapArtStyleLayer), so a subzone's bounds are approximate. The others
+  // (inns, small spots, rooms of a dungeon) name a target: the nearest outlined subzone or the
+  // dungeon above them (an area of Instances.lua); nil = the zone itself.
+  const rd = (k) => { const c = parseCsv(fs.readFileSync(inputPath(k), "utf8")); return { rows: c.rows, ix: (n) => csvIndex(c.header, n) }; };
+  const at = rd("areaTable"), ov = rd("worldMapOverlay"), xa = rd("uiMapXMapArt"), st = rd("uiMapArtStyleLayer");
+  const layer = st.rows.find((r) => r[st.ix("UiMapArtStyleID")] === "1" && r[st.ix("LayerIndex")] === "0");
+  const W = layer ? Number(layer[st.ix("LayerWidth")]) : 1002, H = layer ? Number(layer[st.ix("LayerHeight")]) : 668;
+  const areas = new Map(at.rows.map((r) => [Number(r[at.ix("ID")]), { name: r[at.ix("AreaName_lang")], parent: Number(r[at.ix("ParentAreaID")]) || 0 }]));
+  const artToMap = new Map(xa.rows.map((r) => [Number(r[xa.ix("UiMapArtID")]), Number(r[xa.ix("UiMapID")])]));
+  const chain = (id) => { const out = []; const seen = new Set(); for (let a = id; a && !seen.has(a); a = areas.get(a)?.parent) { seen.add(a); out.push(a); } return out; };
+  const rootOf = (id) => { const c = chain(id); return c[c.length - 1]; };
+  const rects = new Map(); // areaId -> [[x1,y1,x2,y2], ...] on its zone's map
+  for (const r of ov.rows) {
+    const uiMap = artToMap.get(Number(r[ov.ix("UiMapArtID")]));
+    if (!uiMap) continue;
+    let x1 = Number(r[ov.ix("HitRectLeft")]), y1 = Number(r[ov.ix("HitRectTop")]), x2 = Number(r[ov.ix("HitRectRight")]), y2 = Number(r[ov.ix("HitRectBottom")]);
+    if (!(x2 > x1 && y2 > y1)) {
+      x1 = Number(r[ov.ix("OffsetX")]); y1 = Number(r[ov.ix("OffsetY")]);
+      x2 = x1 + Number(r[ov.ix("TextureWidth")]); y2 = y1 + Number(r[ov.ix("TextureHeight")]);
+    }
+    const pct = (v, d) => Math.round(Math.min(100, Math.max(0, v / d * 100)) * 10) / 10;
+    for (let i = 0; i < 4; i++) {
+      const a = Number(r[ov.ix("AreaID_" + i)]);
+      const info = a && areas.get(a);
+      // only an area of the zone this map shows (Valley of Heroes is drawn on Elwynn's map, but
+      // belongs to Stormwind City)
+      if (!info || !info.parent || dungeons[a] || Number(areaToUiMap[rootOf(a)]) !== uiMap) continue;
+      if (!rects.has(a)) rects.set(a, { uiMap, list: [] });
+      rects.get(a).list.push([pct(x1, W), pct(y1, H), pct(x2, W), pct(y2, H)]);
+    }
+  }
+  const JUNK = /unused|\btest\b|deprecated|\bzz|^\[|\(old\)|\bdnd\b|placeholder/i;
+  const lines = ["local S = WoogleData.subzones"];
+  let outlined = 0, aliases = 0;
+  for (const [id, a] of [...areas].sort((x, y) => x[0] - y[0])) {
+    if (!a.parent || dungeons[id] || !a.name || JUNK.test(a.name)) continue;
+    const c = chain(id);
+    const root = c[c.length - 1];
+    const own = rects.get(id);
+    if (own) {
+      outlined++;
+      lines.push(`S[${id}]=${luaRow([a.name, own.uiMap, own.list.map((q) => q.map(luaNumber).join(",")).join(";")])}`);
+      continue;
+    }
+    // the nearest outlined subzone or dungeon above it
+    let target = null, uiMap = Number(areaToUiMap[root]) || null;
+    for (const p of c.slice(1)) {
+      if (rects.has(p)) { target = p; uiMap = rects.get(p).uiMap; break; }
+      if (dungeons[p]) { target = p; uiMap = Number(areaToUiMap[dungeons[p].parentArea]) || null; break; }
+    }
+    if (!uiMap && !target) continue;
+    aliases++;
+    lines.push(`S[${id}]=${luaRow([a.name, uiMap, null, target])}`);
+  }
+  writeData("Subzones", lines.join("\n") + "\n");
+  subzoneStats = { subzonesOutlined: outlined, subzonesOther: aliases };
 }
 {
   // R[spellId]={name, skillLineId, learnAt, yellow, grey, createdItem, createdCount, "reagent:n;...", teachItem, origin}
@@ -1288,9 +1352,9 @@ const orphanItems = [...itemSources.keys()].filter((id) => !items.has(id));
 const meta = {
   generated: new Date().toISOString(),
   foreverBuild: FOREVER_BUILD,
-  sources: ["cmangos/classic-db (GPLv3)", "Questie/QuestieDB data/Forever (GPLv3)", "wago.tools ItemSparse/Item/UiMap/Spell*/SkillLine* " + FOREVER_BUILD],
+  sources: ["cmangos/classic-db (GPLv3)", "Questie/QuestieDB data/Forever (GPLv3)", "wago.tools ItemSparse/Item/UiMap/Spell*/SkillLine*/AreaTable/WorldMapOverlay " + FOREVER_BUILD],
   pruning: { minChance: MIN_CHANCE, keepTop: KEEP_TOP, maxSources: Number.isFinite(MAX_SOURCES) ? MAX_SOURCES : 0, prunedPairs, longestContainerList: countedMax }, // maxSources 0 = no cap
-  counts: { items: items.size, itemsWithAnySource, dropPairs, directPairs, ...poolStats, npcs: npcs.size, npcWithSpawns, npcQuestieOnly, objects: objects.size, classicOnlyItems, orphanLootItems: orphanItems.length, itemsUsedInRecipes, itemsCrafted, npcForeverNew, objectNames: objectNames.size, ...recipeStats, ...questStats, ...vendorStats, ...questieStats, itemsSoldEmitted: itemsSold, ...sourceStats, ...eventStats, ...trainerStats, ...originStats },
+  counts: { items: items.size, itemsWithAnySource, dropPairs, directPairs, ...poolStats, npcs: npcs.size, npcWithSpawns, npcQuestieOnly, objects: objects.size, classicOnlyItems, orphanLootItems: orphanItems.length, itemsUsedInRecipes, itemsCrafted, npcForeverNew, objectNames: objectNames.size, ...recipeStats, ...questStats, ...vendorStats, ...questieStats, itemsSoldEmitted: itemsSold, ...sourceStats, ...eventStats, ...trainerStats, ...originStats, ...subzoneStats },
 };
 writeData("Meta", `WoogleData.meta=${JSON.stringify(meta).replace(/"(\w+)":/g, "$1=").replace(/\[/g, "{").replace(/\]/g, "}")}\n`);
 

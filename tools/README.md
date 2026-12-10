@@ -57,7 +57,8 @@ to check every file.
 | `ItemSparse` BuyPrice / VendorStackCount | wago.tools, `wowf` build | vendor prices (CMaNGOS `BuyPrice`/`BuyCount` for items missing there) |
 | `fishing_loot_template`, `item_loot_template`, `disenchant_loot_template`, `item_template.DisenchantID` | CMaNGOS dump | fishing by area, container contents (clams, lockboxes, sacks), disenchanting results |
 | `game_event`, `game_event_creature`, `game_event_gameobject`, `game_event_quest` | CMaNGOS dump | world events and the NPCs, objects, quests and items that exist only during one |
-| `AreaTable` CSV `ParentAreaID` | wago.tools, `wowf` build | fishing subzone -> zone |
+| `AreaTable` CSV `ParentAreaID` | wago.tools, `wowf` build | fishing subzone -> zone; subzones of each zone |
+| `WorldMapOverlay`, `UiMapXMapArt`, `UiMapArtStyleLayer` CSV | wago.tools, `wowf` build | subzone outlines: the explored-map overlays' hit rectangles on each zone map (1002 x 668 art) |
 | `npc_trainer`, `npc_trainer_template`, `creature_template` `TrainerType`/`TrainerClass`/`TrainerTemplateId` | CMaNGOS dump | what each trainer teaches: spell, cost, required level and skill |
 | `Spell` CSV `NameSubtext_lang` | wago.tools, `wowf` build | spell rank text ("Rank 3") for trainer spells |
 
@@ -96,6 +97,9 @@ Each `Data/*.lua` file is a list of assignments into `WoogleData.*` (created by
   price in copper, 18 vendor stack size (when > 1). `VendorConds.lua`: `VC[conditionId]=text`.
   GM/test vendors ("TEST ...", "McWeaksauce") are skipped.
 - Fishing: item field 19 `"areaId:chance[q];...;+N"`; `Areas.lua`: `A[areaId]={name, zoneName (subzones), uiMap}`.
+- `Subzones.lua`: `S[areaId]={name, uiMap, "x1,y1,x2,y2;..." | nil, targetArea | nil}`: every named area under a zone.
+  Outlined ones have rectangles in map percent (an NPC, object or quest giver inside one is in the subzone); the
+  others name the outlined subzone or dungeon they lie in (nil: the zone itself). Names with UNUSED, TEST etc. are skipped.
 - Containers: item field 20 foundIn (containers that hold it) and 21 contents (what it holds), both
   `"itemId:chance[q][xMin[-Max]];...;+N"` (`x2-8` = stack of 2 to 8).
 - Disenchanting: item field 22 disenchantId; 23 disenchantedFrom `"disenchantId:chance[xMin[-Max]];..."`;

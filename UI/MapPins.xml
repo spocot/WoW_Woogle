@@ -1,9 +1,16 @@
 <Ui xmlns="http://www.blizzard.com/wow/ui/">
+  <!-- A pin: a coloured ring and a dark disc behind the icon (built in OnLoad: round masks), so it
+       stands out on any map colour; the icon is inset in them. -->
   <Frame name="WoogleMapPinTemplate" hidden="true" enableMouse="true" mixin="WoogleMapPinMixin" virtual="true">
-    <Size x="20" y="20"/>
+    <Size x="24" y="24"/>
     <Layers>
       <Layer level="OVERLAY">
-        <Texture parentKey="texture" setAllPoints="true"/>
+        <Texture parentKey="texture">
+          <Anchors>
+            <Anchor point="TOPLEFT" x="4" y="-4"/>
+            <Anchor point="BOTTOMRIGHT" x="-4" y="4"/>
+          </Anchors>
+        </Texture>
       </Layer>
     </Layers>
   </Frame>

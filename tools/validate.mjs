@@ -340,6 +340,23 @@ check(instances.get(1581) && instances.get(1581)[0] === "The Deadmines", "Deadmi
   check(des.get(1)?.[0] === "Uncommon armor, item level 5-15" && /^10940:80x1-2;/.test(des.get(1)?.[1] || ""), "disenchant group 1: Strange Dust 80% x1-2");
   check(/(^|;)1:80x1-2(;|$)/.test(items.get(10940)?.[22] || ""), "Strange Dust is disenchanted from group 1");
   check(events.get(12) === "Hallow's End" && !events.has(400) && !events.has(1024), "event names, ambient timers left out");
+  check(instances.get(3456)?.[1] === 1423, "Naxxramas lies in Eastern Plaguelands (the map of its entrance)");
+  // subzones: outlines in map percent on their zone's map; spots without one name their target
+  const subzones = loadTable("Subzones.lua", "S");
+  const gold = subzones.get(87);
+  const [gx1, gy1, gx2, gy2] = (gold?.[2] || "").split(",").map(Number);
+  check(gold?.[0] === "Goldshire" && gold[1] === 1429 && gx1 < 43.8 && gx2 > 43.8 && gy1 < 65.8 && gy2 > 65.8,
+    "Goldshire is outlined on Elwynn's map around Innkeeper Farley (43.8, 65.8)");
+  let outlined = 0, badRect = 0, badTarget = 0;
+  for (const [, s] of subzones) {
+    if (s[2]) {
+      outlined++;
+      for (const r of s[2].split(";")) { const [a, b, c, d] = r.split(",").map(Number); if (!(a < c && b < d && a >= 0 && d <= 100)) badRect++; }
+    } else if (s[3] != null && !subzones.get(s[3])?.[2] && !instances.has(s[3])) badTarget++;
+  }
+  check(outlined > 400 && badRect === 0 && badTarget === 0, `subzones: ${outlined} outlined, ${badRect} bad outlines, ${badTarget} bad targets`);
+  check(subzones.get(54)?.[0] === "Jasperlode Mine" && !subzones.get(54)[2] && subzones.get(1617)?.[1] === 1453,
+    "Jasperlode Mine has no outline; Valley of Heroes belongs to Stormwind City");
   check(items.get(19223)?.[23] != null && events.get(items.get(19223)[23]) === "Darkmoon Faire", "Darkmoon Dog is a Darkmoon Faire item");
   check(items.get(2589)?.[23] == null, "Linen Cloth is no event item");
   console.log("sources:", fishedItems, "fished items,", containerPairs, "container pairs,", deItems, "disenchantable,", events.size, "events");

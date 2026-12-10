@@ -1658,7 +1658,9 @@ end
 local CONTINENTS = { [947] = true, [1414] = true, [1415] = true, [1463] = true, [1464] = true }
 local CITIES = { [1453] = true, [1454] = true, [1455] = true, [1456] = true, [1457] = true, [1458] = true }
 local BATTLEGROUNDS = { [1459] = true, [1460] = true, [1461] = true }
-DB.ZONE_KIND = { zone = "Zone", city = "City", battleground = "Battleground", instance = "Dungeon or raid" }
+DB.ZONE_KIND = { zone = "Zone", city = "City", battleground = "Battleground", instance = "Dungeon or raid", subzone = "Subzone" }
+-- a subzone's key: this + its area id (Data/Subzones.lua)
+DB.SUBZONE_KEY = 1000000
 local zoneIdx
 
 -- the value at fraction p (0..1) of { { value, weight }, ... } (sorted in place), weights summed
@@ -1677,7 +1679,7 @@ end
 
 local function zoneIndex()
   if zoneIdx then return zoneIdx end
-  local idx = { list = {}, byKey = {}, npcs = {}, objs = {}, quests = {}, fish = {}, points = {} }
+  local idx = { list = {}, byKey = {}, npcs = {}, objs = {}, quests = {}, fish = {}, points = {}, subs = {} }
   -- maps: one per name (Zephras Isle has two map ids), the smallest id
   local mapByName = {}
   for uiMap, name in pairs(data.uiMapNames) do
@@ -1696,8 +1698,49 @@ local function zoneIndex()
     if not l then l = {} bucket[key] = l end
     l[#l + 1] = id
   end
+  -- outlined subzones per zone key: { { key, area, rects = { {x1, y1, x2, y2}, ... } }, ... },
+  -- smallest area id first
+  local subAreas = {}
+  for area in pairs(data.subzones) do subAreas[#subAreas + 1] = area end
+  table.sort(subAreas)
+  local subsByMap, subByArea = {}, {}
+  for _, area in ipairs(subAreas) do
+    local s = data.subzones[area]
+    if s[3] and s[2] then
+      local sz = { key = DB.SUBZONE_KEY + area, area = area, rects = {} }
+      for a, b, c, d in gmatch(s[3], "([%d%.]+),([%d%.]+),([%d%.]+),([%d%.]+)") do
+        sz.rects[#sz.rects + 1] = { tonumber(a), tonumber(b), tonumber(c), tonumber(d) }
+      end
+      local key = mapKey(s[2])
+      subsByMap[key] = subsByMap[key] or {}
+      table.insert(subsByMap[key], sz)
+      subByArea[area] = sz
+    end
+  end
+  -- the spawn points of `pts` ("x,y|x,y") inside each outlined subzone of the zone `key`
+  local function spreadSubzones(bucket, id, key, pts, points, seen)
+    local subs = subsByMap[key]
+    if not subs or pts == "" then return end
+    for x, y in gmatch(pts, "([%d%.]+),([%d%.]+)") do
+      x, y = tonumber(x), tonumber(y)
+      for _, sz in ipairs(subs) do
+        for _, r in ipairs(sz.rects) do
+          if x >= r[1] and x <= r[3] and y >= r[2] and y <= r[4] then
+            if not seen[sz.key] then seen[sz.key] = true add(bucket, sz.key, id) end
+            if points then
+              local byId = points[sz.key]
+              if not byId then byId = {} points[sz.key] = byId end
+              byId[id] = (byId[id] or 0) + 1
+            end
+            break
+          end
+        end
+      end
+    end
+  end
   -- "uiMap:x,y|...;i<area>" -> every zone key the spawns touch, once each; `points` (NPCs) counts
-  -- the spawn points per zone ([key][id]), so a zone's level range follows what you meet there
+  -- the spawn points per zone ([key][id]), so a zone's level range follows what you meet there.
+  -- Subzones: the spawns inside their outlines.
   local function spread(bucket, id, spawns, points)
     if not spawns then return end
     local seen = {}
@@ -1718,6 +1761,7 @@ local function zoneIndex()
           local _, bars = (pts or ""):gsub("|", "")
           byId[id] = (byId[id] or 0) + bars + 1
         end
+        if key > 0 then spreadSubzones(bucket, id, key, pts or "", points, seen) end
       end
     end
   end
@@ -1728,6 +1772,34 @@ local function zoneIndex()
   for id, row in pairs(data.quests) do
     local key = (row[6] and instanceKey(row[6])) or (row[7] and mapKey(row[7]))
     if key and (key < 0 or not CONTINENTS[key]) then add(idx.quests, key, id) end
+  end
+  -- a subzone's quests: those whose zone is the subzone ("Northshire Valley"), and those an NPC or
+  -- object in its outline starts
+  local inSub, subByName = { n = {}, o = {} }, {}
+  for mapKeyOf, subs in pairs(subsByMap) do
+    for _, sz in ipairs(subs) do
+      subByName[mapKeyOf .. ":" .. data.subzones[sz.area][1]] = subByName[mapKeyOf .. ":" .. data.subzones[sz.area][1]] or sz.key
+      for kind, bucket in pairs({ n = idx.npcs, o = idx.objs }) do
+        for _, id in ipairs(bucket[sz.key] or {}) do
+          inSub[kind][id] = inSub[kind][id] or {}
+          table.insert(inSub[kind][id], sz.key)
+        end
+      end
+    end
+  end
+  for id, row in pairs(data.quests) do
+    local got = {}
+    local byName = row[6] and row[7] and subByName[mapKey(row[7]) .. ":" .. row[6]]
+    if byName then got[byName] = true add(idx.quests, byName, id) end
+    if row[8] then
+      for kind, list in gmatch(row[8], "([no]):([%d,]+)") do
+        for g in gmatch(list, "%d+") do
+          for _, key in ipairs(inSub[kind][tonumber(g)] or {}) do
+            if not got[key] then got[key] = true add(idx.quests, key, id) end
+          end
+        end
+      end
+    end
   end
   for _, l in pairs(idx.quests) do table.sort(l) end
   -- level range: the middle of its hostile mobs' levels (no vendor role, friendly to nobody;
@@ -1776,6 +1848,46 @@ local function zoneIndex()
       record({ key = -area, area = area, name = name, kind = "instance", uiMap = data.instances[area][2] })
     end
   end
+  -- subzones: outlined ones are pages of their own (counted like a zone); the others are other
+  -- names for the page they lie in (`alias` = its key), with its counts. One per name in a zone,
+  -- and none named like a zone.
+  local named = {}
+  local function free(name, parentKey)
+    if mapByName[name] or instByName[name] or named[parentKey .. ":" .. name] then return false end
+    named[parentKey .. ":" .. name] = true
+    return true
+  end
+  for _, area in ipairs(subAreas) do
+    local s, sz = data.subzones[area], subByArea[area]
+    local parent = sz and idx.byKey[mapKey(s[2])]
+    if parent and free(s[1], parent.key) then
+      record({ key = sz.key, area = area, uiMap = parent.uiMap, name = s[1], kind = "subzone", parent = parent.key,
+               within = parent.name, rects = sz.rects })
+      idx.subs[parent.key] = idx.subs[parent.key] or {}
+      table.insert(idx.subs[parent.key], idx.byKey[sz.key])
+    end
+  end
+  for _, area in ipairs(subAreas) do
+    local s = data.subzones[area]
+    if not s[3] then
+      local t = s[4] and idx.byKey[DB.SUBZONE_KEY + s[4]]
+      if not t and s[4] and data.instances[s[4]] then t = idx.byKey[instanceKey(data.instances[s[4]][1]) or 0] end
+      if not t and not s[4] and s[2] then t = idx.byKey[mapKey(s[2])] end
+      if t and t.name ~= s[1] and free(s[1], t.parent or t.key) then
+        local z = { key = DB.SUBZONE_KEY + area, area = area, name = s[1], lname = string.lower(s[1]), kind = "subzone",
+                    alias = t.key, within = t.name, parent = t.parent or t.key, uiMap = t.uiMap }
+        for _, f in ipairs({ "minLevel", "maxLevel", "quests", "npcs", "mobs", "objects" }) do z[f] = t[f] end
+        idx.list[#idx.list + 1] = z
+        idx.byKey[z.key] = z
+      end
+    end
+  end
+  for _, l in pairs(idx.subs) do
+    table.sort(l, function(a, b)
+      if (a.minLevel or 99) ~= (b.minLevel or 99) then return (a.minLevel or 99) < (b.minLevel or 99) end
+      return a.name < b.name
+    end)
+  end
   table.sort(idx.list, function(a, b)
     if (a.minLevel or 99) ~= (b.minLevel or 99) then return (a.minLevel or 99) < (b.minLevel or 99) end
     if a.name ~= b.name then return a.name < b.name end
@@ -1785,15 +1897,30 @@ local function zoneIndex()
   return idx
 end
 
--- Every zone, lowest level first: { { key, name, kind = "zone"|"city"|"battleground"|"instance",
---   uiMap (the zone, or the map outside an instance), area (instances), minLevel, maxLevel,
+-- Every zone, lowest level first: { { key, name, kind = "zone"|"city"|"battleground"|"instance"|"subzone",
+--   uiMap (the zone, or the map outside an instance), area (instances, subzones), minLevel, maxLevel,
 --   quests, npcs, mobs (NPCs without a vendor/trainer/... role), objects, lname }, ... }
+-- Subzones also have parent (the zone's key), within (the name of the page they lie in), and
+-- rects (outlined: { {x1, y1, x2, y2}, ... } in map percent) or alias (the key of the page to open).
 function DB.GetZones() return zoneIndex().list end
 function DB.GetZone(key) return key and zoneIndex().byKey[key] or nil end
 -- Ids in a zone (shared lists: don't modify): quests by id, NPCs, objects (herbs, ore, chests)
 function DB.ZoneQuests(key) return zoneIndex().quests[key] or {} end
 function DB.ZoneNpcs(key) return zoneIndex().npcs[key] or {} end
 function DB.ZoneObjects(key) return zoneIndex().objs[key] or {} end
+-- A zone's outlined subzones (pages of their own), lowest level first (shared list)
+function DB.ZoneSubzones(key) return zoneIndex().subs[key] or {} end
+-- The middle of a subzone's outline on its zone's map: x, y (percent), or nil
+function DB.SubzoneCenter(z)
+  local r = z and z.rects and z.rects[1]
+  if not r then return nil end
+  local x1, y1, x2, y2 = r[1], r[2], r[3], r[4]
+  for i = 2, #z.rects do
+    local q = z.rects[i]
+    x1, y1, x2, y2 = math.min(x1, q[1]), math.min(y1, q[2]), math.max(x2, q[3]), math.max(y2, q[4])
+  end
+  return (x1 + x2) / 2, (y1 + y2) / 2
+end
 
 -- What is fished in a zone (its own area and its subzones): { { id = itemId, chance, quest,
 -- area = areaId, areaName }, ... } by chance; an item fished in several places once, where its
@@ -1806,7 +1933,13 @@ function DB.ZoneFishing(key)
   local z = idx.byKey[key]
   if z and z.kind ~= "instance" then
     local areas = {}
-    for areaId, a in pairs(data.areas) do if a[3] == z.uiMap then areas[areaId] = a end end
+    for areaId, a in pairs(data.areas) do
+      local s = data.subzones[areaId]
+      -- a subzone: its own area and the spots named in it
+      if z.kind == "subzone" then
+        if areaId == z.area or (s and s[4] == z.area) then areas[areaId] = a end
+      elseif a[3] == z.uiMap then areas[areaId] = a end
+    end
     local best = {}
     for itemId, row in pairs(data.items) do
       if row[19] then
@@ -2006,6 +2139,18 @@ function DB.CurrentZoneKey()
   local name = GetRealZoneText and GetRealZoneText()
   if type(name) == "string" and not secret(name) then
     for _, z in ipairs(idx.list) do if z.kind == "instance" and z.name == name then return z.key end end
+  end
+  return nil
+end
+
+-- The subzone you are in (its page: an outlined subzone, or the page a smaller spot belongs to),
+-- from GetSubZoneText, or nil
+function DB.CurrentSubzoneKey()
+  local zone = DB.CurrentZoneKey()
+  local name = zone and GetSubZoneText and GetSubZoneText()
+  if type(name) ~= "string" or secret(name) or name == "" then return nil end
+  for _, z in ipairs(zoneIndex().list) do
+    if z.kind == "subzone" and z.parent == zone and z.name == name then return z.alias or z.key end
   end
   return nil
 end

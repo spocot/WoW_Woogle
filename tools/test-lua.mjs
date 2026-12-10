@@ -1028,6 +1028,33 @@ for _, id in ipairs(DB.ZoneObjects(1429)) do local o = DB.GetObject(id) if o and
 check(copper and DB.ObjectHasLoot(copper), "objects: Copper Vein in Elwynn, with loot")
 local fish = DB.ZoneFishing(1429)
 check(#fish > 3 and fish[1].areaName and fish[1].chance >= fish[#fish].chance and #DB.ZoneFishing(-1581) == 0, "fishing in Elwynn, none in an instance")
+-- subzones: outlined ones are pages of their own (spawns inside the outline), smaller spots open
+-- the page they lie in
+local goldshire = DB.GetZone(DB.SUBZONE_KEY + 87)
+check(goldshire and goldshire.kind == "subzone" and goldshire.name == "Goldshire" and goldshire.parent == 1429
+  and goldshire.within == "Elwynn Forest" and goldshire.uiMap == 1429 and not goldshire.alias, "Goldshire: a subzone of Elwynn Forest")
+local gx, gy = DB.SubzoneCenter(goldshire)
+check(gx and gx > 36 and gx < 46 and gy > 59 and gy < 70, "Goldshire's centre on the map: " .. tostring(gx) .. "," .. tostring(gy))
+local nsv = DB.GetZone(DB.SUBZONE_KEY + 9)
+check(nsv and has(DB.ZoneQuests(nsv.key), 783) and has(DB.ZoneNpcs(nsv.key), 197) and not has(DB.ZoneNpcs(nsv.key), 448)
+  and nsv.minLevel and nsv.minLevel <= 3 and nsv.maxLevel <= 7,
+  "Northshire Valley: its quests and NPCs (Marshal McBride, not Hogger), levels " .. tostring(nsv and nsv.minLevel) .. "-" .. tostring(nsv and nsv.maxLevel))
+check(has(DB.ZoneNpcs(goldshire.key), 295) and not has(DB.ZoneNpcs(goldshire.key), 197), "Goldshire: Innkeeper Farley, not Marshal McBride")
+local subs = DB.ZoneSubzones(1429)
+local subNames = {}
+for _, z in ipairs(subs) do subNames[z.name] = true end
+check(#subs >= 8 and subNames["Goldshire"] and subNames["Northshire Valley"] and subNames["Fargodeep Mine"]
+  and not subNames["Stormwind City"] and (subs[1].minLevel or 99) <= (subs[#subs].minLevel or 99), "Elwynn's subzones, lowest level first: " .. #subs)
+local jasper = DB.GetZone(DB.SUBZONE_KEY + 54)
+check(jasper and jasper.alias == 1429 and jasper.within == "Elwynn Forest" and jasper.quests == elwynn.quests, "Jasperlode Mine: no outline, opens Elwynn Forest")
+local xroads = DB.GetZone(DB.SUBZONE_KEY + 380)
+check(xroads and xroads.parent == 1413 and xroads.quests > 10, "The Crossroads, a subzone of The Barrens with quests: " .. tostring(xroads and xroads.quests))
+local subNamedLikeZone = false
+for _, z in ipairs(zones) do if z.kind == "subzone" and (z.name == "Stormwind City" or z.name == "The Deadmines") then subNamedLikeZone = true end end
+check(not subNamedLikeZone, "no subzone named like a zone or an instance")
+local zsearch = {}
+for _, r in ipairs(S.Rank((function() local l = {} for _, z in ipairs(zones) do l[#l + 1] = { id = z.key, name = z.name } end return l end)(), "goldshire", 5)) do zsearch[#zsearch + 1] = r.id end
+check(zsearch[1] == goldshire.key, "searching zones finds Goldshire")
 
 -- ---- fishing recorder: catches are filed under the zone map, with or without IsFishingLoot
 local function catch(n, item, fishingFlag)

@@ -74,6 +74,10 @@ export const INPUTS = {
   questSort: { url: `https://wago.tools/db2/QuestSort/csv?build=${FOREVER_BUILD}`, dir: "wago", file: `QuestSort.${FOREVER_BUILD}.csv` },
   faction: { url: `https://wago.tools/db2/Faction/csv?build=${FOREVER_BUILD}`, dir: "wago", file: `Faction.${FOREVER_BUILD}.csv` },
   questV2: { url: `https://wago.tools/db2/QuestV2/csv?build=${FOREVER_BUILD}`, dir: "wago", file: `QuestV2.${FOREVER_BUILD}.csv` },
+  // subzone outlines: the explored-map overlays of each zone map (rectangles in map art pixels)
+  worldMapOverlay: { url: `https://wago.tools/db2/WorldMapOverlay/csv?build=${FOREVER_BUILD}`, dir: "wago", file: `WorldMapOverlay.${FOREVER_BUILD}.csv` },
+  uiMapXMapArt: { url: `https://wago.tools/db2/UiMapXMapArt/csv?build=${FOREVER_BUILD}`, dir: "wago", file: `UiMapXMapArt.${FOREVER_BUILD}.csv` },
+  uiMapArtStyleLayer: { url: `https://wago.tools/db2/UiMapArtStyleLayer/csv?build=${FOREVER_BUILD}`, dir: "wago", file: `UiMapArtStyleLayer.${FOREVER_BUILD}.csv` },
 };
 
 export function inputPath(key) {

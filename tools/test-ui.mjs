@@ -1379,6 +1379,43 @@ do
   if strip(F.header.name._text) ~= fishName or F.zoneFilters._shown then fail("a catch opens the item: " .. strip(F.header.name._text)) end
   F.back._scripts.OnClick(F.back)
   if strip(F.header.name._text) ~= "Elwynn Forest" then fail("back to the zone from an item") end
+  -- Subzones: a tab of the zone; one opens as a page of its own (right-click on its name: the zone)
+  for _, r in ipairs(visibleRows(F.results)) do if strip(r.right._text) == "Elwynn Forest" then fail("no subzones listed without a search") end end
+  if not strip(F.zoneFilters.count._text):find("search for subzones") then fail("the count says how to find subzones") end
+  clickTab("zsubs")
+  if strip(tab("zsubs")._text) ~= "Subzones" or colLabel("name") ~= "Subzone" or colLabel("zone") ~= "Quests" then fail("Subzones tab") end
+  if rowsWith("^Goldshire") ~= 1 or rowsWith("^Northshire Valley") ~= 1 then fail("Elwynn's subzones: " .. table.concat(rowTexts(), " / ")) end
+  local goldRow
+  for _, r in ipairs(visibleRows(F.sources)) do if strip(r.left._text):find("^Goldshire") then goldRow = r end end
+  hover(goldRow)
+  GetSubZoneText = function() return "Goldshire" end
+  click(goldRow)
+  if strip(F.header.name._text) ~= "Goldshire" or not strip(F.header.info._text):find("Subzone of Elwynn Forest")
+    or not strip(F.header.info._text):find("you are here") then
+    fail("Goldshire's page: " .. strip(F.header.name._text) .. " / " .. strip(F.header.info._text))
+  end
+  clickTab("znpcs")
+  F.nameFilter:SetText("farley"); F.nameFilter._scripts.OnTextChanged(F.nameFilter)
+  if rowsWith("Innkeeper Farley") ~= 1 then fail("Goldshire's NPCs: " .. table.concat(rowTexts(), " / ")) end
+  F.nameFilter:SetText("khelden"); F.nameFilter._scripts.OnTextChanged(F.nameFilter)
+  if rowsWith("Khelden Bremen") ~= 0 then fail("Khelden Bremen (Northshire) is not in Goldshire") end
+  F.nameFilter:SetText(""); F.nameFilter._scripts.OnTextChanged(F.nameFilter)
+  F.header._scripts.OnClick(F.header, "RightButton")
+  if strip(F.header.name._text) ~= "Elwynn Forest" then fail("right-click a subzone's name: its zone") end
+  F.back._scripts.OnClick(F.back)
+  if strip(F.header.name._text) ~= "Goldshire" then fail("back to the subzone") end
+  -- searching finds subzones; a spot without an outline opens the page it lies in
+  F.search:SetText("jasperlode"); F.search._scripts.OnTextChanged(F.search, true)
+  local jr = visibleRows(F.results)[1]
+  if not jr or not strip(jr.left._text):find("Jasperlode Mine") or strip(jr.right._text) ~= "Elwynn Forest" then fail("Jasperlode Mine in the results") end
+  if strip(F.header.name._text) ~= "Elwynn Forest" then fail("Jasperlode Mine opens Elwynn Forest: " .. strip(F.header.name._text)) end
+  F.search:SetText(""); F.search._scripts.OnTextChanged(F.search, true)
+  pick(F.zoneFilters.kind, "Subzones")
+  local subRows = visibleRows(F.results)
+  if #subRows < 5 then fail("the Subzones filter lists subzones") end
+  for _, r in ipairs(subRows) do if strip(r.right._text) == "" then fail("a subzone row names its zone: " .. strip(r.left._text)) end end
+  pick(F.zoneFilters.kind, "All zones")
+  GetSubZoneText = nil
   -- Dungeons & raids filter; an instance's quests and mobs
   pick(F.zoneFilters.kind, "Dungeons & raids")
   for _, r in ipairs(visibleRows(F.results)) do if strip(r.right._text) ~= "Instance" then fail("only instances: " .. strip(r.left._text)) end end

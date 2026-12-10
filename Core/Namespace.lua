@@ -26,6 +26,7 @@ WoogleData.trainerLists = WoogleData.trainerLists or {} -- [listId] = "spellId:c
 WoogleData.spellNames = WoogleData.spellNames or {}     -- [spellId] = {name, rank} (spells trainers teach)
 WoogleData.events = WoogleData.events or {}         -- [eventId] = name
 WoogleData.areas = WoogleData.areas or {}           -- [areaId] = {name, zoneName, uiMap} (fishing areas)
+WoogleData.subzones = WoogleData.subzones or {}     -- [areaId] = {name, uiMap, "x1,y1,x2,y2;..." (outline, map %), targetArea}
 WoogleData.disenchant = WoogleData.disenchant or {} -- [disenchantId] = {description, "itemId:chance[xmin[-max]];..."}
 -- Loot pools: shared loot tables many mobs roll on (world drops), stored once instead of on every mob.
 -- [poolId] = {label, minMobLevel, maxMobLevel, "itemId:chance[q][xmin[-max]];...", "npcId:gate[xRolls][q];..."}
