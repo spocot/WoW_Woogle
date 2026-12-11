@@ -1227,37 +1227,81 @@ end
 -- (cloth, gems) and item tooltips sort on every show, so "farmable" and "located" are remembered
 -- per bundled NPC (they don't change within a session) instead of building each NPC again.
 local npcSortKeys = {}
+
+-- Everyday mobs before special ones. A mob is special when it is a rare (rare or rare elite) or,
+-- out in the world, has only DB.SPECIAL_MAX_POINTS spawn points or fewer: a named mob, a quest
+-- target, one wandering beast. Sorting by chance, a special mob's chance counts DB.SPECIAL_WEIGHT
+-- times (a 100% named mob sorts like 10%), so the mobs you can farm come first unless the
+-- difference is tenfold. Mobs inside instances only (whose spawn points the data doesn't list)
+-- are never special by count. Option everydayFirst turns it off.
+DB.SPECIAL_MAX_POINTS, DB.SPECIAL_WEIGHT = 2, 0.1
+-- `spawns` (an NPC row's field 5) -> special, open-world spawn points (nil inside instances)
+local function specialOf(rank, spawns)
+  local points, inside = 0, false
+  for token in gmatch(spawns or "", "[^;]+") do
+    local pts = token:match("^%d+:(.*)$")
+    if pts then
+      if pts ~= "" then local _, bars = pts:gsub("|", "") points = points + bars + 1 end
+    else
+      inside = true
+    end
+  end
+  local special = rank == 2 or rank == 4 or (not inside and points > 0 and points <= DB.SPECIAL_MAX_POINTS)
+  return special, (not inside) and points or nil
+end
+
 local function sortKeys(id)
   local k = npcSortKeys[id]
-  if k then return k[1], k[2] end
+  if k then return k[1], k[2], k[3] end
   local row = data.npcs[id]
+  local special = false
+  if row then special = specialOf(row[4], row[5]) end
   if row and row[5] then
     -- bundled spawns or instance: located; friendliness from the flags (no need to decode spawns)
     local flags = row[8] or 0
     local farmable = DB.IsFarmable({ friendlyAlliance = flags % 2 == 1, friendlyHorde = floor(flags / 2) % 2 == 1,
                                      hasNpcFunction = floor(flags / 4) % 2 == 1 })
-    npcSortKeys[id] = { farmable, true }
-    return farmable, true
+    npcSortKeys[id] = { farmable, true, special }
+    return farmable, true, special
   end
   local npc = DB.GetNpc(id)
   local located = npc ~= nil and ((npc.spawns ~= nil and next(npc.spawns) ~= nil) or (npc.instances ~= nil and #npc.instances > 0))
   local farmable = DB.IsFarmable(npc)
-  if data.npcs[id] and not (npc and npc.recordedSpawns) then npcSortKeys[id] = { farmable, located } end
-  return farmable, located
+  if data.npcs[id] and not (npc and npc.recordedSpawns) then npcSortKeys[id] = { farmable, located, special } end
+  return farmable, located, special
 end
+
+-- Is this NPC a special mob (see above)? Also its open-world spawn points (nil: inside an
+-- instance, or not in the bundled data).
+function DB.IsSpecialNpc(id)
+  local row = data.npcs[id]
+  if not row then return false, nil end
+  return specialOf(row[4], row[5])
+end
+
+-- The chance a drop source sorts by: a special mob's counts DB.SPECIAL_WEIGHT times (unknown
+-- chances stay as they are, last). `special` from DB.IsSpecialNpc or a sorted entry.
+function DB.SortChance(chance, special)
+  if not special or not chance or chance < 0 then return chance or 0 end
+  if ns.Options and ns.Options.Get("everydayFirst") == false then return chance end
+  return chance * DB.SPECIAL_WEIGHT
+end
+
 function DB.SortSources(list)
   local out = {}
   for i = 1, #list do
     local s = list[i]
-    local farmable, located = sortKeys(s.id)
+    local farmable, located, special = sortKeys(s.id)
     out[i] = { id = s.id, chance = s.chance, quest = s.quest, wowhead = s.wowhead, unknown = s.unknown, farmable = farmable, located = located,
                classicChance = s.classicChance, seen = s.seen, looted = s.looted, fromRecord = s.fromRecord, recordedOnly = s.recordedOnly,
-               fromCommunity = s.fromCommunity, cSeen = s.cSeen, cLooted = s.cLooted, cPlayers = s.cPlayers, peerOnly = s.peerOnly, pool = s.pool }
+               fromCommunity = s.fromCommunity, cSeen = s.cSeen, cLooted = s.cLooted, cPlayers = s.cPlayers, peerOnly = s.peerOnly, pool = s.pool,
+               special = special, sortChance = DB.SortChance(s.chance, special) }
   end
-  -- farmable and located first, then by chance
+  -- farmable and located first, then by chance (special mobs' weighted), then the real chance
   table.sort(out, function(a, b)
     if a.farmable ~= b.farmable then return a.farmable end
     if a.located ~= b.located then return a.located end
+    if a.sortChance ~= b.sortChance then return a.sortChance > b.sortChance end
     if a.chance ~= b.chance then return a.chance > b.chance end
     return a.id < b.id
   end)

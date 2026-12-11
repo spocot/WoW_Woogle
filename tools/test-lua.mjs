@@ -1071,6 +1071,21 @@ check(zoneList(DB.QuestZones(166, "end")) == "1436" and zoneList(DB.QuestZones(1
 check(has(DB.QuestZones(33, "objective"), 1429) and zoneList(DB.QuestZones(33, "end")) == "1429", "Wolves Across the Border: wolf meat in Elwynn")
 check(zoneList(DB.QuestZones(38, "end")) == "1436" and has(DB.QuestZones(38, "objective"), 1436) and #DB.QuestZones(38, "objective") <= DB.QUEST_ITEM_ZONES,
   "Westfall Stew: items gathered in Westfall, not everywhere they drop: " .. zoneList(DB.QuestZones(38, "objective")))
+-- everyday mobs first: rares and mobs with one or two spawn points sort as a tenth of their chance
+local sp, spPts = DB.IsSpecialNpc(3237)
+check(sp and spPts == 1 and not DB.IsSpecialNpc(3236) and DB.IsSpecialNpc(10198) and not DB.IsSpecialNpc(7428)
+  and not DB.IsSpecialNpc(657) and DB.IsSpecialNpc(639),
+  "special mobs: Wooly Kodo (1 spawn), Kashoch the Reaver and VanCleef (rare elite); not Barrens Kodo, Frostmaul Giant or a Defias Pirate (inside, spawns not counted)")
+local shards = DB.SortSources(DB.GetSources(12334, "drops"))
+check(shards[1].id == 7428 or shards[1].id == 7429, "Frostmaul Shards: Frostmaul Giants (20%) before Kashoch the Reaver (100%, rare elite): " .. shards[1].id)
+local kashochAt
+for i, s in ipairs(shards) do if s.id == 10198 then kashochAt = i end end
+check(kashochAt == 3 and shards[kashochAt].chance == 100, "Kashoch keeps his 100% and comes right after the giants")
+Woogle.Options.Set("everydayFirst", false)
+check(DB.SortSources(DB.GetSources(12334, "drops"))[1].id == 10198, "with the option off, the highest chance comes first")
+Woogle.Options.Set("everydayFirst", true)
+check(table.concat(__runTooltip(12334), "/"):find("Frostmaul Giant", 1, true) < table.concat(__runTooltip(12334), "/"):find("Kashoch", 1, true),
+  "the tooltip lists the giants first")
 -- reputation: per kill (NPC field 15) and per quest, by faction
 local wf = DB.GetNpcRep(7440)
 check(#wf == 1 and wf[1].faction == 576 and wf[1].name == "Timbermaw Hold" and wf[1].value == 5 and wf[1].max == 6 and wf[1].maxName == "Honored",

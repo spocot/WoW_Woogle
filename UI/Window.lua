@@ -389,6 +389,8 @@ local function enrich(s, isObject, from)
   end
   entry.rankName = e.rankName or ""
   entry.farmable = (not isObject) and DB.IsFarmable(e) or nil
+  -- a rare, or a mob with one or two spawn points: sorts after everyday mobs (DB.SortChance)
+  if not isObject then entry.special, entry.spawnPoints = DB.IsSpecialNpc(s.id) end
   local bestZone, bestCount = nil, 0
   if e.spawns then
     for uiMap, pts in pairs(e.spawns) do
@@ -1058,10 +1060,16 @@ local function applyFilterSort()
   local vendorMode = mode() == "vend"
   table.sort(out, function(a, b)
     if key == "chance" and sourceMode then
-      -- default view: farmable and located first, then chance
+      -- default view: farmable and located first, then chance, special mobs' weighted
+      -- (DB.SortChance: everyday mobs before rares and one-spawn mobs)
       local fa, fb = a.farmable ~= false, b.farmable ~= false
       if fa ~= fb then return fa end
       if (a.located or false) ~= (b.located or false) then return a.located or false end
+      local ea, eb = DB.SortChance(a.chance, a.special), DB.SortChance(b.chance, b.special)
+      if ea ~= eb then
+        if ea < eb then return not desc end
+        return desc
+      end
     end
     if key == "dist" then
       -- nearest first; your faction's vendors first; rows without a distance last in either direction,
@@ -1365,6 +1373,7 @@ end
 local function refreshSources()
   local list = frame.sources
   local total = #state.sources
+  local srcRows = mode() == "src" -- drop lists: one-spawn mobs say so
   FauxScrollFrame_Update(list.scroll, total, list.visible, list.rowHeight)
   local offset = FauxScrollFrame_GetOffset(list.scroll)
   for i = 1, list.visible do
@@ -1374,7 +1383,11 @@ local function refreshSources()
       row.entry = e
       local rank = e.rankName ~= "" and (" |cffff8800" .. e.rankName .. "|r") or ""
       local friendly = e.farmable == false and " |cff888888(friendly)|r" or ""
-      row.left:SetText(e.name .. rank .. friendly)
+      -- why a high chance sorts low: a mob with one or two spawn points (rares say Rare already)
+      -- (drop lists only: trainers and vendors mostly have one spawn too)
+      local few = (srcRows and e.special and e.spawnPoints and e.rankName ~= "Rare" and e.rankName ~= "Rare Elite")
+        and (" |cff888888(" .. e.spawnPoints .. (e.spawnPoints == 1 and " spawn" or " spawns") .. ")|r") or ""
+      row.left:SetText(e.name .. rank .. few .. friendly)
       row.lvl:SetText(e.levelText)
       row.req:SetText(e.reqText or "")
       if e.dist then

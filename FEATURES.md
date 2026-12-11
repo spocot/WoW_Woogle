@@ -94,5 +94,8 @@ partly done ones, stay in `IMPROVEMENTS.md`.
   everywhere, with Hide SoD on the Items and Spells sidebars and in Created By.
 - **Map pins** (Branch): drawn above quest markers, a coloured ring on a dark disc, and a ripple
   when Woogle pins them; a subzone gets a star pin.
+- **Everyday mobs first** (Branch): in Dropped by, World drop and tooltips a rare or a mob with one or
+  two spawn points sorts as a tenth of its chance (`DB.SortChance`), and one-spawn mobs say "(1 spawn)";
+  option `everydayFirst`.
 - **Quest faction markers** (Branch): the Quests sidebar's blue A / red H before the zone in
   every quest list (item, NPC, object, spell and faction Quests tabs, lists, the Chain panel).

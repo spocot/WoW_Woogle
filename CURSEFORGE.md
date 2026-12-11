@@ -18,7 +18,7 @@ The **All** button (or `/woogle <text>`) is one search box across everything: it
 
 Search by name, any part of a word (`thick clam` finds *Thick-shelled Clam*), an item link or an id. Each item has tabs for every way to get it:
 
-- **Dropped by**: every mob with its drop chance, level and zone, with nothing left out. Mobs you can farm come first, and the zone filter, name filter and "Hide friendly" narrow the list.
+- **Dropped by**: every mob with its drop chance, level and zone, with nothing left out. Mobs you can farm come first: everyday mobs lead, and a rare or a named mob with only one or two spawn points sorts as if its chance were a tenth (a 100% named mob comes after everyday mobs at 10% or more; tooltips do the same, and the option **Everyday mobs first** turns it off). The zone filter, name filter and "Hide friendly" narrow the list.
 - **World drop**: for random greens and blues from loot tables that hundreds of mobs share, every one of those mobs with its chance. Sort by distance for the nearest one. Your kills of all those mobs count together: once there are enough, Woogle compares how often the item came with how often Classic data expects, and adjusts every chance (with other players' kills too when you share).
 - **Contained in**, **Skinned**, **Pickpocket**: chests, herbs, ore, skinning and pickpocket sources.
 - **Fished**: the zones and subzones where it is fished, with chances. Click one to open its map.
@@ -83,7 +83,7 @@ Woogle players in your guild or group can pool what their loot recorders learned
 
 Options > AddOns > Woogle (or `/woogle options`):
 
-- **Item tooltips**: turn Woogle's lines on or off, show them only while holding Shift, Ctrl or Alt, and choose what they include: drop sources and vendors (and how many of each), vendors while a merchant is open, where an item is fished or found, world events, and which of your lists an item is on; on mob tooltips, the reputation a kill gives.
+- **Item tooltips**: turn Woogle's lines on or off, show them only while holding Shift, Ctrl or Alt, and choose what they include: drop sources and vendors (and how many of each, everyday mobs first or not), vendors while a merchant is open, where an item is fished or found, world events, and which of your lists an item is on; on mob tooltips, the reputation a kill gives.
 - **Appearance: theme**: a theme (Classic, Dark, Alliance, Horde, Arcane) or **Custom**: start it from any theme and change its colours (background, panels, border, accent, text, flat buttons), background pattern and border (silver or gold frame, thin, or none). **Appearance: any theme**: the look of the controls (the game's, or flat in the theme's colours: buttons, search boxes, checkboxes, the dropdown, scroll bars and highlights), the font, the font size and how see-through the window's background is.
 - **Window**: the minimap button, which view the window opens on, window scale, closing with Escape, the list tracker, the key for click to look up (Alt, Ctrl, Shift or off), the key for quest tooltips in the quest graph, and a reset for its size and position.
 - **Loot recorder**: record loot, fishing and vendor visits, and how many corpses you need to loot before your own drop rates replace the Classic ones.

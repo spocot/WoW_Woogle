@@ -2257,6 +2257,26 @@ do
   F.viewButtons[1]._scripts.OnClick(F.viewButtons[1])
 end
 
+-- 42. everyday mobs first: in Dropped by a rare or one-spawn mob's chance counts a tenth for the
+-- default sort, and a one-spawn mob says so
+do
+  UI.Open("12334")
+  clickTab("drops")
+  local rows = rowTexts()
+  if not rows[1] or not rows[1]:find("^Frostmaul Giant") or not (rows[3] or ""):find("^Kashoch the Reaver Rare Elite") then
+    fail("Frostmaul Shards: the giants before Kashoch: " .. table.concat(rows, " / "))
+  end
+  UI.Open("5082")
+  clickTab("drops")
+  local wooly
+  for _, line in ipairs(rowTexts()) do if line:find("^Wooly Kodo") then wooly = line end end
+  if not wooly or not wooly:find("(1 spawn)", 1, true) then fail("a one-spawn mob says so: " .. tostring(wooly)) end
+  -- a trainer list doesn't tag its (one-spawn) trainers
+  UI.OpenSpells("143")
+  for _, line in ipairs(rowTexts()) do if line:find("spawn)", 1, true) then fail("no spawn tag on trainers: " .. line) end end
+  F.viewButtons[1]._scripts.OnClick(F.viewButtons[1])
+end
+
 -- 8. empty recorder message
 R.Reset()
 UI.OpenLoot("")

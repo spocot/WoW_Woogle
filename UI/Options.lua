@@ -11,6 +11,7 @@ Options.DEFAULTS = {
   tooltipModifier = "none",    -- "none" | "shift" | "ctrl" | "alt": only while this key is held
   tipDrops = true,             -- "Dropped by"
   tipDropLines = 3,
+  everydayFirst = true,        -- drop lists and tooltips: rares and one-spawn mobs sort after everyday ones (DB.SortChance)
   tipVendors = true,           -- "Sold by"
   tipVendorLines = 2,
   tipVendorsAtMerchant = false, -- also while a merchant window is open
@@ -237,6 +238,8 @@ function Options.BuildPanel()
   local drops = addControl("check", "tipDrops", "Dropped by", "List the mobs that drop the item, best farm first.")
   dependsOn(drops, tip, "tooltip")
   dependsOn(addControl("slider", "tipDropLines", "Drop sources shown", "How many mobs to list.", { min = 1, max = 10, step = 1 }), drops, "tipDrops")
+  addControl("check", "everydayFirst", "Everyday mobs first",
+    "In tooltips and Dropped by, a rare or a mob with only one or two spawn points (a named mob) sorts as if its chance were a tenth, so a 100% named mob comes after everyday mobs at 10% or more.")
   local vendors = addControl("check", "tipVendors", "Sold by", "List vendors that sell the item, nearest of your faction first.")
   dependsOn(vendors, tip, "tooltip")
   dependsOn(addControl("slider", "tipVendorLines", "Vendors shown", "How many vendors to list.", { min = 1, max = 10, step = 1 }), vendors, "tipVendors")
