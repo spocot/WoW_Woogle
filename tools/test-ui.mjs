@@ -1284,6 +1284,27 @@ pick(QF.status, "In progress")
 if #visibleRows(F.results) ~= 0 or not strip(F.resultsEmpty._text):find("No quest in your log matches these filters") then fail("filters hint: " .. strip(F.resultsEmpty._text)) end
 pick(QF.status, "Any status")
 pick(QF.zone, "All zones")
+-- group by where quests are turned in, or where their objectives are: The Defias Brotherhood
+-- (a Westfall header) is handed in in Redridge; a quest the data doesn't know goes last
+if strip(QF.group._text) ~= "Log headers" or not QF.group._shown then fail("grouped by the log's headers at first") end
+pick(QF.group, "Turn-in zone")
+logRows, logText = logList()
+if #logRows ~= 6 or logRows[1] ~= "Elwynn Forest" or not logRows[2]:find("Hogger") or logRows[3] ~= "Redridge Mountains"
+  or not logRows[4]:find("The Defias Brotherhood") or logRows[5] ~= "Other quests" or not logRows[6]:find("A Forever Quest")
+  or strip(QF.count._text) ~= "3 quests in your log" then
+  fail("grouped by turn-in zone: " .. logText .. " / " .. strip(QF.count._text))
+end
+if WoogleDB.ui.questGroup ~= "end" then fail("the grouping is saved: " .. tostring(WoogleDB.ui.questGroup)) end
+pick(QF.zone, "Redridge Mountains")
+logRows, logText = logList()
+if #logRows ~= 2 or not logRows[2]:find("The Defias Brotherhood") then fail("turn-in zone filter: " .. logText) end
+pick(QF.group, "Objective zone") -- a delivery: its objective is where it is turned in
+logRows, logText = logList()
+if #logRows ~= 2 or logRows[1] ~= "Redridge Mountains" or strip(QF.zone._text) ~= "Redridge Mountains" then fail("grouped by objective zone: " .. logText) end
+pick(QF.group, "Log headers") -- Redridge is no group of the log's: All zones
+logRows, logText = logList()
+if #logRows ~= 5 or logRows[1] ~= "Elwynn Forest" or strip(QF.zone._text) ~= "All zones" then fail("back to the log's headers: " .. logText) end
+QF.group._scripts.OnEnter(QF.group)
 -- you turn in Hogger: the list follows; a zone that is gone resets to All zones
 pick(QF.zone, "Elwynn Forest")
 table.remove(logEntries, 2)

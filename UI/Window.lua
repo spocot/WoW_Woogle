@@ -169,7 +169,7 @@ local state = {
   npcFilter = "all",         -- NPCs sidebar filter (saved)
   -- Quests sidebar: "log" (your quest log, searched and filtered here) or "all" (every quest);
   -- zone = one of the log's headers ("" all); status = "all" | "ready" | "active" (scope, status saved)
-  questFilter = { scope = "log", zone = "", status = "all" },
+  questFilter = { scope = "log", zone = "", status = "all", group = "log" },
   zone = nil,                -- selected zone (Zones view), from DB.GetZone
   zoneData = nil,            -- its lists, built once per selection (Zone.load)
   zoneFilter = "all",        -- Zones sidebar filter: "all" | "zone" | "instance" | "city" | "subzone" (saved)
@@ -1829,37 +1829,74 @@ end
 
 QuestLog.SCOPES = { { "log", "My quest log" }, { "all", "All quests" } }
 QuestLog.STATUS = { { "all", "Any status" }, { "ready", "Ready to turn in" }, { "active", "In progress" } }
-QuestLog.zones = { { "", "All zones" } } -- refilled from the log's headers (the dropdown reads it when opened)
+QuestLog.zones = { { "", "All zones" } } -- refilled from the log's groups (the dropdown reads it when opened)
 QuestLog.total, QuestLog.shown = 0, 0
+-- how the log is grouped: the game's own headers, or where each quest takes you (DB.QuestZones)
+QuestLog.GROUPS = { { "log", "Log headers" }, { "end", "Turn-in zone" }, { "objective", "Objective zone" } }
+QuestLog.OTHER = "Other quests"
+
+-- The log's quests in groups: { { name, quests = { entry, ... } }, ... }. "log": the log's own
+-- headers, in log order. "end" / "objective": the zones DB.QuestZones gives (a quest with
+-- objectives in two zones is in both), the zone you are in first, then by name, and quests the
+-- data doesn't place last. Quests keep log order within a group.
+function QuestLog.groups(all, by)
+  local out, byName = {}, {}
+  local function put(name, e)
+    local g = byName[name]
+    if not g then g = { name = name, quests = {} } byName[name] = g out[#out + 1] = g end
+    g.quests[#g.quests + 1] = e
+  end
+  if by ~= "end" and by ~= "objective" then
+    for _, e in ipairs(all) do put(e.zone or QuestLog.OTHER, e) end
+    return out
+  end
+  for _, e in ipairs(all) do
+    local seen = {}
+    for _, key in ipairs(DB.QuestZones(e.id, by)) do
+      local z = DB.GetZone(key)
+      if z and not seen[z.name] then seen[z.name] = true put(z.name, e) end
+    end
+    if not next(seen) then put(QuestLog.OTHER, e) end
+  end
+  local here = DB.GetZone(DB.CurrentZoneKey())
+  here = here and here.name
+  local function rank(g) return g.name == here and 0 or g.name == QuestLog.OTHER and 2 or 1 end
+  table.sort(out, function(a, b)
+    if rank(a) ~= rank(b) then return rank(a) < rank(b) end
+    return a.name < b.name
+  end)
+  return out
+end
 
 -- The quest log filtered by the sidebar (zone, status) and the search text (every word in the
--- name, or the quest id): the log's headers ({ header = zone }) each followed by its quests
--- ({ id, name, score = 1, inLog = true }), in log order.
+-- name, or the quest id): each group's header ({ header = zone }) followed by its quests
+-- ({ id, name, score = 1, inLog = true }); see QuestLog.groups. QuestLog.shown counts each quest once.
 function QuestLog.search(text)
   local f = state.questFilter
   local all = QuestLog.read()
+  local groups = QuestLog.groups(all, f.group)
   local zones, seen = QuestLog.zones, {}
   for i = #zones, 2, -1 do zones[i] = nil end
-  for _, e in ipairs(all) do
-    if e.zone and not seen[e.zone] then seen[e.zone] = true zones[#zones + 1] = { e.zone, e.zone } end
-  end
+  for _, g in ipairs(groups) do seen[g.name] = true zones[#zones + 1] = { g.name, g.name } end
   if f.zone ~= "" and not seen[f.zone] then f.zone = "" end -- that zone's quests are gone
   local words = {}
   for w in string.lower(text or ""):gmatch("%S+") do words[#words + 1] = w end
-  local out, shown, lastZone = {}, 0, false
-  for _, e in ipairs(all) do
-    local ok = f.zone == "" or e.zone == f.zone
-    if ok and f.status ~= "all" then ok = questStatus(e.id) == f.status end
-    if ok then
-      local lname = string.lower(e.name)
-      for _, w in ipairs(words) do
-        if not lname:find(w, 1, true) and tostring(e.id) ~= w then ok = false break end
+  local out, counted, shown = {}, {}, 0
+  for _, g in ipairs(groups) do
+    local headed = false
+    for _, e in ipairs((f.zone == "" or g.name == f.zone) and g.quests or {}) do
+      local ok = f.status == "all" or questStatus(e.id) == f.status
+      if ok then
+        local lname = string.lower(e.name)
+        for _, w in ipairs(words) do
+          if not lname:find(w, 1, true) and tostring(e.id) ~= w then ok = false break end
+        end
       end
-    end
-    if ok then
-      if e.zone ~= lastZone then out[#out + 1] = { header = e.zone or "Other quests" } lastZone = e.zone end
-      out[#out + 1] = { id = e.id, name = e.name, score = 1, inLog = true }
-      shown = shown + 1
+      if ok then
+        if not headed then out[#out + 1] = { header = g.name } headed = true end
+        out[#out + 1] = { id = e.id, name = e.name, score = 1, inLog = true }
+        if not counted[e.id] then counted[e.id] = true shown = shown + 1 end
+      end
     end
   end
   QuestLog.total, QuestLog.shown = #all, shown
@@ -2208,6 +2245,7 @@ local function restoreLayout()
   state.filter.nextOnly = ui.nextOnly and true or false
   state.questFilter.scope = ui.questScope or state.questFilter.scope
   state.questFilter.status = ui.questStatus or state.questFilter.status
+  state.questFilter.group = ui.questGroup or state.questFilter.group
   for _, V in pairs(VIEWS) do V.filter = ui[V.PREF] or V.filter end
 end
 
@@ -2221,7 +2259,7 @@ local function savePrefs()
   ui.npcFilter = state.npcFilter
   ui.zoneFilter, ui.hideDone = state.zoneFilter, state.filter.hideDone
   ui.nextOnly = state.filter.nextOnly
-  ui.questScope, ui.questStatus = state.questFilter.scope, state.questFilter.status
+  ui.questScope, ui.questStatus, ui.questGroup = state.questFilter.scope, state.questFilter.status, state.questFilter.group
   for _, V in pairs(VIEWS) do ui[V.PREF] = V.filter end
 end
 
@@ -2994,8 +3032,12 @@ function QuestLog.buildFilters()
   qf.scope:SetPoint("TOPLEFT", qf, "TOPLEFT", 0, 0)
   qf.status = makeChoiceDropdown(qf, QuestLog.STATUS, function() return f.status end, function(v) f.status = v apply() end)
   qf.status:SetPoint("TOPRIGHT", qf, "TOPRIGHT", 0, 0)
+  qf.group = makeChoiceDropdown(qf, QuestLog.GROUPS, function() return f.group end, function(v) f.group = v apply() end)
+  qf.group:SetPoint("TOPLEFT", qf.scope, "BOTTOMLEFT", 0, -4)
+  qf.group:HookScript("OnEnter", QuestLog.groupTooltip)
+  qf.group:HookScript("OnLeave", GameTooltip_Hide)
   qf.zone = makeChoiceDropdown(qf, QuestLog.zones, function() return f.zone end, function(v) f.zone = v apply() end)
-  qf.zone:SetPoint("TOPLEFT", qf.scope, "BOTTOMLEFT", 0, -4)
+  qf.zone:SetPoint("TOPRIGHT", qf.status, "BOTTOMRIGHT", 0, -4)
   -- All quests: "Only next in chain" where the log's status dropdown is
   qf.next = QuestLog.buildNextCheck(qf)
   qf.next:SetPoint("LEFT", qf.scope, "RIGHT", 4, 0)
@@ -3009,10 +3051,20 @@ function QuestLog.buildFilters()
     local half = math.floor((w - 6) / 2)
     qf.scope:SetWidth(half)
     qf.status:SetWidth(half)
-    qf.zone:SetWidth(w)
+    qf.group:SetWidth(half)
+    qf.zone:SetWidth(half)
   end
   qf:Hide()
   frame.questFilters = qf
+end
+
+function QuestLog.groupTooltip(self)
+  GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+  GameTooltip:SetText("Group your quests by", 1, 1, 1)
+  GameTooltip:AddLine("Log headers: as the game's quest log does, mostly where you picked a quest up.", 0.8, 0.8, 0.8, true)
+  GameTooltip:AddLine("Turn-in zone: where you hand each quest in.", 0.8, 0.8, 0.8, true)
+  GameTooltip:AddLine("Objective zone: where its mobs, objects and items are (a quest can be in several zones). A quest without any, such as a delivery, is done where it is turned in.", 0.8, 0.8, 0.8, true)
+  GameTooltip:Show()
 end
 
 -- The filter strip's height: the log's zone row only shows for the log
@@ -3024,10 +3076,11 @@ function QuestLog.refreshFilters()
   local log = state.questFilter.scope == "log"
   qf.scope:Refresh()
   qf.status:SetShown(log)
+  qf.group:SetShown(log)
   qf.zone:SetShown(log)
   qf.next:SetShown(not log)
   qf.next:SetChecked(state.filter.nextOnly)
-  if log then qf.status:Refresh() qf.zone:Refresh() end
+  if log then qf.status:Refresh() qf.group:Refresh() qf.zone:Refresh() end
   local n = log and QuestLog.shown or 0
   if not log then for _, r in ipairs(state.results) do if not r.header then n = n + 1 end end end
   local filtered = log and QuestLog.shown < QuestLog.total

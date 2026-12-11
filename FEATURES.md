@@ -74,6 +74,8 @@ partly done ones, stay in `IMPROVEMENTS.md`.
 - **Options page** (Released, 0.13.0): Options > AddOns, tooltip, window and recorder settings.
 - **Quest log in the Quests view** (Released, 0.13.0): quest markers and a filterable quest log
   scope; "Only next in chain" (`DB.QuestUnlocked`).
+- **Quest log grouping** (Branch): group your log by the game's headers, by turn-in zone or by
+  objective zone (`DB.QuestZones`, `QuestLog.groups`).
 - **Quest graph** (Branch): every quest linked to the selected one in one browsable graph
   (`UI/QuestGraph.lua`), with faction, class and Hide completed filters.
 - **All search** (Branch): one box across items, quests, NPCs, spells, objects, zones and lists

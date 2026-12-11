@@ -1055,6 +1055,17 @@ check(not subNamedLikeZone, "no subzone named like a zone or an instance")
 local zsearch = {}
 for _, r in ipairs(S.Rank((function() local l = {} for _, z in ipairs(zones) do l[#l + 1] = { id = z.key, name = z.name } end return l end)(), "goldshire", 5)) do zsearch[#zsearch + 1] = r.id end
 check(zsearch[1] == goldshire.key, "searching zones finds Goldshire")
+-- where a quest takes you (grouping the quest log): turn-in and objective zones
+local function zoneList(l) return table.concat(l, ",") end
+check(zoneList(DB.QuestZones(109, "end")) == "1436" and zoneList(DB.QuestZones(109, "objective")) == "1436",
+  "Report to Gryan Stoutmantle: an Elwynn quest that turns in in Westfall (no objectives: done where it ends)")
+check(zoneList(DB.QuestZones(166, "end")) == "1436" and zoneList(DB.QuestZones(166, "objective")) == "-1581",
+  "The Defias Brotherhood: kill VanCleef in the Deadmines, turn in in Westfall: " .. zoneList(DB.QuestZones(166, "objective")))
+check(has(DB.QuestZones(33, "objective"), 1429) and zoneList(DB.QuestZones(33, "end")) == "1429", "Wolves Across the Border: wolf meat in Elwynn")
+check(zoneList(DB.QuestZones(38, "end")) == "1436" and has(DB.QuestZones(38, "objective"), 1436) and #DB.QuestZones(38, "objective") <= DB.QUEST_ITEM_ZONES,
+  "Westfall Stew: items gathered in Westfall, not everywhere they drop: " .. zoneList(DB.QuestZones(38, "objective")))
+check(#DB.QuestZones(99999999, "end") == 0 and #DB.QuestZones(176, "start") == 0 and DB.QuestZones(176, "end") == DB.QuestZones(176, "end"),
+  "unknown quests and groupings give nothing; lists are cached")
 
 -- ---- fishing recorder: catches are filed under the zone map, with or without IsFishingLoot
 local function catch(n, item, fishingFlag)

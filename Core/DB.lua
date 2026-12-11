@@ -1769,9 +1769,10 @@ local function zoneIndex()
   for id, row in pairs(data.objects) do spread(idx.objs, id, row[2]) end
   -- a quest belongs to its zone map, or to the dungeon its zone names (dungeon quests carry the
   -- map of the zone outside as their map)
+  idx.questKey = {} -- [questId] = that zone key (DB.QuestZones falls back to it)
   for id, row in pairs(data.quests) do
     local key = (row[6] and instanceKey(row[6])) or (row[7] and mapKey(row[7]))
-    if key and (key < 0 or not CONTINENTS[key]) then add(idx.quests, key, id) end
+    if key and (key < 0 or not CONTINENTS[key]) then add(idx.quests, key, id) idx.questKey[id] = key end
   end
   -- a subzone's quests: those whose zone is the subzone ("Northshire Valley"), and those an NPC or
   -- object in its outline starts
@@ -1910,6 +1911,100 @@ function DB.ZoneNpcs(key) return zoneIndex().npcs[key] or {} end
 function DB.ZoneObjects(key) return zoneIndex().objs[key] or {} end
 -- A zone's outlined subzones (pages of their own), lowest level first (shared list)
 function DB.ZoneSubzones(key) return zoneIndex().subs[key] or {} end
+
+-- Where a quest takes you, as keys of Zones view pages (zones and instances, not subzones), for
+-- grouping your quest log:
+--   by = "end": where the NPCs and objects that take it back stand;
+--   by = "objective": where the mobs and objects it asks for are, and the mobs and objects that
+--     drop the items it asks for (quest-only drops first; an item found in more than
+--     DB.QUEST_ITEM_ZONES zones counts nowhere); a quest with none of those, such as a delivery,
+--     is done where it ends.
+-- Givers and enders the data doesn't place fall back to the quest's own zone. Sorted, cached;
+-- {} for a quest not in the data.
+DB.QUEST_ITEM_ZONES = 4
+local questZones, entityZones = { ["end"] = {}, objective = {} }, nil
+-- [kind][id] = { zone key, ... } for NPCs ("n") and objects ("o"), from the Zones index
+local function zonesOfEntity(kind, id)
+  if not entityZones then
+    local idx = zoneIndex()
+    entityZones = { n = {}, o = {} }
+    for kindKey, bucket in pairs({ n = idx.npcs, o = idx.objs }) do
+      local out = entityZones[kindKey]
+      for key, ids in pairs(bucket) do
+        if key < DB.SUBZONE_KEY and idx.byKey[key] then
+          for _, e in ipairs(ids) do
+            local l = out[e]
+            if not l then l = {} out[e] = l end
+            l[#l + 1] = key
+          end
+        end
+      end
+    end
+  end
+  return entityZones[kind][id]
+end
+-- the zones an item comes from (drops and objects): quest-only sources if it has any; zones whose
+-- best chance is at least half the best zone's; nil when that leaves none, or it is found all over
+local function zonesOfItem(itemId)
+  local row = data.items[itemId]
+  if not row then return nil end
+  local all, questOnly = {}, {} -- [zone key] = best chance there
+  for kind, field in pairs({ n = 7, o = 8 }) do
+    for _, s in ipairs(decodeSources(row[field]) or {}) do
+      local ch = s.unknown and 0 or (s.chance or 0)
+      for _, key in ipairs(zonesOfEntity(kind, s.id) or {}) do
+        all[key] = math.max(all[key] or 0, ch)
+        if s.quest then questOnly[key] = math.max(questOnly[key] or 0, ch) end
+      end
+    end
+  end
+  local use = next(questOnly) and questOnly or all
+  local top = 0
+  for _, ch in pairs(use) do top = math.max(top, ch) end
+  local out, n = {}, 0
+  for key, ch in pairs(use) do
+    if ch >= top / 2 then out[key] = true n = n + 1 end
+  end
+  if n == 0 or n > DB.QUEST_ITEM_ZONES then return nil end
+  return out
+end
+function DB.QuestZones(id, by)
+  local cache = questZones[by]
+  if not cache then return {} end
+  if cache[id] then return cache[id] end
+  local q = DB.GetQuest(id)
+  if not q then return {} end
+  local set = {}
+  local function addEntity(kind, eid)
+    local l = zonesOfEntity(kind, eid)
+    if l then for _, key in ipairs(l) do set[key] = true end end
+    return l ~= nil
+  end
+  local function enders()
+    local placed = false
+    for _, n in ipairs(q.ends.npcs) do placed = addEntity("n", n) or placed end
+    for _, o in ipairs(q.ends.objects) do placed = addEntity("o", o) or placed end
+    local own = zoneIndex().questKey[id]
+    if not placed and own then set[own] = true end
+  end
+  if by == "end" then
+    enders()
+  else
+    for _, ob in ipairs(q.objectives) do
+      if ob.kind == "npc" then addEntity("n", ob.id)
+      elseif ob.kind == "object" then addEntity("o", ob.id)
+      elseif ob.kind == "item" and ob.id ~= q.sourceItem then
+        for key in pairs(zonesOfItem(ob.id) or {}) do set[key] = true end
+      end
+    end
+    if not next(set) then enders() end
+  end
+  local out = {}
+  for key in pairs(set) do out[#out + 1] = key end
+  table.sort(out)
+  cache[id] = out
+  return out
+end
 -- The middle of a subzone's outline on its zone's map: x, y (percent), or nil
 function DB.SubzoneCenter(z)
   local r = z and z.rects and z.rects[1]

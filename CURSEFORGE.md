@@ -34,7 +34,7 @@ Click a mob or vendor to open it in the NPCs view and an object in the Objects v
 
 ### Quests
 
-Search quests by name or id, or switch the sidebar to **My quest log**: your log grouped like the game's, searchable on its own and filtered by zone and status (ready to turn in, in progress). **Only next in chain** (here, and on every quest list: a zone's, an item's, an NPC's) hides quests you have completed and quests whose earlier steps you haven't done, leaving what you can pick up now. Each quest shows its level, required level, side, zone and text, and lays everything else out in one grid:
+Search quests by name or id, or switch the sidebar to **My quest log**: your log grouped like the game's, or by the zone where each quest is turned in or where its objectives are, searchable on its own and filtered by zone and status (ready to turn in, in progress). **Only next in chain** (here, and on every quest list: a zone's, an item's, an NPC's) hides quests you have completed and quests whose earlier steps you haven't done, leaving what you can pick up now. Each quest shows its level, required level, side, zone and text, and lays everything else out in one grid:
 
 - **Objectives**: mobs to kill, objects to use and items to collect (click to open or look up; right-click a mob or object for the map).
 - **Givers**: who starts and who ends the quest.
