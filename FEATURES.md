@@ -82,7 +82,7 @@ partly done ones, stay in `IMPROVEMENTS.md`.
   objective zone (`DB.QuestZones`, `QuestLog.groups`).
 - **Quest graph** (Branch): every quest linked to the selected one in one browsable graph
   (`UI/QuestGraph.lua`), with faction, class and Hide completed filters.
-- **All search** (Branch): one box across items, quests, NPCs, spells, objects, zones and lists
+- **All search** (Branch): one box across items, quests, NPCs, spells, objects, zones, factions and lists
   (`Search.All`, `UI/SearchPage.lua`), and "I'm Feeling Lucky" (`/woogle lucky`).
 - **Themes** (Branch): presets and a custom theme, fonts, opacity, classic or flat controls
   (`UI/Theme.lua`).
@@ -94,3 +94,5 @@ partly done ones, stay in `IMPROVEMENTS.md`.
   everywhere, with Hide SoD on the Items and Spells sidebars and in Created By.
 - **Map pins** (Branch): drawn above quest markers, a coloured ring on a dark disc, and a ripple
   when Woogle pins them; a subzone gets a star pin.
+- **Quest faction markers** (Branch): the Quests sidebar's blue A / red H before the zone in
+  every quest list (item, NPC, object, spell and faction Quests tabs, lists, the Chain panel).

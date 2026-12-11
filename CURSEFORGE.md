@@ -12,7 +12,7 @@ Search any item, quest, mob or vendor: who drops it, who sells it, where to find
 
 ### Search everything
 
-The **All** button (or `/woogle <text>`) is one search box across everything: items, quests, NPCs, spells, objects, zones and your lists. The top results come first, mixed across kinds (exact names lead), then a section per kind with **Show all** to open that view on the same search. Click a result to open it in its own view; Back brings you back to the results. **I'm Feeling Lucky** (or `/woogle lucky <text>`) opens the top result straight away.
+The **All** button (or `/woogle <text>`) is one search box across everything: items, quests, NPCs, spells, objects, zones, factions and your lists. The top results come first, mixed across kinds (exact names lead), then a section per kind with **Show all** to open that view on the same search. Click a result to open it in its own view; Back brings you back to the results. **I'm Feeling Lucky** (or `/woogle lucky <text>`) opens the top result straight away.
 
 ### Items
 
@@ -30,7 +30,7 @@ Search by name, any part of a word (`thick clam` finds *Thick-shelled Clam*), an
 
 Items, NPCs, objects, quests and recipes that are not in Classic are marked **New** wherever they are listed; Season of Discovery recipes, and items only they make, are marked **SoD** (they are in the client's data, but most are not in Forever). **Hide SoD** above the item results (also on Created By and in the Spells view; one setting) leaves them out.
 
-Click a mob or vendor to open it in the NPCs view and an object in the Objects view (right-click either to pin it on the world map); the Dist column shows how far away the nearest one is. Items, mobs, vendors and quests that exist only during a world event (Hallow's End, the Darkmoon Faire, invasions) are labelled with it. Item tooltips also show the top drop sources and vendors, or where an item is fished or found.
+Click a mob or vendor to open it in the NPCs view and an object in the Objects view (right-click either to pin it on the world map); the Dist column shows how far away the nearest one is. Woogle's map pins sit above quest markers and other addons' icons, each a coloured ring on a dark disc, and ripple for a moment when they appear so they are easy to spot. Items, mobs, vendors and quests that exist only during a world event (Hallow's End, the Darkmoon Faire, invasions) are labelled with it. Item tooltips also show the top drop sources and vendors, or where an item is fished or found.
 
 ### Quests
 
@@ -83,7 +83,7 @@ Woogle players in your guild or group can pool what their loot recorders learned
 
 Options > AddOns > Woogle (or `/woogle options`):
 
-- **Item tooltips**: turn Woogle's lines on or off, show them only while holding Shift, Ctrl or Alt, and choose what they include: drop sources and vendors (and how many of each), vendors while a merchant is open, where an item is fished or found, world events, and which of your lists an item is on.
+- **Item tooltips**: turn Woogle's lines on or off, show them only while holding Shift, Ctrl or Alt, and choose what they include: drop sources and vendors (and how many of each), vendors while a merchant is open, where an item is fished or found, world events, and which of your lists an item is on; on mob tooltips, the reputation a kill gives.
 - **Appearance: theme**: a theme (Classic, Dark, Alliance, Horde, Arcane) or **Custom**: start it from any theme and change its colours (background, panels, border, accent, text, flat buttons), background pattern and border (silver or gold frame, thin, or none). **Appearance: any theme**: the look of the controls (the game's, or flat in the theme's colours: buttons, search boxes, checkboxes, the dropdown, scroll bars and highlights), the font, the font size and how see-through the window's background is.
 - **Window**: the minimap button, which view the window opens on, window scale, closing with Escape, the list tracker, the key for click to look up (Alt, Ctrl, Shift or off), the key for quest tooltips in the quest graph, and a reset for its size and position.
 - **Loot recorder**: record loot, fishing and vendor visits, and how many corpses you need to loot before your own drop rates replace the Classic ones.
@@ -117,7 +117,7 @@ The minimap button opens Woogle (left-click) or Woogle's options (right-click) a
 
 ### Data sources
 
-Drop, fishing, container and disenchanting rates, vendors, world events and Classic quest data come from [CMaNGOS classic-db](https://github.com/cmangos/classic-db) (GPLv3). Forever spawns, quests and NPCs, and who drops, sells or rewards Forever items, come from [QuestieDB](https://github.com/Questie/QuestieDB). Item, map and recipe data comes from the WoW: Forever client via [wago.tools](https://wago.tools). Drop chances are Classic server data and may differ in Forever; Forever sources with no known chance show "?" until you (or players sharing with you) loot them. Your own recorded rates show in blue.
+Drop, fishing, container and disenchanting rates, vendors, trainers, reputation per kill, world events and Classic quest data come from [CMaNGOS classic-db](https://github.com/cmangos/classic-db) (GPLv3). Forever spawns, quests and NPCs, and who drops, sells or rewards Forever items, come from [QuestieDB](https://github.com/Questie/QuestieDB). Item, map, subzone and recipe data comes from the WoW: Forever client via [wago.tools](https://wago.tools). Drop chances are Classic server data and may differ in Forever; Forever sources with no known chance show "?" until you (or players sharing with you) loot them. Your own recorded rates show in blue.
 
 Woogle is free software under the GNU GPL v3.
 

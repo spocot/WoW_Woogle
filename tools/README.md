@@ -78,8 +78,9 @@ Each `Data/*.lua` file is a list of assignments into `WoogleData.*` (created by
 - Item field 26, NPC field 14, object field 6: origin, 2 = new in WoW: Forever (QuestieDB's Forever
   data creates it and CMaNGOS classic-db doesn't have it), 1 = Season of Discovery (items only: every
   recipe that makes or teaches it is a SoD recipe), nil = Classic. Shown as New / SoD in the window.
-- `Npcs.lua`: `N[id]={name, minLvl, maxLvl, rank, spawns, zoneUiMap, subName}` with spawns
-  `"uiMapId:x,y|x,y;uiMapId:...;i<areaId>"` (`i` = inside that instance area).
+- `Npcs.lua`: `N[id]={name, minLvl, maxLvl, rank, spawns, zoneUiMap, subName, flags}` with spawns
+  `"uiMapId:x,y|x,y;uiMapId:...;i<areaId>"` (`i` = inside that instance area) and flags 1 friendly to
+  the Alliance, 2 friendly to the Horde, 4 has an NPC function (vendor, trainer, ...).
 - NPC field 15: reputation per kill, `"factionId:value:maxStanding[:a|h];..."` (value can be
   negative; maxStanding 0 Hated .. 7 Exalted, a kill counts while you are at that standing or below;
   `a` / `h`: CMaNGOS TeamDependent rows, the faction only for the Alliance / the Horde).
@@ -135,7 +136,7 @@ Stack sizes (`mincountOrRef`..`maxcount`) are carried through for the container 
 
 Loot pools: a reference table that at least `POOL_MIN_MOBS` (10) creatures roll on directly becomes
 a pool instead of being expanded onto each of them. Expanded, the shared world-drop tables produce
-1.3M item-mob pairs; as 308 pools they are about 49,000 rows, and 146,000 direct pairs remain.
+1.3M item-mob pairs; as 308 pools they are about 49,000 rows, and 164,000 direct pairs remain.
 Smaller shared tables (a few dungeon bosses sharing one, gate 100%) are still expanded, so they show
 under Dropped by. `build.mjs` checks itself: rebuilding every mob's chance from its direct drop and
 its pools, with the rounded numbers and the addon's formula, must match the full expansion
