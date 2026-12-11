@@ -300,7 +300,8 @@ click(details().obj.rows[1])
 if strip(F.header.name._text) ~= "Huge Gnoll Claw" then fail("objective item click") end
 clickTab("quests")
 t = rowTexts()
-if #t ~= 1 or not t[1]:find('WANTED: "Hogger" Group | 11 | Elwynn Forest | needed') then fail("item quests tab: " .. table.concat(t, " / ")) end
+-- the faction marker before the zone, as the Quests sidebar shows it
+if #t ~= 1 or not t[1]:find('WANTED: "Hogger" Group | 11 | A Elwynn Forest | needed') then fail("item quests tab: " .. table.concat(t, " / ")) end
 click(visibleRows(F.sources)[1])
 if strip(F.header.name._text) ~= 'WANTED: "Hogger" Group' then fail("item quests row should open the quest") end
 F.back._scripts.OnClick(F.back)
@@ -2184,6 +2185,75 @@ do
   click(srow)
   if not SF._shown or not strip(F.header.name._text):find("^Fireball %(Rank 2%)") then fail("a listed spell opens in Spells") end
   L.Delete(gl.id)
+  F.viewButtons[1]._scripts.OnClick(F.viewButtons[1])
+end
+
+-- 41. Factions view: every faction, the mobs that give reputation per kill and the quests that
+-- reward it; your standing; a mob opens in NPCs, whose header says what a kill gives; /woogle rep
+do
+  local RB
+  for _, b in ipairs(F.viewButtons) do if b.view == "factions" then RB = b end end
+  if not RB or strip(RB._text) ~= "Factions" then fail("Factions view button") end
+  C_Reputation = { GetFactionDataByID = function(id)
+    if id == 576 then return { reaction = 5, currentReactionThreshold = 3000, nextReactionThreshold = 9000, currentStanding = 4200 } end
+  end }
+  local function choose(dd, label)
+    for _ = 1, 10 do if strip(dd._text) == label then return end dd._scripts.OnClick(dd) end
+    fail("filter never reads " .. label .. ": " .. strip(dd._text))
+  end
+  RB._scripts.OnClick(RB)
+  local RF = F.repFilters
+  if not RF or not RF._shown or strip(F.search.Instructions._text) ~= "Faction name" then fail("the Factions sidebar") end
+  setSearch("")
+  local allN = tonumber(strip(RF.count._text):match("^(%d+) factions"))
+  choose(RF.kind, "Gained by killing")
+  local killN = tonumber(strip(RF.count._text):match("^(%d+) factions"))
+  if not allN or not killN or allN < 20 or killN < 5 or killN >= allN then fail("factions, and those gained by killing: " .. tostring(allN) .. " / " .. tostring(killN)) end
+  choose(RF.kind, "All factions")
+  setSearch("timbermaw")
+  local first = visibleRows(F.results)[1]
+  if not first or strip(first.left._text) ~= "Timbermaw Hold" or strip(first.right._text) ~= "Friendly" then fail("Timbermaw Hold with your standing: " .. (first and strip(first.right._text) or "none")) end
+  hover(first)
+  if strip(F.header.name._text) ~= "Timbermaw Hold" or not strip(F.header.info._text):find("Friendly 1200/6000", 1, true)
+    or not strip(F.header.info._text):find("up to %+%d+ a kill") then
+    fail("the faction's header: " .. strip(F.header.info._text))
+  end
+  hover(F.header)
+  if not tab("rmobs") or not tab("rquests") then fail("Mobs and Quests tabs") end
+  clickTab("rmobs")
+  local mrow = visibleRows(F.sources)[1]
+  if not mrow or not strip(mrow.right._text):find("^%+%d+$") or not strip(F.sourceNote._text):find("mobs") then fail("Mobs: reputation per kill: " .. table.concat(rowTexts(), " / ")) end
+  local capped = false
+  for _, line in ipairs(rowTexts()) do if line:find("(up to Honored)", 1, true) then capped = true end end
+  if not capped then fail("a mob says where its reputation stops: " .. table.concat(rowTexts(), " / ")) end
+  hover(mrow)
+  local mobName = strip(mrow.left._text):match("^(.-) %(") or strip(mrow.left._text)
+  click(mrow)
+  if not F.npcFilters._shown or strip(F.header.name._text) ~= mobName or not strip(F.header.info._text):find("Timbermaw Hold", 1, true) then
+    fail("a mob opens in NPCs with its reputation: " .. strip(F.header.name._text) .. " / " .. strip(F.header.info._text))
+  end
+  F.back._scripts.OnClick(F.back)
+  if not RF._shown or strip(F.header.name._text) ~= "Timbermaw Hold" then fail("Back returns to the faction") end
+  clickTab("rquests")
+  local qrow = visibleRows(F.sources)[1]
+  if not qrow or not strip(qrow.right._text):find("^%+%d+$") or not strip(F.sourceNote._text):find("quests") then fail("Quests: reputation rewards: " .. table.concat(rowTexts(), " / ")) end
+  click(qrow)
+  if not F.questFilters._shown then fail("a quest opens in Quests") end
+  F.back._scripts.OnClick(F.back)
+  -- by id, and from chat
+  UI.OpenFactions("87")
+  if strip(F.header.name._text) ~= "Bloodsail Buccaneers" then fail("a faction by id: " .. strip(F.header.name._text)) end
+  SlashCmdList.WOOGLE("rep timbermaw")
+  if not RF._shown or strip(F.header.name._text) ~= "Timbermaw Hold" then fail("/woogle rep opens Factions") end
+  C_Reputation = nil
+  -- a quest on a list carries the faction marker before its zone (its Status column takes the side's place)
+  local sl = Woogle.Lists.Create("Sides")
+  Woogle.Lists.Add(sl.id, "quest", 176)
+  UI.OpenLists("Sides")
+  clickTab("lquests")
+  local lrow = visibleRows(F.sources)[1]
+  if not lrow or strip(lrow.mid._text) ~= "A Elwynn Forest" then fail("a listed quest's faction marker: " .. table.concat(rowTexts(), " / ")) end
+  Woogle.Lists.Delete(sl.id)
   F.viewButtons[1]._scripts.OnClick(F.viewButtons[1])
 end
 

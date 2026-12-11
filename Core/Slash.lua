@@ -6,6 +6,7 @@
 -- /woogle zone [name]                           opens the Zones view (no name: the zone you are in)
 -- /woogle object [name]                         opens the Objects view (chests, herbs, veins)
 -- /woogle spell [name]                          opens the Spells view (trainer spells, recipes)
+-- /woogle rep [faction]                         opens the Factions view (where to gain reputation)
 -- /woogle lists [name]                          opens the Lists view (your lists, Core/Lists.lua)
 -- /woogle tracker                               shows or hides the list tracker (UI/Tracker.lua)
 -- /woogle add <item or quest link, item id or name>  puts it on your active list
@@ -304,7 +305,7 @@ end
 local function handler(input)
   input = (input or ""):gsub("^%s+", ""):gsub("%s+$", "")
   if input == "help" then
-    msg("usage: /woogle <text> searches everything (items, quests, NPCs, spells, objects, zones, lists)  |  /woogle lucky <text> opens the top result  |  /woogle item <name|link|id> opens Items  |  /woogle loot [mob] opens My Loot  |  /woogle quest <name> opens Quests  |  /woogle npc <name> opens NPCs  |  /woogle zone [name] opens Zones (your zone without a name)  |  /woogle object [name] opens Objects (chests, herbs, veins)  |  /woogle spell [name] opens Spells  |  /woogle lists opens your lists  |  /woogle tracker shows or hides the list tracker  |  /woogle add <link> puts an item, quest or spell on your active list  |  /woogle chat <query> or chat quest <name> prints to chat  |  /woogle stats  |  /woogle recorder  |  /woogle minimap shows or hides the minimap button  |  /woogle reset restores the window's default size and position  |  /woogle options opens the options  |  /woogle sync shows what other players shared")
+    msg("usage: /woogle <text> searches everything (items, quests, NPCs, spells, objects, zones, lists)  |  /woogle lucky <text> opens the top result  |  /woogle item <name|link|id> opens Items  |  /woogle loot [mob] opens My Loot  |  /woogle quest <name> opens Quests  |  /woogle npc <name> opens NPCs  |  /woogle zone [name] opens Zones (your zone without a name)  |  /woogle object [name] opens Objects (chests, herbs, veins)  |  /woogle spell [name] opens Spells  |  /woogle rep [faction] opens Factions (where to gain reputation)  |/woogle lists opens your lists  |  /woogle tracker shows or hides the list tracker  |  /woogle add <link> puts an item, quest or spell on your active list  |  /woogle chat <query> or chat quest <name> prints to chat  |  /woogle stats  |  /woogle recorder  |  /woogle minimap shows or hides the minimap button  |  /woogle reset restores the window's default size and position  |  /woogle options opens the options  |  /woogle sync shows what other players shared")
     return
   end
   local syncArgs = input:match("^sync%s*(.*)$")
@@ -385,6 +386,12 @@ local function handler(input)
   local spellQuery = (input == "spell" or input == "spells") and "" or input:match("^spells?%s+(.+)$")
   if spellQuery then
     if ns.UI and ns.UI.OpenSpells then ns.UI.OpenSpells(spellQuery) else msg("the window is not available") end
+    return
+  end
+  local repQuery = (input == "rep" or input == "faction" or input == "factions") and ""
+    or input:match("^rep%s+(.+)$") or input:match("^factions?%s+(.+)$")
+  if repQuery then
+    if ns.UI and ns.UI.OpenFactions then ns.UI.OpenFactions(repQuery) else msg("the window is not available") end
     return
   end
   local addArg = input:match("^add%s+(.+)$")

@@ -43,7 +43,7 @@ Search quests by name or id, or switch the sidebar to **My quest log**: your log
 
 **Graph** (the button by the quest's name) shows every quest linked to it instead: prerequisites, chain steps, side quests, breadcrumbs and their own side chains, all in one graph with arrows from each quest to what follows it. Colours show what you have done, what is in your log, what you can pick up and what is still locked; the selected quest is highlighted. Drag to move around, use the mouse wheel to zoom, hover a quest to light up its links (hold Shift for its tooltip, or untick **Tooltip with Shift** to always get it; the key can be changed in the options), click to select it and double-click for its details. Other factions' and classes' quests are left out unless you tick **Both factions** or **All classes**; **Hide completed** leaves out what you have done, with the arrows running on through it.
 
-Quests you have completed get a check mark, quests in your log a grey ?, and quests ready to turn in a yellow ?. Quests added in WoW: Forever are marked **New**, and dungeon, raid, group (elite) and repeatable quests say so after their name (with an asterisk, "Dungeon*", when that was deduced from the quest's zone rather than given by the quest data).
+Quests you have completed get a check mark, quests in your log a grey ?, and quests ready to turn in a yellow ?. Quests added in WoW: Forever are marked **New**, and dungeon, raid, group (elite) and repeatable quests say so after their name (with an asterisk, "Dungeon*", when that was deduced from the quest's zone rather than given by the quest data). Alliance-only and Horde-only quests carry a blue **A** or red **H** wherever quests are listed (an item's, NPC's, object's, spell's or faction's quests, a zone's, the chain, your lists).
 
 ### NPCs
 
@@ -60,6 +60,10 @@ Every chest, container, herb, mining vein and quest object in the world, browsab
 ### Spells
 
 Every spell trainers teach and every profession recipe, searchable by name: pick a class, a profession, riding or pet training to list them all in the order you learn them. Recipes added in WoW: Forever are marked **New**, and Season of Discovery recipes (in the client data, but mostly not in Forever) **SoD**; **Hide SoD** leaves those out. Each spell shows the **trainers** who teach it (with cost, level, zone and distance; click one to open it in NPCs), for a recipe what it **makes**, its **reagents** and the recipe item that teaches it, and the **quests** whose reward teaches it. Hover the header for the game's own tooltip, shift-click it to link the spell. `/woogle spell [name]` opens it.
+
+### Factions
+
+Where to gain reputation: every faction you can gain or lose standing with, and your own standing with each. Pick one to see the **mobs** that give reputation when you kill them (how much per kill, and the standing where it stops counting; your side's only, nearest or best first) and the **quests** that reward it. Mob tooltips show what a kill gives or costs ("+5 Timbermaw Hold, up to Honored", grey once you are past it), and so does an NPC's page. Click the header for your reputation panel. `/woogle rep [faction]` opens it.
 
 ### Lists
 
@@ -96,6 +100,7 @@ Options > AddOns > Woogle (or `/woogle options`):
 - `/woogle zone [name]`: open the Zones view (without a name: the zone you are in)
 - `/woogle object [name]`: open the Objects view (chests, containers, herbs, veins, quest objects)
 - `/woogle spell [name]`: open the Spells view (trainer spells and recipes)
+- `/woogle rep [faction]`: open the Factions view (where to gain reputation)
 - `/woogle loot [mob]`: open My Loot
 - `/woogle lists`: open your lists; `/woogle add <link>`: put an item, quest or spell on your active list
 - `/woogle tracker`: show or hide the list tracker

@@ -318,14 +318,14 @@ function Search.Count()
 end
 
 -- Everything at once (the window's All page, /woogle <text>): items, quests, NPCs, spells, objects,
--- zones and your lists matching a query, each section ranked by its own search, plus a short
+-- zones, factions and your lists matching a query, each section ranked by its own search, plus a short
 -- mixed top list. An item, quest or spell link (or "quest:<id>") finds just that. Returns
 -- { query, sections = { item = {...}, quest = {...}, npc = {...}, spell = {...}, object = {...},
---   zone = {...}, list = {...} }, more = { [kind] = true when the section hit ALL_LIMIT }, top = {...} }
--- with entries { kind = "item"|"quest"|"npc"|"spell"|"object"|"zone"|"list", id = (a zone's key), name, score }.
+--   zone = {...}, faction = {...}, list = {...} }, more = { [kind] = true when the section hit ALL_LIMIT }, top = {...} }
+-- with entries { kind = "item"|"quest"|"npc"|"spell"|"object"|"zone"|"faction"|"list", id = (a zone's key), name, score }.
 -- opts.faction ("Alliance"/"Horde") puts your side's quests first.
 Search.ALL_LIMIT, Search.ALL_TOP = 100, 6
-Search.ALL_KINDS = { "item", "quest", "npc", "spell", "object", "zone", "list" } -- section order; ties in the top list
+Search.ALL_KINDS = { "item", "quest", "npc", "spell", "object", "zone", "faction", "list" } -- section order; ties in the top list
 function Search.All(query, opts)
   opts = opts or {}
   local out = { query = query, sections = {}, more = {}, top = {} }
@@ -357,6 +357,9 @@ function Search.All(query, opts)
     local zones = {}
     for _, z in ipairs(ns.DB.GetZones and ns.DB.GetZones() or {}) do zones[#zones + 1] = { id = z.key, name = z.name } end
     put("zone", Search.Rank(zones, q, LIM))
+    local factions = {}
+    for _, f in ipairs(ns.DB.GetFactions and ns.DB.GetFactions() or {}) do factions[#factions + 1] = { id = f.id, name = f.name } end
+    put("faction", Search.Rank(factions, q, LIM))
     local lists = {}
     for _, l in ipairs(ns.Lists and ns.Lists.All() or {}) do lists[#lists + 1] = { id = l.id, name = l.name } end
     put("list", Search.Rank(lists, q, LIM))

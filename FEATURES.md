@@ -33,6 +33,10 @@ partly done ones, stay in `IMPROVEMENTS.md`.
    **Subzones** (Branch): outlined subzones (from the world map's explored-area overlays) are
    pages of their own, a Subzones tab on each zone, a sidebar filter, and search in Zones and
    All; smaller spots open the page they lie in. The rest of idea 8 is open.
+9. **Reputation grinding** (Branch). Kill reputation from CMaNGOS `creature_onkill_reputation`
+   (NPC field 15): "+5 Timbermaw Hold, up to Honored" on mob tooltips (option `tipRep`) and NPC
+   pages, and the Factions view (`/woogle rep`): every faction with your standing, the mobs that
+   give reputation per kill and the quests that reward it.
 
 ### Convenience
 

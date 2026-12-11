@@ -2,7 +2,7 @@
 
 A backlog of features, lookups and data Woogle could add. Brainstormed 2026-12-01, after 0.12.0.
 Only what is still open is here; what has been built is in `FEATURES.md` (idea numbers are kept,
-so gaps in the numbering are done ideas: 1-7, 17, 23).
+so gaps in the numbering are done ideas: 1-7, 9, 17, 23).
 
 Effort: **S** = a few hours, **M** = about one session, **L** = several sessions.
 
@@ -13,7 +13,6 @@ The CMaNGOS classic-db dump that `tools/fetch.mjs` downloads has tables Woogle d
 | Table | Rows (approx.) | Used for |
 | --- | --- | --- |
 | `mail_loot_template` | 75 | Items sent by mail (quest/event mail) |
-| `creature_onkill_reputation` | 470 | Reputation per kill (9) |
 | `creature_template_spells` | 2,350 | Mob abilities (possible mob detail) |
 
 `item_template` also has `RequiredReputationFaction`, `startquest`, `Material` and `BagFamily`.
@@ -24,8 +23,6 @@ Flight paths would come from wago.tools (`TaxiNodes`, `TaxiPath`) for the Foreve
 8. **Zone guide, the rest** (M). The Zones view and subzones are built (`FEATURES.md`). Still
    open: a Drops tab (notable drops and world-drop pools of the zone's mobs), rares, and level
    suggestions (which zones suit your level).
-9. **Reputation grinding** (S). "+5 Timbermaw" on mob tooltips, and a "where to grind this
-   faction" lookup.
 10. **Flight masters** (M). Flight points per zone and the nearest one to a source.
 
 ## Quests

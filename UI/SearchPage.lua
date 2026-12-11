@@ -9,10 +9,10 @@ ns.SearchPage = SearchPage
 SearchPage.ROW_H = 20
 SearchPage.SECTION_ROWS = 5 -- rows per section; the rest behind "Show all"
 SearchPage.KIND_LABEL = { item = "Items", quest = "Quests", npc = "NPCs", spell = "Spells", object = "Objects",
-                          zone = "Zones", list = "Your lists" }
+                          zone = "Zones", faction = "Factions", list = "Your lists" }
 SearchPage.KIND_TAG = { item = "|cff66b3ffItem|r", quest = "|cffffd100Quest|r", npc = "|cffff8060NPC|r",
                         spell = "|cffb48cffSpell|r", object = "|cffd0b070Object|r",
-                        zone = "|cff7fc97fZone|r", list = "|cffc0a0ffList|r" }
+                        zone = "|cff7fc97fZone|r", faction = "|cff33ff99Faction|r", list = "|cffc0a0ffList|r" }
 
 -- The rows the page shows for a Search.All result: { header = text } | { entry = e } |
 -- { showAll = kind, count = n, more = bool } | { info = text }. Pure (tests call it).

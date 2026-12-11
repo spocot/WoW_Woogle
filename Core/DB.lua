@@ -2250,6 +2250,116 @@ function DB.CurrentSubzoneKey()
   return nil
 end
 
+---------------------------------------------------------------- reputation
+-- Reputation per kill (NPC field 15, "factionId:value:maxStanding[:a|h];...") and per quest (quest
+-- field 17), for mob tooltips and the Factions view. Standings are DB.STANDING indexes (1 Hated ..
+-- 8 Exalted); the data's maxStanding is 0-based.
+local npcRepCache = {}
+-- { { faction, name, value, max = standing index the gain stops at (nil: no limit), maxName,
+--     side = 1 Alliance | 2 Horde | nil both }, ... }; {} when killing it gives none
+function DB.GetNpcRep(npcId)
+  local c = npcRepCache[npcId]
+  if c then return c end
+  c = {}
+  local row = data.npcs[npcId]
+  for f, v, m, side in gmatch(row and row[15] or "", "(%d+):(%-?%d+):(%d+):?(%a?)") do
+    f, m = tonumber(f), tonumber(m)
+    local max = m > 0 and m < 7 and m + 1 or nil
+    c[#c + 1] = { faction = f, name = data.factions[f] or ("Faction " .. f), value = tonumber(v), max = max,
+                  maxName = max and DB.STANDING[max] or nil, side = side == "a" and 1 or side == "h" and 2 or nil }
+  end
+  npcRepCache[npcId] = c
+  return c
+end
+
+-- Every faction a kill or a quest changes, by name:
+-- { { id, name, lname, mobs = { { id = npcId, value, max, maxName, side }, ... } (most per kill first),
+--     quests = { { id = questId, value }, ... } (most first), gain = the most one kill gives }, ... }
+local factionIdx
+local function factionIndex()
+  if factionIdx then return factionIdx end
+  local idx = { list = {}, byId = {} }
+  local function get(fid)
+    local f = idx.byId[fid]
+    if not f then
+      local name = data.factions[fid] or ("Faction " .. fid)
+      f = { id = fid, name = name, lname = string.lower(name), mobs = {}, quests = {}, gain = 0 }
+      idx.byId[fid] = f
+      idx.list[#idx.list + 1] = f
+    end
+    return f
+  end
+  for npc, row in pairs(data.npcs) do
+    if row[15] then
+      for _, r in ipairs(DB.GetNpcRep(npc)) do
+        local f = get(r.faction)
+        f.mobs[#f.mobs + 1] = { id = npc, value = r.value, max = r.max, maxName = r.maxName, side = r.side }
+        if r.value > f.gain then f.gain = r.value end
+      end
+    end
+  end
+  for qid, row in pairs(data.quests) do
+    for fid, v in gmatch(row[17] or "", "(%d+):(%-?[%d%.]+)") do
+      local f = get(tonumber(fid))
+      f.quests[#f.quests + 1] = { id = qid, value = tonumber(v) }
+    end
+  end
+  local function byValue(a, b)
+    if a.value ~= b.value then return a.value > b.value end
+    return a.id < b.id
+  end
+  for _, f in ipairs(idx.list) do
+    table.sort(f.mobs, byValue)
+    table.sort(f.quests, byValue)
+  end
+  table.sort(idx.list, function(a, b) if a.name ~= b.name then return a.name < b.name end return a.id < b.id end)
+  factionIdx = idx
+  return idx
+end
+-- A kill's reputation as text: "+5 Timbermaw Hold", then where it stops ("up to Honored": you
+-- gain while you are at that standing or below), or "capped" when your standing is past it.
+-- `standing`: yours (DB.FactionStanding), or nil. Returns left, right, capped.
+function DB.RepText(r, standing)
+  local left = (r.value > 0 and "+" or "") .. r.value .. " " .. r.name
+  if r.value <= 0 or not r.max then return left, "", false end
+  if standing and standing > r.max then return left, "capped (" .. r.maxName .. ")", true end
+  return left, "up to " .. r.maxName, false
+end
+
+-- Whether a reputation row applies to your side (TeamDependent rows: one faction per side).
+-- `side`: 1 Alliance, 2 Horde, nil unknown (everything applies).
+function DB.RepAppliesTo(r, side) return not r.side or not side or r.side == side end
+
+function DB.GetFactions() return factionIndex().list end
+function DB.GetFaction(id) return id and factionIndex().byId[id] or nil end
+
+-- Your standing with a faction (1 Hated .. 8 Exalted) and, when the client says, how far into it
+-- (cur / max), or nil when the client doesn't know the faction (or the values are secret)
+function DB.FactionStanding(fid)
+  local function plain(v) if secret(v) then return nil end return v end
+  if C_Reputation and C_Reputation.GetFactionDataByID then
+    local ok, d = pcall(C_Reputation.GetFactionDataByID, fid)
+    if ok and type(d) == "table" then
+      local r = plain(d.reaction)
+      if type(r) == "number" and r > 0 then
+        local lo, hi, cur = plain(d.currentReactionThreshold), plain(d.nextReactionThreshold), plain(d.currentStanding)
+        if type(lo) == "number" and type(hi) == "number" and type(cur) == "number" and hi > lo then return r, cur - lo, hi - lo end
+        return r
+      end
+    end
+  end
+  if GetFactionInfoByID then
+    local ok, _, _, r, lo, hi, cur = pcall(GetFactionInfoByID, fid)
+    r = ok and plain(r) or nil
+    if type(r) == "number" and r > 0 then
+      lo, hi, cur = plain(lo), plain(hi), plain(cur)
+      if type(lo) == "number" and type(hi) == "number" and type(cur) == "number" and hi > lo then return r, cur - lo, hi - lo end
+      return r
+    end
+  end
+  return nil
+end
+
 function DB.Stats()
   local m = data.meta or {}
   return m.counts or {}, m

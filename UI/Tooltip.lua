@@ -128,6 +128,53 @@ local function onItemTooltip(tooltip, tooltipData)
   end
 end
 
+local function plain(v)
+  if type(issecretvalue) == "function" and issecretvalue(v) then return nil end
+  return v
+end
+
+-- "Creature-0-1-2-3-<npcId>-<spawn>" (or Vehicle-) -> npcId; nil for players, pets and secret GUIDs
+local function npcIdOf(guid)
+  guid = plain(guid)
+  if type(guid) ~= "string" then return nil end
+  local kind, id = guid:match("^(%a+)%-%d+%-%d+%-%d+%-%d+%-(%d+)%-")
+  if kind ~= "Creature" and kind ~= "Vehicle" then return nil end
+  return tonumber(id)
+end
+
+-- your side: 1 Alliance, 2 Horde, nil unknown
+local function mySide()
+  local f = UnitFactionGroup and plain((UnitFactionGroup("player")))
+  return f == "Alliance" and 1 or f == "Horde" and 2 or nil
+end
+
+-- Mob tooltips: the reputation one kill gives (green) or costs (red), and where it stops
+-- (grey once your standing is past it). Option tipRep.
+local function onUnitTooltip(tooltip, tooltipData)
+  if not tooltipData or tooltipData.type ~= Enum.TooltipDataType.Unit then return end
+  if opt("tipRep") == false or (ns.Options and not ns.Options.TooltipActive()) then return end
+  local id = npcIdOf(tooltipData.guid)
+  if not id and tooltip.GetUnit then
+    local _, unit = tooltip:GetUnit()
+    unit = plain(unit)
+    id = unit and UnitGUID and npcIdOf(UnitGUID(unit))
+  end
+  if not id then return end
+  local side = mySide()
+  for _, r in ipairs(DB.GetNpcRep(id)) do
+    if DB.RepAppliesTo(r, side) then
+      local left, right, capped = DB.RepText(r, DB.FactionStanding(r.faction))
+      local lr, lg, lb = 0.25, 1, 0.25
+      if capped then lr, lg, lb = 0.6, 0.6, 0.6 elseif r.value < 0 then lr, lg, lb = 1, 0.3, 0.3 end
+      tooltip:AddDoubleLine(left, right, lr, lg, lb, 0.6, 0.6, 0.6)
+    end
+  end
+end
+
+-- exposed for tests
+ns.Tooltip = { OnItem = onItemTooltip, OnUnit = onUnitTooltip, NpcIdOf = npcIdOf }
+
 if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType then
   TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, onItemTooltip)
+  if Enum.TooltipDataType.Unit then TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Unit, onUnitTooltip) end
 end

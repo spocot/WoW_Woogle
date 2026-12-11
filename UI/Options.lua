@@ -17,8 +17,9 @@ Options.DEFAULTS = {
   tipOther = true,             -- "Fished" / "Found in" when nothing drops or sells the item
   tipEvent = true,             -- "Only during Hallow's End"
   tipLists = true,             -- "On your list: Westfall run (14/20)" (Core/Lists.lua)
+  tipRep = true,               -- mob tooltips: "+5 Timbermaw Hold" per kill
   -- window
-  openView = "last",           -- "last" | "all" | "items" | "mobs" | "quests" | "npcs" | "zones" | "objects" | "spells" | "lists"
+  openView = "last",           -- "last" | "all" | "items" | "mobs" | "quests" | "npcs" | "zones" | "objects" | "spells" | "factions" | "lists"
   scale = 1,
   escapeCloses = true,
   lookupModifier = "alt",      -- "alt" | "ctrl" | "shift" | "none": key-click an item or quest to open it (UI/Lookup.lua)
@@ -245,13 +246,14 @@ function Options.BuildPanel()
     "When nothing drops or sells an item, say where it is fished or which container holds it."), tip, "tooltip")
   dependsOn(addControl("check", "tipEvent", "World events", "Mark items you can only get during a world event."), tip, "tooltip")
   dependsOn(addControl("check", "tipLists", "Your lists", "Say which of your lists an item is on, with how many you have of how many you want."), tip, "tooltip")
+  dependsOn(addControl("check", "tipRep", "Reputation on mobs", "On a mob's tooltip, the reputation one kill gives or costs, and the standing where it stops."), tip, "tooltip")
 
   addHeader(layout, "Window")
   addControl("check", "minimap", "Minimap button", "Show Woogle's button on the minimap (also /woogle minimap).",
     { default = true }, minimapShown,
     function(v) if ns.MinimapButton and minimapShown() ~= v then ns.MinimapButton.Toggle() end end)
   addControl("dropdown", "openView", "Open on", "Which view the window opens on from the minimap button or /woogle.",
-    { choices = { { "last", "The last one used" }, { "all", "All (search everything)" }, { "items", "Items" }, { "mobs", "My Loot" }, { "quests", "Quests" }, { "npcs", "NPCs" }, { "zones", "Zones" }, { "objects", "Objects" }, { "spells", "Spells" }, { "lists", "Lists" } } })
+    { choices = { { "last", "The last one used" }, { "all", "All (search everything)" }, { "items", "Items" }, { "mobs", "My Loot" }, { "quests", "Quests" }, { "npcs", "NPCs" }, { "zones", "Zones" }, { "objects", "Objects" }, { "spells", "Spells" }, { "factions", "Factions" }, { "lists", "Lists" } } })
   addControl("slider", "scale", "Window scale", "Size of the Woogle window.",
     { min = 0.7, max = 1.3, step = 0.05, fmt = function(v) return string.format("%d%%", math.floor(v * 100 + 0.5)) end })
   addControl("check", "escapeCloses", "Close with Escape", "Pressing Escape closes the Woogle window.")

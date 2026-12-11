@@ -159,6 +159,21 @@ check(items.get(2447) && items.get(2447)[25] == null, "Peacebloom (2447) is a Cl
 check(npcs.get(242554) && npcs.get(242554)[13] === 2, "Jorn (242554) is an NPC new in Forever");
 check(npcs.get(448) && npcs.get(448)[13] == null, "Hogger (448) is a Classic NPC");
 check(objects.get(1731) && objects.get(1731)[5] == null, "Copper Vein (1731) is a Classic object");
+// kill reputation: NPC field 15 (index 14) "factionId:value:maxStanding[:a|h];..."
+check(npcs.get(7440) && npcs.get(7440)[14] === "576:5:5", "Winterfall Den Watcher (7440): +5 Timbermaw Hold up to Honored");
+check(npcs.get(2552) && npcs.get(2552)[14] === "471:10:7:a", "Witherbark Troll (2552): Wildhammer Clan, Alliance only");
+{
+  let withRep = 0, bad = 0;
+  for (const row of npcs.values()) {
+    if (row[14] == null) continue;
+    withRep++;
+    for (const part of String(row[14]).split(";")) {
+      const m = part.match(/^(\d+):(-?\d+):([0-7])(:[ah])?$/);
+      if (!m || !factions.has(Number(m[1])) || Number(m[2]) === 0) bad++;
+    }
+  }
+  check(withRep > 400 && bad === 0, `kill reputation: ${withRep} NPCs, ${bad} bad entries (format, unnamed faction or zero)`);
+}
 {
   let bad = 0, newItems = 0;
   for (const row of items.values()) { const o = row[25]; if (o != null && o !== 1 && o !== 2) bad++; if (o === 2) newItems++; }

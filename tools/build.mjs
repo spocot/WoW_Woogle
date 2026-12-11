@@ -471,6 +471,7 @@ const itemQuests = new Map(); // itemId -> { reward: Set, needed: Set, starts: S
 const npcQuests = new Map();  // npcId -> { starts: Set, ends: Set }
 const objQuests = new Map();  // objectId -> { starts: Set, ends: Set }
 const factionNames = new Map();
+const npcKillRep = new Map(); // npcId -> "factionId:value:maxStanding[:a|h];..." (NPC field 15)
 let questStats = {};
 {
   const csv = (k) => { const c = parseCsv(fs.readFileSync(inputPath(k), "utf8")); return { rows: c.rows, ix: (n) => csvIndex(c.header, n) }; };
@@ -599,6 +600,23 @@ let questStats = {};
     });
   }
   questStats = { quests: quests.size, questsForeverNew: foreverNew, questsWithObjectives: withObjectives, questsWithRewards: withRewards, questKinds: kindStats };
+
+  // Reputation per kill (CMaNGOS creature_onkill_reputation): NPC field 15
+  // "factionId:value:maxStanding[:a|h];..." (maxStanding 0 Hated .. 7 Exalted: no gain once you
+  // reach it; a / h: TeamDependent rows, faction 1 for the Alliance, faction 2 for the Horde).
+  const ok = table("creature_onkill_reputation");
+  for (const r of ok.rows) {
+    const team = ok.col(r, "TeamDependent") ? ["a", "h"] : [null, null];
+    const parts = [];
+    for (const i of [1, 2]) {
+      const f = ok.col(r, "RewOnKillRepFaction" + i), v = ok.col(r, "RewOnKillRepValue" + i);
+      if (!f || !v || !allFactions.has(f)) continue;
+      factionNames.set(f, allFactions.get(f));
+      parts.push(`${f}:${v}:${ok.col(r, "MaxStanding" + i) || 0}` + (team[i - 1] ? ":" + team[i - 1] : ""));
+    }
+    if (parts.length) npcKillRep.set(ok.col(r, "creature_id"), parts.join(";"));
+  }
+  questStats.npcsWithKillRep = npcKillRep.size;
 }
 
 // ---------------------------------------------------------------- world events
@@ -1197,7 +1215,8 @@ const orphanItems = [...itemSources.keys()].filter((id) => !items.has(id));
     const qlist = (set) => (set && set.size ? [...set].sort((a, b) => a - b).join(";") : null);
     lines.push(`N[${id}]=${luaRow([n.name, n.min, n.max, n.rank, encodeSpawns(n), zoneUi, n.sub || null, n.flags || null,
       nq && qlist(nq.starts), nq && qlist(nq.ends), npcEvent.get(id) || null,
-      npcTrainer.has(id) ? npcTrainer.get(id).list : null, npcTrainer.has(id) ? npcTrainer.get(id).kind : null, npcOrigin.get(id) || null])}`);
+      npcTrainer.has(id) ? npcTrainer.get(id).list : null, npcTrainer.has(id) ? npcTrainer.get(id).kind : null, npcOrigin.get(id) || null,
+      npcKillRep.get(id) || null])}`);
   }
   writeData("Npcs", lines.join("\n") + "\n");
 }

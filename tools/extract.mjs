@@ -38,6 +38,8 @@ const WANTED = new Set([
   "game_event_creature",
   "game_event_gameobject",
   "game_event_quest",
+  // reputation per kill (mob tooltips, where to grind a faction)
+  "creature_onkill_reputation",
 ]);
 
 const outDir = path.join(CACHE, "extract");

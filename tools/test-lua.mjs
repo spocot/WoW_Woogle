@@ -18,18 +18,25 @@ const stub = `
 _G = _G or _ENV
 DEFAULT_CHAT_FRAME = { AddMessage = function(self, text) __chat(text) end }
 SlashCmdList = {}
-Enum = { TooltipDataType = { Item = 0 } }
+Enum = { TooltipDataType = { Item = 0, Unit = 2 } }
 C_Map = { GetMapInfo = function(id) return { name = "map" .. id } end }
 UnitFactionGroup = function() return "Alliance" end
 unpack = unpack or table.unpack
 -- like the client: keeps empty fields and returns every part
 strsplit = function(sep, s) local t = {} for p in string.gmatch(s .. sep, "(.-)" .. sep:gsub("%p", "%%%0")) do t[#t+1] = p end return unpack(t) end
 local tooltipCalls = {}
-TooltipDataProcessor = { AddTooltipPostCall = function(kind, fn) __tooltipFn = fn end }
+TooltipDataProcessor = { AddTooltipPostCall = function(kind, fn) if kind == 2 then __unitTooltipFn = fn else __tooltipFn = fn end end }
 function __runTooltip(itemId)
   local lines = {}
   local tt = { AddLine = function(self, t) lines[#lines+1] = t end, AddDoubleLine = function(self, l, r) lines[#lines+1] = l .. "  " .. r end }
   __tooltipFn(tt, { type = 0, id = itemId })
+  return lines
+end
+-- a mob's tooltip: the lines Woogle adds for this GUID
+function __runUnitTooltip(guid)
+  local lines = {}
+  local tt = { AddLine = function(self, t) lines[#lines+1] = t end, AddDoubleLine = function(self, l, r) lines[#lines+1] = l .. "  " .. r end }
+  __unitTooltipFn(tt, { type = 2, guid = guid })
   return lines
 end
 `;
@@ -1064,6 +1071,36 @@ check(zoneList(DB.QuestZones(166, "end")) == "1436" and zoneList(DB.QuestZones(1
 check(has(DB.QuestZones(33, "objective"), 1429) and zoneList(DB.QuestZones(33, "end")) == "1429", "Wolves Across the Border: wolf meat in Elwynn")
 check(zoneList(DB.QuestZones(38, "end")) == "1436" and has(DB.QuestZones(38, "objective"), 1436) and #DB.QuestZones(38, "objective") <= DB.QUEST_ITEM_ZONES,
   "Westfall Stew: items gathered in Westfall, not everywhere they drop: " .. zoneList(DB.QuestZones(38, "objective")))
+-- reputation: per kill (NPC field 15) and per quest, by faction
+local wf = DB.GetNpcRep(7440)
+check(#wf == 1 and wf[1].faction == 576 and wf[1].name == "Timbermaw Hold" and wf[1].value == 5 and wf[1].max == 6 and wf[1].maxName == "Honored",
+  "Winterfall Den Watcher: +5 Timbermaw Hold up to Honored")
+local kebok = DB.GetNpcRep(737)
+check(#kebok == 2 and kebok[1].faction == 87 and kebok[1].value == 5 and kebok[2].faction == 169 and kebok[2].value == -25 and not kebok[2].max,
+  "Kebok: Bloodsail up, Steamwheedle down")
+local wb = DB.GetNpcRep(2552)[1]
+check(wb and wb.faction == 471 and wb.side == 1 and not wb.max and DB.RepAppliesTo(wb, 1) and not DB.RepAppliesTo(wb, 2),
+  "Witherbark Troll: Wildhammer Clan for the Alliance only, up to Exalted")
+check(#DB.GetNpcRep(198) == 0 and #DB.GetNpcRep(99999999) == 0, "no reputation for a plain NPC or an unknown one")
+local l1, r1, c1 = DB.RepText(wf[1], 5)
+local _, r2, c2 = DB.RepText(wf[1], 7)
+check(l1 == "+5 Timbermaw Hold" and r1 == "up to Honored" and not c1 and r2 == "capped (Honored)" and c2, "rep text: up to Honored, capped once Revered")
+local tm = DB.GetFaction(576)
+local tmMob = false
+for _, m in ipairs(tm and tm.mobs or {}) do if m.id == 7440 then tmMob = true end end
+check(tm and tmMob and #tm.quests > 5 and tm.gain >= 5 and tm.mobs[1].value >= tm.mobs[#tm.mobs].value and tm.quests[1].value >= tm.quests[#tm.quests].value,
+  "Timbermaw Hold: its mobs and quests, most reputation first: " .. tostring(tm and #tm.mobs) .. " mobs, " .. tostring(tm and #tm.quests) .. " quests")
+local facs = DB.GetFactions()
+check(#facs > 20 and facs[1].name <= facs[2].name, "factions by name: " .. #facs)
+local allRep = S.All("timbermaw")
+check(allRep.sections.faction[1] and allRep.sections.faction[1].id == 576, "the All page finds factions")
+local tl = table.concat(__runUnitTooltip("Creature-0-1-2-3-7440-00001"), " / ")
+check(tl:find("+5 Timbermaw Hold  up to Honored", 1, true), "mob tooltip: kill reputation: " .. tl)
+check(#__runUnitTooltip("Player-1-00000001") == 0 and #__runUnitTooltip("Creature-0-1-2-3-198-00001") == 0, "no line for players or mobs without reputation")
+check(table.concat(__runUnitTooltip("Creature-0-1-2-3-2552-00001"), "/"):find("Wildhammer", 1, true), "an Alliance-only kill shows for an Alliance player")
+Woogle.Options.Set("tipRep", false)
+check(#__runUnitTooltip("Creature-0-1-2-3-7440-00001") == 0, "the option turns mob reputation off")
+Woogle.Options.Set("tipRep", true)
 check(#DB.QuestZones(99999999, "end") == 0 and #DB.QuestZones(176, "start") == 0 and DB.QuestZones(176, "end") == DB.QuestZones(176, "end"),
   "unknown quests and groupings give nothing; lists are cached")
 

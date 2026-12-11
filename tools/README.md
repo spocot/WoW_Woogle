@@ -60,6 +60,7 @@ to check every file.
 | `AreaTable` CSV `ParentAreaID` | wago.tools, `wowf` build | fishing subzone -> zone; subzones of each zone |
 | `WorldMapOverlay`, `UiMapXMapArt`, `UiMapArtStyleLayer` CSV | wago.tools, `wowf` build | subzone outlines: the explored-map overlays' hit rectangles on each zone map (1002 x 668 art) |
 | `npc_trainer`, `npc_trainer_template`, `creature_template` `TrainerType`/`TrainerClass`/`TrainerTemplateId` | CMaNGOS dump | what each trainer teaches: spell, cost, required level and skill |
+| `creature_onkill_reputation` | CMaNGOS dump | reputation per kill (mob tooltips, the Factions view) |
 | `Spell` CSV `NameSubtext_lang` | wago.tools, `wowf` build | spell rank text ("Rank 3") for trainer spells |
 
 Set `FOREVER_BUILD=1.60.1.xxxxx` to target another client build; `--force` re-downloads.
@@ -79,6 +80,9 @@ Each `Data/*.lua` file is a list of assignments into `WoogleData.*` (created by
   recipe that makes or teaches it is a SoD recipe), nil = Classic. Shown as New / SoD in the window.
 - `Npcs.lua`: `N[id]={name, minLvl, maxLvl, rank, spawns, zoneUiMap, subName}` with spawns
   `"uiMapId:x,y|x,y;uiMapId:...;i<areaId>"` (`i` = inside that instance area).
+- NPC field 15: reputation per kill, `"factionId:value:maxStanding[:a|h];..."` (value can be
+  negative; maxStanding 0 Hated .. 7 Exalted, a kill counts while you are at that standing or below;
+  `a` / `h`: CMaNGOS TeamDependent rows, the faction only for the Alliance / the Horde).
 - Item field 11 `usedIn`: `"recipeSpellId:reagentCount;..."`; field 12 `createdBy`: `"recipeSpellId;..."`.
 - `Recipes.lua`: `P[skillLineId]=name` and `R[spellId]={name, skillLine, learnAt, yellow, grey,
   createdItem, createdCount, "reagent:n;...", teachItem, origin}` (origin 0 Classic, 1 SoD, 2 Forever;

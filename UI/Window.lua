@@ -10,13 +10,13 @@ local UI = {}
 ns.UI = UI
 
 local DEFAULT_W, DEFAULT_H = 900, 600
-local MIN_W, MIN_H = 780, 420
+local MIN_W, MIN_H = 804, 420
 local LAYOUT_VERSION = 2 -- sizes saved by the old top/bottom layout are not reused
 local SIDEBAR_W = 270            -- default sidebar width; drag the divider to change it (saved)
 local SIDEBAR_MIN, DETAILS_MIN = 180, 440
 local PAD_L, PAD_R, GAP = 20, 20, 16 -- window edge, window edge, sidebar-to-details gap
 local TAB_H, TAB_GAP = 22, 4
-local RESULT_RIGHT_W = { items = 72, mobs = 78, quests = 104, zones = 74, lists = 40, objects = 64, spells = 96 } -- right-hand text in result rows
+local RESULT_RIGHT_W = { items = 72, mobs = 78, quests = 104, zones = 74, lists = 40, objects = 64, spells = 96, factions = 96 } -- right-hand text in result rows
 local HISTORY_MAX = 50
 local RESULT_H = 20
 local SOURCE_H = 22
@@ -47,6 +47,9 @@ local KINDS = { -- `npcLabel`: the NPCs view
   { key = "ospawns", objLabel = "Spawns" },
   { key = "strainers", spellLabel = "Trainers" },
   { key = "srecipe", spellLabel = "Recipe" },
+  -- the Factions view (`repLabel`): mobs that give reputation per kill, quests that reward it
+  { key = "rmobs", repLabel = "Mobs" },
+  { key = "rquests", repLabel = "Quests" },
   { key = "quests", label = "Quests", npcLabel = "Quests", objLabel = "Quests", spellLabel = "Quests" },
   -- the Zones view (`zoneLabel`): a zone's quests, mobs, NPCs with a role, herbs/veins/chests, fish
   { key = "zquests", zoneLabel = "Quests" },
@@ -79,8 +82,9 @@ local SearchView = {}
 -- The Objects view (chests, herbs, veins, quest objects) and the Spells view (trainer spells and
 -- recipes). Both plug into the window through VIEWS: one generic branch wherever the window picks
 -- by view, rather than one per view (see "Objects and Spells views" below).
-local Obj, Spell = {}, {}
-local VIEWS = { objects = Obj, spells = Spell }
+-- The Factions view (where to gain reputation: kills and quests) plugs in the same way.
+local Obj, Spell, Rep = {}, {}, {}
+local VIEWS = { objects = Obj, spells = Spell, factions = Rep }
 -- Items-view tabs whose rows are other items (click opens that item) or disenchant groups
 local ITEM_LIST_KINDS = { found = true, contents = true, de = true, defrom = true }
 -- Column header labels per mode.
@@ -115,6 +119,8 @@ local COLUMN_LABELS = {
   ospawns = { name = "Zone", level = "", zone = "Spawn points", dist = "Dist", chance = "" },
   strainers = { name = "Trainer", level = "Lvl", zone = "Zone", dist = "Dist", chance = "Cost" },
   srecipe = { name = "Item", level = "Count", zone = "Role", chance = "" },
+  rmobs = { name = "Mob", level = "Lvl", zone = "Zone", dist = "Dist", chance = "Per kill" },
+  rquests = { name = "Quest", level = "Lvl", zone = "Zone", chance = "Rep" },
   -- quest Details: no column header bar (each section row labels its own columns); Req column shown
   qdetail = { name = "", level = "", req = "", zone = "", chance = "" },
 }
@@ -159,7 +165,7 @@ end
 
 local frame
 local state = {
-  view = "items",            -- "items" | "mobs" | "quests" | "npcs" | "zones" | "lists" | "objects" | "spells"
+  view = "items",            -- "items" | "mobs" | "quests" | "npcs" | "zones" | "lists" | "objects" | "spells" | "factions"
   results = {},              -- current view's search results
   item = nil,                -- selected item (Items view)
   mob = nil,                 -- selected source (My Loot view): { kind = "npc"|"obj", id =, name = }
@@ -176,8 +182,8 @@ local state = {
   list = nil,                -- selected list (Lists view): { id = } (read from Core/Lists.lua when shown)
   kind = "drops",            -- current tab
   kinds = { items = "drops", mobs = "drops", quests = "qdetail", npcs = "drops", zones = "zquests", lists = "litems",
-            objects = "oloot", spells = "strainers" },
-  query = "", queries = { items = "", mobs = "", quests = "", npcs = "", zones = "", lists = "", objects = "", spells = "" },
+            objects = "oloot", spells = "strainers", factions = "rmobs" },
+  query = "", queries = { items = "", mobs = "", quests = "", npcs = "", zones = "", lists = "", objects = "", spells = "", factions = "" },
   all = {},                  -- every row of the current item/source and tab, enriched
   sources = {},              -- after filter + sort
   more = 0,
@@ -193,7 +199,8 @@ local state = {
             litems = { key = "order", desc = false }, lquests = { key = "chance", desc = false }, lnpcs = { key = "order", desc = false },
             lobjects = { key = "order", desc = false }, lspells = { key = "order", desc = false },
             oloot = { key = "chance", desc = true }, ospawns = { key = "dist", desc = false },
-            strainers = { key = "dist", desc = false }, srecipe = { key = "order", desc = false } },
+            strainers = { key = "dist", desc = false }, srecipe = { key = "order", desc = false },
+            rmobs = { key = "chance", desc = true }, rquests = { key = "chance", desc = true } },
   filter = { zone = nil, text = "", hideFriendly = false, hideSoD = false, hideOtherFaction = false, hideDone = false, nextOnly = false },
   loot = { kind = "all", within = 0, sort = "recent" }, -- My Loot sidebar filters (saved)
   lootTotal = 0,             -- My Loot sources before filters
@@ -575,9 +582,14 @@ local function enrichQuestRef(qid, relText, order, roleKey)
   entry.req, entry.reqText = q.reqLevel, reqText(q.reqLevel)
   entry.lname = string.lower(q.name)
   entry.level, entry.levelText = q.level, tostring(q.level)
+  -- the faction marker the Quests sidebar shows ("A" / "H"; "" for both sides), put before the zone
+  -- where the row's own column isn't the side already
+  entry.sideTag = SIDE_TAG[q.side] or ""
   if roleKey then
     entry.zone = q.zoneName or ""
     if entry.zone ~= "" then entry.zones[entry.zone] = true end
+    entry.zoneSort = entry.zone
+    if entry.sideTag ~= "" then entry.zone = entry.sideTag .. (entry.zone ~= "" and (" " .. entry.zone) or "") end
     local role = QUEST_ROLE[roleKey] or { 9, roleKey }
     entry.chance, entry.rightText = role[1], role[2]
   else
@@ -678,6 +690,8 @@ local function questFullChainRows(q)
     e.zone = qq and qq.zoneName or ""
     e.zones = {}
     if e.zone ~= "" then e.zones[e.zone] = true end
+    e.zoneSort = e.zone
+    if (e.sideTag or "") ~= "" then e.zone = e.sideTag .. (e.zone ~= "" and (" " .. e.zone) or "") end
     e.chance, e.rightText = order, stepText
     e.isCurrent = current
     rows[#rows + 1] = e
@@ -1919,7 +1933,7 @@ local function questSearch(text)
 end
 
 local VIEW_HINT = { items = "Item name, link or id", mobs = "Mob, node, vendor or zone", quests = "Quest name or id", npcs = "NPC name or title", zones = "Zone or dungeon name", lists = "List name",
-                    objects = "Chest, herb, vein or object", spells = "Spell or recipe name" }
+                    objects = "Chest, herb, vein or object", spells = "Spell or recipe name", factions = "Faction name" }
 
 -- Switch between the Items, My Loot and Quests views, keeping each view's search and selection.
 local function setView(view)
@@ -2717,6 +2731,10 @@ function Npc.select(id, restoring)
   elseif n.friendlyHorde then parts[#parts + 1] = "|cffff3333Horde|r" end
   if d.trainer then parts[#parts + 1] = "|cffffd100" .. d.trainer.label .. "|r" end
   if n.eventName then parts[#parts + 1] = "|cff" .. EVENT_HEX .. n.eventName .. "|r" end
+  -- the reputation a kill gives or costs ("+5 Timbermaw Hold")
+  for _, r in ipairs(DB.GetNpcRep(id)) do
+    if DB.RepAppliesTo(r, Rep.mySide()) then parts[#parts + 1] = Rep.valueText(r.value) .. " " .. r.name end
+  end
   -- your record of it (My Loot): corpses looted and when
   local R, mine = recorder(), Npc.hasLoot(id)
   if mine then
@@ -3562,6 +3580,8 @@ end
 function ListView.questRow(le)
   local q = DB.GetQuest(le.id)
   local e = enrichQuestRef(le.id, q and q.zoneName or "", 0)
+  -- the Status column takes the side's place: the faction marker goes before the zone
+  if e.sideTag and e.sideTag ~= "" then e.zoneSort, e.zone = e.zone, e.sideTag .. (e.zone ~= "" and (" " .. e.zone) or "") end
   local st = e.status
   local key = (st == "ready" or st == "active" or st == "done") and st or ((not q or QuestLog.isNext(le.id, st)) and "open" or "locked")
   e.listStatus = key
@@ -4659,6 +4679,203 @@ function Spell.open(id)
   updateBackButton()
 end
 
+---- Factions: where to gain (or lose) reputation (DB.GetFactions: kills and quest rewards)
+Rep.LABEL, Rep.PREF, Rep.FRAME, Rep.filter = "repLabel", "repFilter", "repFilters", "all"
+Rep.FILTERS = { { "all", "All factions" }, { "kills", "Gained by killing" } }
+Rep.ICON = "Interface\\Icons\\INV_Shirt_GuildTabard_01"
+-- standing colours, Hated .. Exalted
+Rep.HEX = { "cc2222", "ff3333", "ee6622", "ffff00", "33ff33", "33ff99", "33ffcc", "33ccff" }
+
+function Rep.selectedId() return Rep.sel and Rep.sel.id end
+
+-- your side: 1 Alliance, 2 Horde, nil unknown
+function Rep.mySide()
+  local f = UnitFactionGroup and UnitFactionGroup("player")
+  if type(issecretvalue) == "function" and issecretvalue(f) then return nil end
+  return f == "Alliance" and 1 or f == "Horde" and 2 or nil
+end
+
+-- "Friendly" in its colour, "Friendly 1200/6000" with progress; "" when the client doesn't know it
+function Rep.standingText(fid, withProgress)
+  local r, cur, max = DB.FactionStanding(fid)
+  if not r or not DB.STANDING[r] then return "" end
+  return "|cff" .. Rep.HEX[r] .. DB.STANDING[r] .. ((withProgress and cur and max) and (" " .. cur .. "/" .. max) or "") .. "|r"
+end
+
+-- "+25" in green, "-25" in red, grey when `grey`
+function Rep.valueText(v, grey)
+  local s = (v > 0 and "+" or "") .. v
+  if grey then return "|cff888888" .. s .. "|r" end
+  return (v > 0 and "|cff40ff40" or "|cffff5050") .. s .. "|r"
+end
+
+-- Results for the sidebar: every faction (or those you gain by killing) by name, or ranked by a
+-- name; an id finds that faction.
+function Rep.search(text)
+  local q = text or ""
+  local id = tonumber(q:match("^%s*(%d+)%s*$") or "")
+  if id then
+    local f = DB.GetFaction(id)
+    return f and { { id = f.id, name = f.name, score = 3, entry = f } } or {}
+  end
+  local list = {}
+  for _, f in ipairs(DB.GetFactions()) do
+    if Rep.filter ~= "kills" or f.gain > 0 then list[#list + 1] = { id = f.id, name = f.name, entry = f } end
+  end
+  return Search.Rank(list, q, 200)
+end
+
+function Rep.resultRow(row, r)
+  local f = r.entry or DB.GetFaction(r.id)
+  row.left:SetText(r.name)
+  local st = Rep.standingText(r.id)
+  row.right:SetText(st ~= "" and st or (f and f.gain > 0 and ("|cff888888+" .. f.gain .. " a kill|r") or ""))
+  if Rep.sel and Rep.sel.id == r.id then row:LockHighlight() else row:UnlockHighlight() end
+end
+
+function Rep.tooltip(id, hint)
+  local f = DB.GetFaction(id)
+  if not f then return end
+  GameTooltip:SetText(f.name, 1, 1, 1)
+  local st = Rep.standingText(id, true)
+  if st ~= "" then GameTooltip:AddLine("You: " .. st, 1, 1, 1) end
+  local gain = 0
+  for _, m in ipairs(f.mobs) do if m.value > 0 then gain = gain + 1 end end
+  if gain > 0 then GameTooltip:AddLine(gain .. (gain == 1 and " mob gives" or " mobs give") .. " reputation per kill, up to +" .. f.gain, 1, 0.82, 0) end
+  if #f.quests > 0 then GameTooltip:AddLine(#f.quests .. (#f.quests == 1 and " quest changes" or " quests change") .. " it", 1, 0.82, 0) end
+  if hint then GameTooltip:AddLine(hint, 0.5, 0.8, 1) end
+end
+
+function Rep.resultTooltip(id) Rep.tooltip(id, "Click to open") end
+
+-- the All page's line under a faction: your standing, then the most a kill gives
+function Rep.context(id)
+  local f = DB.GetFaction(id)
+  if not f then return "" end
+  local parts = {}
+  local st = Rep.standingText(id)
+  if st ~= "" then parts[#parts + 1] = st end
+  if f.gain > 0 then parts[#parts + 1] = "up to +" .. f.gain .. " a kill" end
+  if #f.quests > 0 then parts[#parts + 1] = #f.quests .. (#f.quests == 1 and " quest" or " quests") end
+  return table.concat(parts, " · ")
+end
+
+-- the faction's mobs that apply to your side
+function Rep.mobsFor(f)
+  local side, out = Rep.mySide(), {}
+  for _, m in ipairs(f.mobs) do if DB.RepAppliesTo(m, side) then out[#out + 1] = m end end
+  return out
+end
+
+function Rep.hasKind(kind)
+  local d = Rep.data
+  if not d then return false end
+  if kind == "rmobs" then return #d.mobs > 0 end
+  if kind == "rquests" then return #d.f.quests > 0 end
+  return false
+end
+
+-- Show a faction (Factions view). Records the previous selection for the back button unless restoring.
+function Rep.select(id, restoring)
+  if not restoring and (not Rep.sel or Rep.sel.id ~= id) then pushHistory() end
+  local f = DB.GetFaction(id)
+  Rep.sel = f and { id = id, name = f.name } or nil
+  updateBackButton()
+  if not f then
+    Rep.data = nil
+    clearSelectionDisplay()
+    refreshResults()
+    return
+  end
+  Rep.data = { f = f, mobs = Rep.mobsFor(f) }
+  frame.header:Show()
+  frame.header.icon:SetTexture(Rep.ICON)
+  frame.header.name:SetText(f.name)
+  local parts = { "|cffffd100Faction|r" }
+  local st = Rep.standingText(id, true)
+  if st ~= "" then parts[#parts + 1] = st end
+  local best = Rep.data.mobs[1]
+  if best and best.value > 0 then parts[#parts + 1] = "up to +" .. best.value .. " a kill" end
+  local nm, nq = #Rep.data.mobs, #f.quests
+  if nm > 0 then parts[#parts + 1] = nm .. (nm == 1 and " mob" or " mobs") end
+  if nq > 0 then parts[#parts + 1] = nq .. (nq == 1 and " quest" or " quests") end
+  frame.header.info:SetText(table.concat(parts, "  ·  ") .. "  |cff888888click: your reputation|r")
+  selectKind(layoutTabs(Rep.hasKind, state.kind))
+  refreshResults()
+end
+
+-- Rows of the selected faction's tab (buildSources)
+function Rep.rows(kind)
+  local d = Rep.data
+  if not d then return end
+  local standing = DB.FactionStanding(d.f.id)
+  if kind == "rmobs" then
+    local from = playerPosition()
+    for _, m in ipairs(d.mobs) do
+      local e = enrich({ id = m.id, chance = m.value }, false, from)
+      local _, stop, capped = DB.RepText({ value = m.value, max = m.max, maxName = m.maxName, name = "" }, standing)
+      e.chance, e.rightText, e.farmable = m.value, Rep.valueText(m.value, capped), nil
+      if stop ~= "" then e.name = e.name .. " |cff888888(" .. stop .. ")|r" end
+      state.all[#state.all + 1] = e
+    end
+  elseif kind == "rquests" then
+    for i, q in ipairs(d.f.quests) do
+      local e = enrichQuestRef(q.id, nil, i, "reward")
+      e.chance, e.rightText = q.value, Rep.valueText(q.value)
+      state.all[#state.all + 1] = e
+    end
+  end
+end
+
+function Rep.note(filtered)
+  local k, n = state.kind, #state.all
+  if n == 0 then return "Nothing known of this kind." end
+  if k == "rmobs" then
+    return string.format("%d mobs%s and the reputation one kill gives (Classic data); a kill stops counting past the standing shown. Click one to open it in NPCs; right-click for the map.", n, filtered)
+  end
+  return string.format("%d quests%s whose reward changes it. Click a quest to open it.", n, filtered)
+end
+
+function Rep.emptyText() return Rep.filter == "kills" and "No faction you gain by killing matches." or "No faction matches." end
+
+function Rep.buildFilters() buildViewFilters(Rep, Rep.FILTERS) end
+
+function Rep.refreshFilters()
+  local f = Rep.filters
+  if not f then return end
+  f.kind:Refresh()
+  local n = #state.results
+  f.count:SetText(n == 0 and "" or (n .. (n == 1 and " faction" or " factions")))
+end
+
+function Rep.historyLine(prev)
+  local f = DB.GetFaction(prev.id)
+  return f and (f.name .. " |cff888888(Factions)|r") or ""
+end
+
+-- the game's reputation panel
+function Rep.headerClick()
+  if ToggleCharacter then pcall(ToggleCharacter, "ReputationFrame") end
+end
+
+function Rep.headerTooltip()
+  Rep.tooltip(Rep.sel.id, "Click to open your reputation panel")
+  return true
+end
+
+-- From any view: open a faction in the Factions view (one back step returns).
+function Rep.open(id)
+  pushHistory()
+  setView("factions")
+  local f = DB.GetFaction(id)
+  state.query = f and f.name or ""
+  setSearchText(state.query)
+  state.results = Rep.search(state.query)
+  FauxScrollFrame_SetOffset(frame.results.scroll, 0)
+  Rep.select(id, true)
+  updateBackButton()
+end
+
 ---------------------------------------------------------------- the All page (UI/SearchPage.lua)
 -- The "All" button shows one search across everything over the window's body; the views keep
 -- their state underneath and any view switch hides the page. While it shows, it is the history's
@@ -4702,6 +4919,7 @@ function SearchView.openResult(e)
   elseif e.kind == "npc" then Npc.open(e.id)
   elseif e.kind == "object" then Obj.open(e.id)
   elseif e.kind == "spell" then Spell.open(e.id)
+  elseif e.kind == "faction" then Rep.open(e.id)
   elseif e.kind == "quest" then
     if state.view == "quests" then
       pushHistory()
@@ -4741,6 +4959,7 @@ function SearchView.showAll(kind, query)
   elseif kind == "zone" then UI.OpenZones(query)
   elseif kind == "object" then UI.OpenObjects(query)
   elseif kind == "spell" then UI.OpenSpells(query)
+  elseif kind == "faction" then UI.OpenFactions(query)
   else UI.OpenLists(query) end
   updateBackButton()
 end
@@ -4785,6 +5004,7 @@ function SearchView.icon(e)
   end
   if e.kind == "spell" then return Spell.icon(e.id) end
   if e.kind == "object" then return Obj.ICON[DB.ObjectKind(e.id)] or ICON_OBJ end
+  if e.kind == "faction" then return Rep.ICON end
   return ListView.ICON
 end
 
@@ -4832,6 +5052,7 @@ function SearchView.context(e)
     local lv = Zone.levelText(z)
     return (DB.ZONE_KIND[z.kind] or "") .. (z.within and (" · " .. z.within) or "") .. (lv ~= "" and (" · " .. lv) or "")
   end
+  if e.kind == "faction" then return Rep.context(e.id) end
   local l = ns.Lists.Get(e.id)
   return l and (#l.entries .. (#l.entries == 1 and " entry" or " entries")) or ""
 end
@@ -4845,6 +5066,7 @@ function SearchView.tooltip(_, e)
   elseif e.kind == "zone" then Zone.tooltip(e.id)
   elseif e.kind == "spell" then Spell.tooltip(e.id)
   elseif e.kind == "object" then Obj.resultTooltip(e.id)
+  elseif e.kind == "faction" then Rep.tooltip(e.id)
   else ListView.tooltip(e.id) end
 end
 
@@ -5191,12 +5413,12 @@ local function build()
   -- Clear map pins (which ends 36 px from the right edge)
   ns.Theme.IconButton(close, "X", 0, "WoogleFontHighlight", { 20, 20, "TOPRIGHT", frame, "TOPRIGHT", -12, -14 }, 1)
 
-  -- view switch: the database views (Items | Quests | NPCs | Zones | Objects | Spells) top left;
+  -- view switch: the database views (Items | Quests | NPCs | Zones | Objects | Spells | Factions) top left;
   -- your own data (My Loot | Lists, then Clear map pins) top right. viewButtons keeps the old order.
   frame.viewButtons = {}
   local prevView
   for _, v in ipairs({ { "items", "Items" }, { "mobs", "My Loot" }, { "quests", "Quests" }, { "npcs", "NPCs" }, { "zones", "Zones" },
-                       { "objects", "Objects" }, { "spells", "Spells" } }) do
+                       { "objects", "Objects" }, { "spells", "Spells" }, { "factions", "Factions" } }) do
     local b = ns.Theme.Button(frame)
     b:SetSize(60, 20) -- fits beside the title at the window's minimum width
     b:SetText(v[2])
@@ -5210,9 +5432,9 @@ local function build()
     frame.viewButtons[#frame.viewButtons + 1] = b
   end
   frame.viewButtons[1]:LockHighlight()
-  -- left buttons (All and six views, 60 px with 4 px gaps from 18 px) and My Loot's left edge
-  -- (274 px from the right): what the title must leave room for
-  frame.titleSpan = (18 + 7 * 64 - 4) + 274
+  -- left buttons (All and seven views, 60 px with 4 px gaps from 18 px) and My Loot's left edge
+  -- (274 px from the right): what the title must leave room for (MIN_W fits them all)
+  frame.titleSpan = (18 + 8 * 64 - 4) + 274
   title:ClearAllPoints()
   title:SetPoint("LEFT", prevView, "RIGHT", 4, 0)
   title:SetPoint("RIGHT", frame.viewButtons[2], "LEFT", -4, 0)
@@ -5587,6 +5809,16 @@ function UI.OpenSpells(query)
   if not frame then build() end
   frame:Show()
   setView("spells")
+  setSearchText(query or "")
+  runSearch(query or "")
+  if not query or query == "" then frame.search:SetFocus() end
+end
+
+-- The Factions view (where to gain reputation), optionally searching a name.
+function UI.OpenFactions(query)
+  if not frame then build() end
+  frame:Show()
+  setView("factions")
   setSearchText(query or "")
   runSearch(query or "")
   if not query or query == "" then frame.search:SetFocus() end
