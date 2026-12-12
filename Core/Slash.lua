@@ -337,12 +337,52 @@ local function memCommand(arg)
   if arg ~= "clear" then msg("/woogle mem clear empties the caches (closing the window does that after a minute)") end
 end
 
+-- /woogle help: one line per command, in groups; the command in gold, what it does in white
+local HELP = {
+  { "Search", {
+    { "/woogle", "open or close the window" },
+    { "/woogle <text>", "search everything: items, quests, NPCs, spells, objects, zones, factions, lists" },
+    { "/woogle lucky <text>", "open the top result" },
+    { "/woogle chat <item>", "print where an item comes from to chat (chat quest <name>: a quest)" },
+  } },
+  { "Open a view", {
+    { "/woogle item <name, link or id>", "Items" },
+    { "/woogle quest <name>", "Quests" },
+    { "/woogle npc <name or title>", "NPCs" },
+    { "/woogle zone [name]", "Zones (no name: the zone you are in)" },
+    { "/woogle object [name]", "Objects: chests, herbs, veins" },
+    { "/woogle spell [name]", "Spells: trainer spells and recipes" },
+    { "/woogle rep [faction]", "Factions: where to gain reputation" },
+    { "/woogle loot [mob]", "My Loot" },
+    { "/woogle lists [name]", "your lists" },
+  } },
+  { "Lists", {
+    { "/woogle add <link or name>", "put an item, quest or spell on your active list" },
+    { "/woogle tracker", "show or hide the list tracker" },
+  } },
+  { "Settings and info", {
+    { "/woogle options", "open the options" },
+    { "/woogle minimap", "show or hide the minimap button" },
+    { "/woogle reset", "restore the window's default size and position" },
+    { "/woogle recorder [on or off]", "loot and vendor recorder status, or turn it on or off" },
+    { "/woogle sync", "what other players shared (sync forget <name>: remove one)" },
+    { "/woogle stats", "data counts" },
+    { "/woogle mem [clear]", "memory use (clear: free the caches)" },
+  } },
+}
+local function showHelp()
+  msg("commands (/woo works too):")
+  for _, group in ipairs(HELP) do
+    DEFAULT_CHAT_FRAME:AddMessage("|cff33ccff" .. group[1] .. "|r")
+    for _, c in ipairs(group[2]) do
+      DEFAULT_CHAT_FRAME:AddMessage("  |cffffd100" .. c[1] .. "|r  " .. c[2])
+    end
+  end
+end
+
 local function handler(input)
   input = (input or ""):gsub("^%s+", ""):gsub("%s+$", "")
-  if input == "help" then
-    msg("usage: /woogle <text> searches everything (items, quests, NPCs, spells, objects, zones, lists)  |  /woogle lucky <text> opens the top result  |  /woogle item <name|link|id> opens Items  |  /woogle loot [mob] opens My Loot  |  /woogle quest <name> opens Quests  |  /woogle npc <name> opens NPCs  |  /woogle zone [name] opens Zones (your zone without a name)  |  /woogle object [name] opens Objects (chests, herbs, veins)  |  /woogle spell [name] opens Spells  |  /woogle rep [faction] opens Factions (where to gain reputation)  |/woogle lists opens your lists  |  /woogle tracker shows or hides the list tracker  |  /woogle add <link> puts an item, quest or spell on your active list  |  /woogle chat <query> or chat quest <name> prints to chat  |  /woogle stats  |  /woogle mem [clear] shows (or frees) memory use  |  /woogle recorder  |  /woogle minimap shows or hides the minimap button  |  /woogle reset restores the window's default size and position  |  /woogle options opens the options  |  /woogle sync shows what other players shared")
-    return
-  end
+  if input == "help" then showHelp() return end
   local syncArgs = input:match("^sync%s*(.*)$")
   if syncArgs then
     local S, O = ns.Sync, ns.Options

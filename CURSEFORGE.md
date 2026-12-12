@@ -92,6 +92,7 @@ Options > AddOns > Woogle (or `/woogle options`):
 ### Commands
 
 - `/woogle` (or `/woo`): open or close the window
+- `/woogle help`: every command, one per line
 - `/woogle <text>`: search everything (the All page); an item, quest or spell link opens it directly
 - `/woogle lucky <text>`: open the top result
 - `/woogle item <item>`: open the Items view on an item

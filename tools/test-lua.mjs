@@ -1151,6 +1151,17 @@ do
   check(#said == 7 and all:find("after a full garbage collection", 1, true) and all:find("caches %(entries%): [%a ]+ %d")
     and all:find("indexes built:", 1, true) and all:find("(caches emptied first)", 1, true), "/woogle mem: " .. all)
   check(said[6]:find("caches %(entries%): none"), "/woogle mem clear: caches empty: " .. said[6])
+  -- /woogle help: a heading per group and one line per command, not one long line
+  said = {}
+  DEFAULT_CHAT_FRAME.AddMessage = function(_, t) said[#said + 1] = t end
+  SlashCmdList.WOOGLE("help")
+  DEFAULT_CHAT_FRAME.AddMessage = real
+  local commands = 0
+  for _, line in ipairs(said) do
+    check(#line < 160, "a help line stays short: " .. line)
+    if line:find("^  |cffffd100/woogle") then commands = commands + 1 end
+  end
+  check(commands >= 20 and table.concat(said, " / "):find("/woogle mem [clear]", 1, true), "/woogle help lists the commands: " .. commands)
 end
 -- reputation: per kill (NPC field 15) and per quest, by faction
 local wf = DB.GetNpcRep(7440)
