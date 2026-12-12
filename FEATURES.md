@@ -97,6 +97,9 @@ partly done ones, stay in `IMPROVEMENTS.md`.
 - **Everyday mobs first** (Branch): in Dropped by, World drop and tooltips a rare or a mob with one or
   two spawn points sorts as a tenth of its chance (`DB.SortChance`), and one-spawn mobs say "(1 spawn)";
   option `everydayFirst`.
+- **Item filters** (Branch): the Items sidebar filters by slot or weapon type, armor type, My level
+  and My class (item fields 27 slot, 28 class mask; `DB.ItemMatches`, `DB.ItemUsableBy`); a slot with
+  no text lists every item of it with a known source, highest required level first (`DB.FilterItems`).
 - **Forever trainers** (Branch): about 100 trainers new in Forever (Shen'dar Village and others) that
   have no known spell list count as trainers (Trainers filter, header label, book icon); their Trains tab
   says so and links to their class's or profession's spells in Spells (`trainer.noList`).

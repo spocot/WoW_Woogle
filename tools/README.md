@@ -78,6 +78,10 @@ Each `Data/*.lua` file is a list of assignments into `WoogleData.*` (created by
 - Item field 26, NPC field 14, object field 6: origin, 2 = new in WoW: Forever (QuestieDB's Forever
   data creates it and CMaNGOS classic-db doesn't have it), 1 = Season of Discovery (items only: every
   recipe that makes or teaches it is a SoD recipe), nil = Classic. Shown as New / SoD in the window.
+- Item field 27: equip slot, the client's `InventoryType` (1 head, 2 neck, ... 13 one-hand, 17 two-hand, 26
+  ranged; ItemSparse, else CMaNGOS `item_template`); field 28: the classes allowed, a bit per class id
+  (`AllowableClass` limited to Classic's classes, 1535; nil when every one may). Used by the Items sidebar's
+  filters (`DB.ItemMatches`, `DB.FilterItems`).
 - `Npcs.lua`: `N[id]={name, minLvl, maxLvl, rank, spawns, zoneUiMap, subName, flags}` with spawns
   `"uiMapId:x,y|x,y;uiMapId:...;i<areaId>"` (`i` = inside that instance area) and flags 1 friendly to
   the Alliance, 2 friendly to the Horde, 4 has an NPC function (vendor, trainer, ...).

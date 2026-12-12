@@ -2317,6 +2317,58 @@ do
   F.viewButtons[1]._scripts.OnClick(F.viewButtons[1])
 end
 
+-- 44. the Items sidebar's filters: a slot or weapon type lists every item of it with no text;
+-- My level, My class and the armor type narrow it and a typed search
+do
+  local function choose(dd, label)
+    for _ = 1, 60 do if strip(dd._text) == label then return end dd._scripts.OnClick(dd) end
+    fail("filter never reads " .. label .. ": " .. strip(dd._text))
+  end
+  local function items() local out = {} for _, r in ipairs(visibleRows(F.results)) do out[#out + 1] = r.item end return out end
+  local function tick(cb, on) cb:SetChecked(on) cb._scripts.OnClick(cb) end
+  UnitLevel = function() return 20 end
+  UnitClass = function() return "Mage", "MAGE", 8 end
+  F.viewButtons[1]._scripts.OnClick(F.viewButtons[1])
+  local IF = F.itemFilters
+  if not IF or not IF._shown or not IF.slot or not IF.armor or not IF.myLevel or not IF.myClass then fail("the Items filters") end
+  setSearch("")
+  if #items() ~= 0 then fail("no text, no slot: nothing listed") end
+  choose(IF.slot, "Wands")
+  local wands = items()
+  if #wands < 5 or WoogleDB.ui.itemSlot ~= "wand" then fail("Wands lists wands: " .. #wands) end
+  for _, it in ipairs(wands) do if it.class ~= 2 or it.subclass ~= 19 then fail("only wands: " .. it.name) end end
+  local first = visibleRows(F.results)[1]
+  if not strip(first.right._text):find("^Lvl %d+$") then fail("browsing shows the required level: " .. strip(first.right._text)) end
+  tick(IF.myLevel, true)
+  for _, it in ipairs(items()) do if (it.requiredLevel or 0) > 20 then fail("My level at 20: " .. it.name .. " " .. it.requiredLevel) end end
+  if #items() == 0 then fail("wands up to level 20") end
+  tick(IF.myClass, true)
+  if #items() == 0 then fail("a mage uses wands") end
+  choose(IF.slot, "Two-handed")
+  for _, it in ipairs(items()) do if it.class == 2 and it.subclass ~= 10 and it.subclass ~= 20 then fail("a mage's two-handers are staves: " .. it.name) end end
+  choose(IF.slot, "Chest")
+  choose(IF.armor, "Plate")
+  if #items() ~= 0 or not F.resultsEmpty._shown or not strip(F.resultsEmpty._text):find("known source") then fail("no plate for a mage") end
+  tick(IF.myClass, false)
+  tick(IF.myLevel, false)
+  local plate = items()
+  if #plate == 0 then fail("plate chests") end
+  for _, it in ipairs(plate) do if it.class ~= 4 or it.subclass ~= 4 or (it.slot ~= 5 and it.slot ~= 20) then fail("only plate chests: " .. it.name) end end
+  choose(IF.armor, "Any armor")
+  choose(IF.slot, "Any slot")
+  if WoogleDB.ui.itemSlot ~= nil or WoogleDB.ui.itemArmor ~= nil then fail("cleared filters are saved") end
+  -- a typed search goes through them too
+  tick(IF.myClass, true)
+  setSearch("helm of")
+  local helms = items()
+  for _, it in ipairs(helms) do if it.classMask and it.classMask ~= 128 then fail("another class's helm: " .. it.name) end
+    if it.class == 4 and it.subclass >= 2 and it.subclass <= 4 then fail("a mage helm is not leather, mail or plate: " .. it.name) end end
+  tick(IF.myClass, false)
+  setSearch("helm of might")
+  if not strip(F.header.name._text):find("^Helm of Might") then fail("filters off: Helm of Might: " .. strip(F.header.name._text)) end
+  UnitLevel, UnitClass = nil, nil
+end
+
 -- 8. empty recorder message
 R.Reset()
 UI.OpenLoot("")

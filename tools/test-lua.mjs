@@ -1096,6 +1096,39 @@ check(DB.SortSources(DB.GetSources(12334, "drops"))[1].id == 10198, "with the op
 Woogle.Options.Set("everydayFirst", true)
 check(table.concat(__runTooltip(12334), "/"):find("Frostmaul Giant", 1, true) < table.concat(__runTooltip(12334), "/"):find("Kashoch", 1, true),
   "the tooltip lists the giants first")
+-- item filters (Items sidebar): slot (item field 27), classes (28), level, class skills
+local might = DB.GetItem(16866)
+check(might.slot == 1 and might.classMask == 1, "Helm of Might: head, warriors only")
+check(DB.GetItem(5240).slot ~= nil and DB.GetItem(5240).classMask == nil, "Torchlight Wand: a slot, any class")
+check(DB.ItemMatches(16866, { slot = "head", classId = 1 }) and not DB.ItemMatches(16866, { classId = 2 }), "a warrior's helm is not a paladin's")
+check(DB.ItemMatches(16866, { level = 60 }) and not DB.ItemMatches(16866, { level = 59 }), "required level 60")
+check(DB.ItemUsableBy(2, 19, nil, 8) and not DB.ItemUsableBy(2, 19, nil, 1), "mages use wands, warriors don't")
+check(DB.ItemUsableBy(4, 4, nil, 1) and not DB.ItemUsableBy(4, 4, nil, 1, 39) and DB.ItemUsableBy(4, 4, nil, 1, 40), "plate from level 40")
+check(not DB.ItemUsableBy(4, 3, nil, 3, 30) and DB.ItemUsableBy(4, 3, nil, 3, 40) and not DB.ItemUsableBy(4, 3, nil, 8), "hunters wear mail from 40, mages never")
+check(DB.ItemUsableBy(4, 1, nil, 1) and DB.ItemUsableBy(0, 0, nil, 5), "cloth and consumables: anyone")
+local wands = DB.FilterItems({ slot = "wand" })
+local found, sorted, allWands = false, true, true
+for i, id in ipairs(wands) do
+  local it = DB.GetItem(id)
+  if id == 5240 then found = true end
+  if it.class ~= 2 or it.subclass ~= 19 then allWands = false end
+  if i > 1 and (DB.GetItem(wands[i - 1]).requiredLevel or 0) < (it.requiredLevel or 0) then sorted = false end
+end
+check(#wands > 30 and found and allWands and sorted, "every wand with a source, highest required level first: " .. #wands)
+local low = DB.FilterItems({ slot = "wand", level = 20 })
+check(#low > 3 and #low < #wands, "wands up to level 20: " .. #low)
+for _, id in ipairs(low) do check((DB.GetItem(id).requiredLevel or 0) <= 20, "level filter: " .. id) end
+for _, id in ipairs(DB.FilterItems({ slot = "chest", armor = "plate" })) do
+  local it = DB.GetItem(id)
+  check(it.class == 4 and it.subclass == 4 and (it.slot == 5 or it.slot == 20), "plate chests: " .. id)
+end
+for _, id in ipairs(DB.FilterItems({ slot = "twohand", classId = 5 })) do
+  local it = DB.GetItem(id) -- (two-handed misc. items like quest torches: anyone)
+  check(it.class ~= 2 or it.subclass == 10 or it.subclass == 20, "a priest's two-handed weapons are staves (and fishing poles): " .. id)
+end
+local helms = Woogle.Search.Find("helm", 60, function(id) return DB.ItemMatches(id, { classId = 8, slot = "head" }) end)
+check(#helms > 5, "mage helms: " .. #helms)
+for _, r in ipairs(helms) do local it = DB.GetItem(r.id) check(it.slot == 1 and (it.class ~= 4 or (it.subclass < 2 or it.subclass > 4)), "a mage helm is no leather, mail or plate: " .. r.name) end
 -- reputation: per kill (NPC field 15) and per quest, by faction
 local wf = DB.GetNpcRep(7440)
 check(#wf == 1 and wf[1].faction == 576 and wf[1].name == "Timbermaw Hold" and wf[1].value == 5 and wf[1].max == 6 and wf[1].maxName == "Honored",

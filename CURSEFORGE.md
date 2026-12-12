@@ -16,7 +16,7 @@ The **All** button (or `/woogle <text>`) is one search box across everything: it
 
 ### Items
 
-Search by name, any part of a word (`thick clam` finds *Thick-shelled Clam*), an item link or an id. Each item has tabs for every way to get it:
+Search by name, any part of a word (`thick clam` finds *Thick-shelled Clam*), an item link or an id. Filters above the results narrow it to a **slot** or **weapon type** (Neck, Two-handed, Wands, Daggers...), an **armor type** (cloth to plate), **My level** (items you can use at your level) and **My class** (weapons your class can learn, armor it can wear, no other class's items). Pick a slot without typing a name to list every item of it with a known source, highest required level first: every wand you can use right now, say. Each item has tabs for every way to get it:
 
 - **Dropped by**: every mob with its drop chance, level and zone, with nothing left out. Mobs you can farm come first: everyday mobs lead, and a rare or a named mob with only one or two spawn points sorts as if its chance were a tenth (a 100% named mob comes after everyday mobs at 10% or more; tooltips do the same, and the option **Everyday mobs first** turns it off). The zone filter, name filter and "Hide friendly" narrow the list.
 - **World drop**: for random greens and blues from loot tables that hundreds of mobs share, every one of those mobs with its chance. Sort by distance for the nearest one. Your kills of all those mobs count together: once there are enough, Woogle compares how often the item came with how often Classic data expects, and adjusts every chance (with other players' kills too when you share).

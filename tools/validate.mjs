@@ -276,6 +276,16 @@ const linen = items.get(2589);
 check(linen && linen[0] === "Linen Cloth" && linen[6] && linen[6].split(";").length > 100, "Linen Cloth should have >100 sources");
 const barb = items.get(5191);
 check(barb && /(^|;)639:20(;|$)/.test(barb[6] || ""), "Cruel Barb should drop from Edwin VanCleef (639) at 20%");
+check(barb && barb[26] === 13 && barb[27] == null, "Cruel Barb: one-hand (InventoryType 13), any class");
+check(items.get(16866)?.[26] === 1 && items.get(16866)?.[27] === 1, "Helm of Might (16866): head, warriors only (AllowableClass 1)");
+{
+  let slots = 0, restricted = 0, badMask = 0;
+  for (const [, row] of items) {
+    if (row[26] != null) slots++;
+    if (row[27] != null) { restricted++; if ((row[27] & ~1535) !== 0 || row[27] === 1535) badMask++; }
+  }
+  check(slots > 9000 && restricted > 1000 && badMask === 0, `item slots: ${slots}, class-restricted: ${restricted}, bad masks: ${badMask}`);
+}
 const vancleef = npcs.get(639);
 check(vancleef && vancleef[0] === "Edwin VanCleef" && /i1581/.test(vancleef[4] || ""), "VanCleef should be flagged inside Deadmines (area 1581)");
 const croc = npcs.get(1152);

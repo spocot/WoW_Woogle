@@ -56,7 +56,7 @@ for (const t of WANTED) {
   // Keep only columns we use for the big tables to shrink the JSON.
   let keep = cols;
   if (t === "creature_template") keep = cols.filter((c) => /^(Entry|Name|SubName|MinLevel|MaxLevel|Rank|CreatureType|LootId|PickpocketLootId|SkinningLootId|NpcFlags|Faction|VendorTemplateId|TrainerType|TrainerClass|TrainerTemplateId)$/i.test(c));
-  if (t === "item_template") keep = cols.filter((c) => /^(entry|class|subclass|name|Quality|ItemLevel|RequiredLevel|InventoryType|RequiredSkill|RequiredSkillRank|spellid_[12]|BuyPrice|BuyCount|DisenchantID|Flags)$/i.test(c));
+  if (t === "item_template") keep = cols.filter((c) => /^(entry|class|subclass|name|Quality|ItemLevel|RequiredLevel|InventoryType|AllowableClass|RequiredSkill|RequiredSkillRank|spellid_[12]|BuyPrice|BuyCount|DisenchantID|Flags)$/i.test(c));
   if (t === "game_event") keep = cols.filter((c) => /^(entry|schedule_type|occurence|length|holiday|linkedTo|description)$/i.test(c));
   if (t === "spell_template") keep = cols.filter((c) => /^(Id|Effect[123]|EffectTriggerSpell[123])$/.test(c));
   if (/^npc_vendor/.test(t)) keep = cols.filter((c) => /^(entry|item|maxcount|incrtime|condition_id)$/i.test(c));

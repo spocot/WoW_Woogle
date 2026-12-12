@@ -84,6 +84,8 @@ local SearchView = {}
 -- by view, rather than one per view (see "Objects and Spells views" below).
 -- The Factions view (where to gain reputation: kills and quests) plugs in the same way.
 local Obj, Spell, Rep = {}, {}, {}
+-- The Items sidebar's filters (slot or weapon type, armor type, your level, your class, Hide SoD)
+local ItemFilter = {}
 local VIEWS = { objects = Obj, spells = Spell, factions = Rep }
 -- Items-view tabs whose rows are other items (click opens that item) or disenchant groups
 local ITEM_LIST_KINDS = { found = true, contents = true, de = true, defrom = true }
@@ -136,7 +138,7 @@ local LOOT_TYPES = { { "all", "All types" }, { "mob", "Mobs" }, { "obj", "Nodes 
 local LOOT_WITHIN = { { 0, "Any time" }, { 3600, "Last hour" }, { 86400, "Last 24 hours" }, { 7 * 86400, "Last 7 days" }, { 30 * 86400, "Last 30 days" } }
 local LOOT_SORTS = { { "recent", "Recent" }, { "looted", "Most looted" }, { "name", "Name" } }
 local LOOT_FILTER_H = 48 -- height of the My Loot filter rows above the results
-local ITEM_FILTER_H = 26 -- the Items view's: its Hide SoD checkbox
+local ITEM_FILTER_H = 52 -- the Items view's: slot and armor dropdowns, then My level, My class, Hide SoD
 
 local function now() return (time and time()) or (os and os.time and os.time()) or 0 end
 -- 0 -> "", 40 s -> "now", "5m ago", "3h ago", "2d ago", "3w ago", then the date
@@ -219,17 +221,18 @@ local function mode()
     or ITEM_LIST_KINDS[state.kind] then return state.kind end
   return "src"
 end
--- The Items view's search: Search.Find, without SoD items while Hide SoD is ticked (an id or a
--- link still finds one).
+-- The Items view's search: Search.Find through the sidebar's filters (an id or a link still finds
+-- any item). With no text, a slot or armor type lists every item of it with a known source.
 local function itemSearch(q)
-  local res = Search.Find(q, 60)
-  if not state.filter.hideSoD or q:find("|Hitem:") or q:match("^%s*%d+%s*$") then return res end
-  local out = {}
-  for _, r in ipairs(res) do
-    local it = DB.GetItem(r.id)
-    if not (it and it.isSoD) then out[#out + 1] = r end
+  local spec = ItemFilter.spec()
+  if not (q or ""):match("%S") then
+    if not (spec.slot or spec.armor) then return {} end
+    local out = {}
+    for i, id in ipairs(DB.FilterItems(spec)) do out[i] = { id = id, score = 0 } end
+    return out
   end
-  return out
+  local active = spec.slot or spec.armor or spec.level or spec.classId or spec.hideSoD
+  return Search.Find(q, 60, active and function(id) return DB.ItemMatches(id, spec) end or nil)
 end
 local function isRecipeMode() local m = mode() return m == "used" or m == "made" end
 local function isVendorMode() local m = mode() return m == "vend" or m == "mobvend" end
@@ -1294,7 +1297,7 @@ local function refreshResults()
       local item = DB.GetItem(r.id)
       row.item = item
       row.left:SetText(qcolor(item.name, item.quality) .. originTag(item))
-      row.right:SetText(itemTag(item))
+      row.right:SetText(ItemFilter.browsing() and ItemFilter.rightText(item) or itemTag(item))
       if state.item and state.item.id == item.id then row:LockHighlight() else row:UnlockHighlight() end
       row:Show()
     else
@@ -1337,9 +1340,10 @@ local function refreshResults()
     frame.resultsEmpty:SetShown(total == 0)
     Npc.refreshFilters()
   else
-    frame.resultsEmpty:SetText("No items match.")
-    frame.resultsEmpty:SetShown(total == 0 and frame.search:GetText() ~= "")
-    if frame.itemFilters then frame.itemFilters.hideSoD:SetChecked(state.filter.hideSoD) end
+    local browsing = ItemFilter.browsing()
+    frame.resultsEmpty:SetText(browsing and "No item with a known source matches these filters." or "No items match.")
+    frame.resultsEmpty:SetShown(total == 0 and (frame.search:GetText() ~= "" or browsing))
+    ItemFilter.refresh()
   end
   ListView.updateHeaderButton()
   GraphView.update()
@@ -1988,7 +1992,7 @@ local function setView(view)
     state.results = V.search(state.query)
     if V.selectedId() then V.select(V.selectedId(), true) else clearSelectionDisplay() refreshResults() end
   else
-    state.results = state.query ~= "" and itemSearch(state.query) or {}
+    state.results = itemSearch(state.query)
     if state.item then selectItem(state.item.id, true) else clearSelectionDisplay() refreshResults() end
   end
 end
@@ -2026,7 +2030,7 @@ local function goBack()
     state.results = VIEWS[entry.view].search(state.query)
     VIEWS[entry.view].select(entry.id, true)
   else
-    state.results = state.query ~= "" and itemSearch(state.query) or {}
+    state.results = itemSearch(state.query)
     selectItem(entry.id, true)
   end
 end
@@ -2157,6 +2161,7 @@ local function applySidebarWidth()
   if frame.layoutZoneFilters then frame.layoutZoneFilters(w) end
   if frame.layoutListFilters then frame.layoutListFilters(w) end
   for _, V in pairs(VIEWS) do if V.filters then V.layoutFilters(w) end end
+  ItemFilter.layout(w)
   frame.header:ClearAllPoints()
   frame.header:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD_L + w + GAP, -40)
   frame.header:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -PAD_R, -40)
@@ -2274,6 +2279,7 @@ local function restoreLayout()
   state.questFilter.status = ui.questStatus or state.questFilter.status
   state.questFilter.group = ui.questGroup or state.questFilter.group
   for _, V in pairs(VIEWS) do V.filter = ui[V.PREF] or V.filter end
+  ItemFilter.load(ui)
 end
 
 local function savePrefs()
@@ -2288,6 +2294,7 @@ local function savePrefs()
   ui.nextOnly = state.filter.nextOnly
   ui.questScope, ui.questStatus, ui.questGroup = state.questFilter.scope, state.questFilter.status, state.questFilter.group
   for _, V in pairs(VIEWS) do ui[V.PREF] = V.filter end
+  ItemFilter.save(ui)
 end
 
 ---------------------------------------------------------------- tooltips
@@ -2994,7 +3001,7 @@ local function filterCheckClick(self)
   local on = self:GetChecked() and true or false
   if isRecipeMode() then
     state.filter.hideSoD = on
-    state.results = state.query ~= "" and itemSearch(state.query) or {} -- the sidebar shares it
+    state.results = itemSearch(state.query) -- the sidebar shares it
     refreshResults()
   elseif isVendorMode() then state.filter.hideOtherFaction = on
   elseif mode() == "zquests" then state.filter.hideDone = on
@@ -4137,7 +4144,7 @@ function Spell.hideSoDClick(self)
   state.filter.hideSoD = self:GetChecked() and true or false
   savePrefs()
   if state.view == "items" then
-    state.results = state.query ~= "" and itemSearch(state.query) or {}
+    state.results = itemSearch(state.query)
     refreshResults()
   elseif state.view == "spells" then
     state.results = Spell.search(state.query)
@@ -4166,14 +4173,162 @@ function Spell.hideSoDCheck(parent)
   return cb
 end
 
-function Spell.buildItemFilters()
+-- The filters' settings (state.filter.slot / armor / myLevel / myClass; saved in WoogleDB.ui)
+ItemFilter.ARMOR = { { "any", "Any armor" }, { "cloth", "Cloth" }, { "leather", "Leather" }, { "mail", "Mail" }, { "plate", "Plate" } }
+function ItemFilter.load(ui)
+  local f = state.filter
+  f.slot = DB.ITEM_SLOTS[ui.itemSlot or ""] and ui.itemSlot or nil
+  f.armor = DB.ARMOR_TYPES[ui.itemArmor or ""] and ui.itemArmor or nil
+  f.myLevel, f.myClass = ui.itemMyLevel and true or false, ui.itemMyClass and true or false
+end
+function ItemFilter.save(ui)
+  local f = state.filter
+  ui.itemSlot, ui.itemArmor, ui.itemMyLevel, ui.itemMyClass = f.slot, f.armor, f.myLevel or nil, f.myClass or nil
+end
+
+function ItemFilter.myLevel()
+  local lvl = UnitLevel and UnitLevel("player")
+  if type(lvl) ~= "number" or (type(issecretvalue) == "function" and issecretvalue(lvl)) or lvl <= 0 then return nil end
+  return lvl
+end
+
+-- What DB.ItemMatches / DB.FilterItems take
+function ItemFilter.spec()
+  local f = state.filter
+  return { slot = f.slot, armor = f.armor, level = f.myLevel and ItemFilter.myLevel() or nil,
+           classId = f.myClass and Spell.myClass() or nil, hideSoD = f.hideSoD }
+end
+
+-- No text, but a slot or armor type: the list is every item of it (required level on the right)
+function ItemFilter.browsing()
+  return state.view == "items" and (state.filter.slot ~= nil or state.filter.armor ~= nil)
+end
+function ItemFilter.rightText(item)
+  local lvl = item.requiredLevel or 0
+  return lvl > 0 and ("|cff888888Lvl " .. lvl .. "|r") or ""
+end
+
+function ItemFilter.slotLabel()
+  local key = state.filter.slot
+  for _, g in ipairs(DB.ITEM_SLOT_GROUPS) do
+    for _, c in ipairs(g[2]) do if c[1] == key then return c[2] end end
+  end
+  return "Any slot"
+end
+
+function ItemFilter.apply()
+  savePrefs()
+  state.results = itemSearch(state.query)
+  FauxScrollFrame_SetOffset(frame.results.scroll, 0)
+  refreshResults()
+end
+
+function ItemFilter.setSlot(key)
+  state.filter.slot = (key ~= "any") and key or nil
+  ItemFilter.apply()
+end
+
+-- The slot dropdown: Any slot, then a submenu each for armor and jewelry, weapons and other (the
+-- client's menu); without it a button that cycles through them all.
+function ItemFilter.slotDropdown(parent)
+  local flat = { { "any", "Any slot" } }
+  for _, g in ipairs(DB.ITEM_SLOT_GROUPS) do for _, c in ipairs(g[2]) do flat[#flat + 1] = c end end
+  local function get() return state.filter.slot or "any" end
+  if DropdownButtonMixin then
+    local ok, dd = pcall(CreateFrame, "DropdownButton", nil, parent, "WowStyle1DropdownTemplate")
+    if ok and dd and dd.SetupMenu then
+      ns.Theme.Dropdown(dd)
+      dd:SetupMenu(function(_, root)
+        root:CreateRadio("Any slot", function() return get() == "any" end, function() ItemFilter.setSlot("any") end)
+        for _, g in ipairs(DB.ITEM_SLOT_GROUPS) do
+          local sub = root:CreateButton(g[1])
+          for _, c in ipairs(g[2]) do
+            sub:CreateRadio(c[2], function() return get() == c[1] end, function() ItemFilter.setSlot(c[1]) end)
+          end
+        end
+      end)
+      dd.Refresh = function(self)
+        if self.SetDefaultText then self:SetDefaultText(ItemFilter.slotLabel()) end
+        if self.Update then self:Update() end
+      end
+      return dd
+    end
+  end
+  return makeChoiceDropdown(parent, flat, get, ItemFilter.setSlot)
+end
+
+-- A checkbox with a label and a tooltip
+function ItemFilter.check(parent, label, tip, onClick)
+  local cb = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
+  cb:SetSize(22, 22)
+  ns.Theme.Check(cb)
+  cb.label = cb:CreateFontString(nil, "ARTWORK", "WoogleFontHighlightSmall")
+  cb.label:SetPoint("LEFT", cb, "RIGHT", 1, 0)
+  cb.label:SetText(label)
+  cb:SetScript("OnClick", onClick)
+  cb:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:SetText(label, 1, 1, 1)
+    GameTooltip:AddLine(tip, 0.8, 0.8, 0.8, true)
+    GameTooltip:Show()
+  end)
+  cb:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  return cb
+end
+
+function ItemFilter.myLevelClick(self)
+  state.filter.myLevel = self:GetChecked() and true or false
+  ItemFilter.apply()
+end
+function ItemFilter.myClassClick(self)
+  state.filter.myClass = self:GetChecked() and true or false
+  ItemFilter.apply()
+end
+
+-- The strip: slot and armor dropdowns, then My level, My class and Hide SoD
+function ItemFilter.build()
   local f = CreateFrame("Frame", nil, frame)
   f:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD_L, -74)
   f:SetSize(SIDEBAR_W, ITEM_FILTER_H)
+  f.slot = ItemFilter.slotDropdown(f)
+  f.slot:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0)
+  f.armor = makeChoiceDropdown(f, ItemFilter.ARMOR, function() return state.filter.armor or "any" end, function(v)
+    state.filter.armor = (v ~= "any") and v or nil
+    ItemFilter.apply()
+  end)
+  f.armor:SetPoint("LEFT", f.slot, "RIGHT", 6, 0)
+  f.myLevel = ItemFilter.check(f, "My level",
+    "Only items you can use at your level (required level at most yours; mail and plate from level 40 for the classes that learn them then).",
+    ItemFilter.myLevelClick)
+  f.myLevel:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 0, 1)
+  f.myClass = ItemFilter.check(f, "My class",
+    "Only items your class can use: weapons it can learn, armor it can wear, and items made for other classes left out.",
+    ItemFilter.myClassClick)
+  f.myClass:SetPoint("LEFT", f.myLevel.label, "RIGHT", 8, 0)
   f.hideSoD = Spell.hideSoDCheck(f)
-  f.hideSoD:SetPoint("LEFT", f, "LEFT", 0, 1)
+  f.hideSoD:SetPoint("LEFT", f.myClass.label, "RIGHT", 8, 0)
   f:Hide()
   frame.itemFilters = f
+  ItemFilter.layout(frame.sidebarW or SIDEBAR_W)
+end
+
+function ItemFilter.layout(w)
+  local f = frame and frame.itemFilters
+  if not f then return end
+  f:SetWidth(w)
+  local armorW = math.floor(w * 0.4)
+  f.slot:SetWidth(w - armorW - 6)
+  f.armor:SetWidth(armorW)
+end
+
+function ItemFilter.refresh()
+  local f = frame.itemFilters
+  if not f then return end
+  f.slot:Refresh()
+  f.armor:Refresh()
+  f.myLevel:SetChecked(state.filter.myLevel)
+  f.myClass:SetChecked(state.filter.myClass)
+  f.hideSoD:SetChecked(state.filter.hideSoD)
 end
 
 ---------------------------------------------------------------- Objects and Spells views
@@ -4673,7 +4828,7 @@ function Spell.emptyText() return "No spell matches." end
 -- The strip: the dropdown, then the count with "Hide SoD" at its right
 function Spell.buildFilters()
   buildViewFilters(Spell, Spell.choices())
-  Spell.buildItemFilters() -- the Items sidebar's Hide SoD (the same setting)
+  ItemFilter.build() -- the Items sidebar's filters (its Hide SoD is the same setting)
   local f = Spell.filters
   local cb = Spell.hideSoDCheck(f)
   cb.label:ClearAllPoints()

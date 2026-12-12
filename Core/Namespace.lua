@@ -36,6 +36,7 @@ WoogleData.disenchant = WoogleData.disenchant or {} -- [disenchantId] = {descrip
 -- npcs 15 kill reputation "factionId:value:maxStanding[:a|h];..." (maxStanding 0 Hated .. 7 Exalted)
 -- items 26, npcs 14, objects 6 origin: 2 new in WoW: Forever (not in Classic), 1 Season of Discovery (items
 -- only: made or taught only by SoD recipes), nil Classic
+-- items 27 equip slot (InventoryType), 28 classes allowed (a bit per class id; nil: any class)
 WoogleData.pools = WoogleData.pools or {}
 
 ns.name = ADDON

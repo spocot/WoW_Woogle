@@ -1,9 +1,9 @@
 local I = WoogleData.items
-I[134110]={"Hidden Helm",2,4,5,1,1,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,2}
-I[134111]={"Hidden Cloak",2,4,5,1,1,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,2}
-I[134112]={"Hidden Shoulder",2,4,5,1,0,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,2}
-I[135510]={"Transmog UI Trim Head Item",1,4,5,1,1,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,2}
-I[135522]={"Transmog UI Chest Item",1,4,5,1,1,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,2}
-I[135548]={"Transmog UI Legs Item",1,4,5,1,1,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,2}
-I[135549]={"Transmog UI Hand Item",1,4,5,1,1,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,2}
-I[135550]={"Transmog UI Feet Item",1,4,5,1,1,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,2}
+I[134110]={"Hidden Helm",2,4,5,1,1,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,2,1}
+I[134111]={"Hidden Cloak",2,4,5,1,1,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,2,16}
+I[134112]={"Hidden Shoulder",2,4,5,1,0,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,2,3}
+I[135510]={"Transmog UI Trim Head Item",1,4,5,1,1,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,2,1}
+I[135522]={"Transmog UI Chest Item",1,4,5,1,1,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,2,5}
+I[135548]={"Transmog UI Legs Item",1,4,5,1,1,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,2,7}
+I[135549]={"Transmog UI Hand Item",1,4,5,1,1,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,2,10}
+I[135550]={"Transmog UI Feet Item",1,4,5,1,1,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,2,8}

@@ -310,14 +310,25 @@ for (const r of creatureSpawns.rows) {
 }
 
 // ---------------------------------------------------------------- items
-const items = new Map(); // id -> { name, q, cls, sub, ilvl, rlvl }
+const items = new Map(); // id -> { name, q, cls, sub, ilvl, rlvl, inv, classes }
+// AllowableClass: a bit per class id (1 << (classId - 1)); only Classic's classes (1-9, 11) count, and a
+// mask that allows all of them (-1, 32767, 1535) is no restriction (null).
+const CLASSIC_CLASSES = 1535;
+const classMask = (v) => {
+  const m = Number(v);
+  if (!Number.isFinite(m) || m <= 0) return null;
+  const c = m & CLASSIC_CLASSES;
+  return c === 0 || c === CLASSIC_CLASSES ? null : c;
+};
 {
   const h = itemSparse.header;
   const iId = csvIndex(h, "ID"), iName = csvIndex(h, "Display_lang"), iQ = csvIndex(h, "OverallQualityID"), iIlvl = csvIndex(h, "ItemLevel"), iRlvl = csvIndex(h, "RequiredLevel");
+  const iInv = csvIndex(h, "InventoryType"), iCls = csvIndex(h, "AllowableClass");
   for (const r of itemSparse.rows) {
     const id = Number(r[iId]);
     if (!r[iName]) continue; // hidden item: no name yet
-    items.set(id, { name: r[iName], q: Number(r[iQ]), cls: 0, sub: 0, ilvl: Number(r[iIlvl]), rlvl: Number(r[iRlvl]), forever: true });
+    items.set(id, { name: r[iName], q: Number(r[iQ]), cls: 0, sub: 0, ilvl: Number(r[iIlvl]), rlvl: Number(r[iRlvl]), forever: true,
+                    inv: Number(r[iInv]) || 0, classes: classMask(r[iCls]) });
   }
   const h2 = itemDb2.header;
   const jId = csvIndex(h2, "ID"), jCls = csvIndex(h2, "ClassID"), jSub = csvIndex(h2, "SubclassID");
@@ -331,7 +342,8 @@ for (const r of itemTemplate.rows) {
   const c = (n) => itemTemplate.col(r, n);
   const id = c("entry");
   if (items.has(id)) continue;
-  items.set(id, { name: c("name"), q: c("Quality"), cls: c("class"), sub: c("subclass"), ilvl: c("ItemLevel"), rlvl: c("RequiredLevel"), forever: false });
+  items.set(id, { name: c("name"), q: c("Quality"), cls: c("class"), sub: c("subclass"), ilvl: c("ItemLevel"), rlvl: c("RequiredLevel"), forever: false,
+                  inv: c("InventoryType") || 0, classes: classMask(c("AllowableClass")) });
   classicOnlyItems++;
 }
 
@@ -1226,7 +1238,7 @@ for (const [b, ids] of bucketed) {
     lines.push(`I[${id}]=${luaRow([it.name, it.q, it.cls, it.sub, it.ilvl, it.rlvl, drops, objs, skin, pick, used, made,
       iq && qlist(iq.reward), iq && qlist(iq.needed), iq && qlist(iq.starts), sold, price ? price.price : null, price && price.stack > 1 ? price.stack : null,
       fished, encodeCounted(itemFromItems.get(id)), encodeCounted(itemContents.get(id)), itemDeId.get(id) || null,
-      de ? encodeCounted(de) : null, itemEvent.get(id) || null, pools, itemOrigin.get(id) || null])}`);
+      de ? encodeCounted(de) : null, itemEvent.get(id) || null, pools, itemOrigin.get(id) || null, it.inv || null, it.classes || null])}`);
   }
   writeData(`Items_${String(b).padStart(2, "0")}`, lines.join("\n") + "\n");
 }

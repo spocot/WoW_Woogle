@@ -78,7 +78,7 @@ local function nameOf(id)
 end
 
 -- Accepts an item link, an item id, or free text. Returns an array of { id=, name=, score= }.
-function Search.Find(query, limit)
+function Search.Find(query, limit, pred) -- pred(id): keep only those (before the limit; not ids or links)
   if not index then build() end
   limit = limit or 20
   local results = {}
@@ -106,11 +106,12 @@ function Search.Find(query, limit)
   local q, nq, words = queryOf(query)
   if q == "" then return results end
   local exact = byName[q]
+  if exact and pred and not pred(exact) then exact = nil end
   if exact then results[#results + 1] = { id = exact, name = nameOf(exact), score = 3 } end
   local groups = { [3] = {}, [2] = {}, [1] = {}, [0.5] = {} }
   for i = 1, #index do
     local e = index[i]
-    if e.id ~= exact then
+    if e.id ~= exact and (not pred or pred(e.id)) then
       local sc = score(e.lname, e.pname, q, nq, words)
       if sc then local g = groups[sc] g[#g + 1] = e end
     end

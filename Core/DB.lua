@@ -192,7 +192,119 @@ function DB.GetItem(id)
            hasDisenchant = row[22] ~= nil and data.disenchant[row[22]] ~= nil, hasDisenchantedFrom = row[23] ~= nil,
            event = row[24], eventName = row[24] and DB.GetEventName(row[24]) or nil,
            hasPool = row[25] ~= nil, -- a world drop: in loot pools many mobs share (DB.GetItemPools)
-           isNewInForever = row[26] == 2, isSoD = row[26] == 1 }
+           isNewInForever = row[26] == 2, isSoD = row[26] == 1,
+           slot = row[27], classMask = row[28] } -- equip slot (InventoryType), classes allowed (nil: any)
+end
+
+---------------------------------------------------------------- item filters (Items sidebar)
+-- Slots and weapon types, keyed for the Items sidebar's dropdown: inv = InventoryType ids, or
+-- cls (item class) and sub (subclass). DB.ITEM_SLOT_GROUPS orders them for the menu.
+DB.ITEM_SLOTS = {
+  head = { inv = { 1 } }, neck = { inv = { 2 } }, shoulder = { inv = { 3 } }, back = { inv = { 16 } },
+  chest = { inv = { 5, 20 } }, shirt = { inv = { 4 } }, tabard = { inv = { 19 } }, wrist = { inv = { 9 } },
+  hands = { inv = { 10 } }, waist = { inv = { 6 } }, legs = { inv = { 7 } }, feet = { inv = { 8 } },
+  finger = { inv = { 11 } }, trinket = { inv = { 12 } }, shield = { inv = { 14 } }, holdable = { inv = { 23 } },
+  relic = { inv = { 28 } },
+  weapon = { cls = 2 }, onehand = { inv = { 13, 21, 22 } }, twohand = { inv = { 17 } }, ranged = { inv = { 15, 25, 26 } },
+  dagger = { cls = 2, sub = 15 }, fist = { cls = 2, sub = 13 }, axe1 = { cls = 2, sub = 0 }, axe2 = { cls = 2, sub = 1 },
+  mace1 = { cls = 2, sub = 4 }, mace2 = { cls = 2, sub = 5 }, sword1 = { cls = 2, sub = 7 }, sword2 = { cls = 2, sub = 8 },
+  polearm = { cls = 2, sub = 6 }, staff = { cls = 2, sub = 10 }, bow = { cls = 2, sub = 2 }, gun = { cls = 2, sub = 3 },
+  crossbow = { cls = 2, sub = 18 }, wand = { cls = 2, sub = 19 }, thrown = { cls = 2, sub = 16 }, fishing = { cls = 2, sub = 20 },
+  bag = { inv = { 18 } }, ammo = { inv = { 24 } },
+}
+for _, s in pairs(DB.ITEM_SLOTS) do
+  if s.inv then local set = {} for _, v in ipairs(s.inv) do set[v] = true end s.invSet = set end
+end
+DB.ITEM_SLOT_GROUPS = {
+  { "Armor and jewelry", { { "head", "Head" }, { "neck", "Neck" }, { "shoulder", "Shoulder" }, { "back", "Back" }, { "chest", "Chest" },
+    { "wrist", "Wrist" }, { "hands", "Hands" }, { "waist", "Waist" }, { "legs", "Legs" }, { "feet", "Feet" }, { "finger", "Finger" },
+    { "trinket", "Trinket" }, { "shield", "Shield" }, { "holdable", "Held in off-hand" }, { "relic", "Relic" }, { "shirt", "Shirt" },
+    { "tabard", "Tabard" } } },
+  { "Weapons", { { "weapon", "All weapons" }, { "onehand", "One-handed" }, { "twohand", "Two-handed" }, { "ranged", "Ranged" },
+    { "dagger", "Daggers" }, { "fist", "Fist weapons" }, { "axe1", "One-handed axes" }, { "axe2", "Two-handed axes" },
+    { "mace1", "One-handed maces" }, { "mace2", "Two-handed maces" }, { "sword1", "One-handed swords" }, { "sword2", "Two-handed swords" },
+    { "polearm", "Polearms" }, { "staff", "Staves" }, { "bow", "Bows" }, { "gun", "Guns" }, { "crossbow", "Crossbows" },
+    { "wand", "Wands" }, { "thrown", "Thrown" }, { "fishing", "Fishing poles" } } },
+  { "Other", { { "bag", "Bags" }, { "ammo", "Ammo" } } },
+}
+-- Armor types: item class 4 subclasses
+DB.ARMOR_TYPES = { cloth = 1, leather = 2, mail = 3, plate = 4 }
+
+-- Who can use what (Classic): weapon subclass -> classes; armor subclass -> { [classId] = from level }
+local ALL_CLASSES = { [1] = true, [2] = true, [3] = true, [4] = true, [5] = true, [7] = true, [8] = true, [9] = true, [11] = true }
+local function classSet(...) local t = {} for _, c in ipairs({ ... }) do t[c] = true end return t end
+DB.WEAPON_USERS = {
+  [0] = classSet(1, 2, 3, 7), [1] = classSet(1, 2, 3, 7), [2] = classSet(1, 3, 4), [3] = classSet(1, 3, 4),
+  [4] = classSet(1, 2, 4, 5, 7, 11), [5] = classSet(1, 2, 7, 11), [6] = classSet(1, 2, 3), [7] = classSet(1, 2, 3, 4, 8, 9),
+  [8] = classSet(1, 2, 3), [10] = classSet(1, 3, 5, 7, 8, 9, 11), [13] = classSet(1, 3, 4, 7, 11), [14] = ALL_CLASSES,
+  [15] = classSet(1, 3, 4, 5, 7, 8, 9, 11), [16] = classSet(1, 3, 4), [18] = classSet(1, 3, 4), [19] = classSet(5, 8, 9),
+  [20] = ALL_CLASSES,
+}
+DB.ARMOR_USERS = {
+  [2] = { [1] = 1, [2] = 1, [3] = 1, [4] = 1, [7] = 1, [11] = 1 },
+  [3] = { [1] = 1, [2] = 1, [3] = 40, [7] = 40 },
+  [4] = { [1] = 40, [2] = 40 },
+  [6] = { [1] = 1, [2] = 1, [7] = 1 }, [7] = { [2] = 1 }, [8] = { [11] = 1 }, [9] = { [7] = 1 },
+}
+
+-- Can a class use an item (its class restriction, weapon skills, armor; level: the level mail and
+-- plate need, when given)? Items that aren't weapons or armor only check the restriction.
+function DB.ItemUsableBy(cls, sub, mask, classId, level)
+  if not classId then return true end
+  if mask and math.floor(mask / 2 ^ (classId - 1)) % 2 ~= 1 then return false end
+  if cls == 2 then
+    local users = DB.WEAPON_USERS[sub or -1]
+    return users ~= nil and users[classId] == true
+  end
+  if cls == 4 then
+    local users = DB.ARMOR_USERS[sub or -1]
+    if not users then return true end -- cloth, jewelry, cloaks
+    local from = users[classId]
+    return from ~= nil and (not level or level >= from)
+  end
+  return true
+end
+
+-- Does an item row pass the Items sidebar's filters? spec = { slot = DB.ITEM_SLOTS key, armor =
+-- DB.ARMOR_TYPES key, level = your level (required level at most), classId = your class, hideSoD }
+local function itemRowMatches(row, spec)
+  if spec.hideSoD and row[26] == 1 then return false end
+  local s = spec.slot and DB.ITEM_SLOTS[spec.slot]
+  if s then
+    if s.invSet and not s.invSet[row[27] or 0] then return false end
+    if s.cls and row[3] ~= s.cls then return false end
+    if s.sub and row[4] ~= s.sub then return false end
+  end
+  local armor = spec.armor and DB.ARMOR_TYPES[spec.armor]
+  if armor and (row[3] ~= 4 or row[4] ~= armor or (row[27] or 0) == 0) then return false end
+  if spec.level and (row[6] or 0) > spec.level then return false end
+  if spec.classId and not DB.ItemUsableBy(row[3], row[4], row[28], spec.classId, spec.level) then return false end
+  return true
+end
+function DB.ItemMatches(id, spec)
+  local row = data.items[id]
+  if not row then return not (spec.slot or spec.armor) end -- recorder-only items: no slot known
+  return itemRowMatches(row, spec)
+end
+
+-- Every item with a known source (drops, vendors, quests, crafting, ...) that passes the filters,
+-- for browsing a slot without a name: highest required level first, then item level, quality, name.
+function DB.FilterItems(spec)
+  local out = {}
+  for id, row in pairs(data.items) do
+    local known = row[7] or row[8] or row[9] or row[10] or row[12] or row[13] or row[16] or row[19] or row[20] or row[23] or row[25]
+    if known and itemRowMatches(row, spec) then out[#out + 1] = id end
+  end
+  local items = data.items
+  table.sort(out, function(a, b)
+    local ra, rb = items[a], items[b]
+    if (ra[6] or 0) ~= (rb[6] or 0) then return (ra[6] or 0) > (rb[6] or 0) end
+    if (ra[5] or 0) ~= (rb[5] or 0) then return (ra[5] or 0) > (rb[5] or 0) end
+    if (ra[2] or 0) ~= (rb[2] or 0) then return (ra[2] or 0) > (rb[2] or 0) end
+    if ra[1] ~= rb[1] then return ra[1] < rb[1] end
+    return a < b
+  end)
+  return out
 end
 
 -- A world event's name ("Hallow's End"), or nil.
