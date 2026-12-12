@@ -3,7 +3,7 @@
 A backlog of features, lookups and data Woogle could add. Brainstormed 2026-12-01, after 0.12.0;
 the Filtering (25-46), Memory (47-54) and More to look up (55-62) sections added 2026-12-12.
 Only what is still open is here; what has been built is in `FEATURES.md` (idea numbers are kept,
-so gaps in the numbering are done ideas: 1-7, 9, 17, 23, 47, 48).
+so gaps in the numbering are done ideas: 1-7, 9, 12, 16, 17, 23, 25, 26, 34, 36, 39, 43, 47, 48, 60).
 
 Effort: **S** = a few hours, **M** = about one session, **L** = several sessions.
 
@@ -15,13 +15,13 @@ the 70-90 MB); then what a player asks most ("what can I do now", "what can I us
 sources after the side tables of 52 are there to hold them; recorder work, big changes and
 add-ons last. Within a phase, top to bottom. Move an idea up when players ask for it.
 
-**Phase 1: quick wins** (all S, data already bundled)
-1. How to get it (25) and Minimum quality (26): the Items filters players will reach for next.
-2. Trainers by class or profession (36), Kind (34), Friendly to me, level range, rank (39).
-3. Filters at a glance, the "Clear filters" line (46, first part): five Items filters are easy to forget.
-4. Class quests (60): a new guide from quest data already there.
-5. Pin a whole quest (12) and Recipe sources in tooltips (16).
-6. Minimum corpses (43).
+**Phase 1: quick wins** (all S, data already bundled): built 2026-12-12 (`FEATURES.md`).
+1. ~~How to get it (25) and Minimum quality (26).~~
+2. ~~Trainers by class or profession (36), Kind (34), Friendly to me, level range, rank (39).~~
+3. ~~Filters at a glance, the "Clear filters" button on the Items sidebar (46, first part).~~
+4. ~~Class quests (60): the Quests sidebar's "My class quests" kind.~~
+5. ~~Pin a whole quest (12) and Recipe sources in tooltips (16).~~
+6. ~~Minimum corpses (43).~~
 
 **Phase 2: memory groundwork** (measure with `/woogle mem` in game before and after each)
 7. Slimmer search indexes (49) and Release indexes when idle (50): the biggest saving, small changes.
@@ -91,7 +91,6 @@ Flight paths would come from wago.tools (`TaxiNodes`, `TaxiPath`) for the Foreve
     and completed prerequisites, sorted by your zone. Partly there: "Only next in chain" on quest
     lists (`DB.QuestUnlocked`) hides completed quests and ones whose prerequisites you haven't
     done; no level or class check yet.
-12. **Pin a whole quest** (S). One click pins the start, every objective and the turn-in.
 13. **Record rewards and givers for Forever-new quests** (M). These are missing from all open
     data; the recorder would capture them on QUEST_DETAIL / QUEST_COMPLETE. The only fix for
     the "not in any open data" note.
@@ -103,8 +102,6 @@ Flight paths would come from wago.tools (`TaxiNodes`, `TaxiPath`) for the Foreve
     list (idea 24): a recipe's reagents with goals.
 15. **Leveling path** (L). The cheapest recipes to craft from skill X to Y, using the
     yellow/grey skill ranges already in the recipe data.
-16. **Recipe sources in tooltips** (S). Where to get the pattern itself (vendors with limited
-    stock, drops) in the Created By tab and tooltip.
 
 ## Convenience
 
@@ -125,18 +122,14 @@ Flight paths would come from wago.tools (`TaxiNodes`, `TaxiPath`) for the Foreve
 
 ## Filtering
 
-The Items sidebar has slot / weapon type, armor type, My level, My class and Hide SoD
-(`ItemFilter` in `UI/Window.lua`, `DB.ItemMatches` / `DB.FilterItems`; `FEATURES.md`). Ideas to
-take filtering further, per view.
+The Items sidebar has slot / weapon type, armor type, source, minimum quality, My level, My
+class, Hide SoD and Clear (`ItemFilter` in `UI/Window.lua`, `DB.ItemMatches` / `DB.FilterItems`);
+NPCs filter by trainer kind, elites, rares, mobs at your level and hide the other faction; Quests
+by kind, class quests included; My Loot by minimum corpses (`FEATURES.md`). Ideas to take
+filtering further, per view.
 
 ### Items
 
-25. **How to get it** (S, high value). Dropped, World drop, Sold by vendor, Quest reward,
-    Crafted, Fished, In a container: the item row already says which (`hasDrops`, `hasPool`,
-    `hasVendors`, `isQuestReward`, `hasCreatedBy`, `hasFished`, `hasFoundIn`). With the slot
-    filters: "wands I can buy at my level".
-26. **Minimum quality** (S, high value). Uncommon or better, Rare or better, Epic (item field 2);
-    trims grey and white clutter when browsing a slot.
 27. **Level window** (S). Instead of only My level: "up to N levels above me" for the next
     upgrade, or a min-max required level.
 28. **Stats** (L, high value). Strength, Agility, Stamina, Intellect, Spirit, armor, weapon speed
@@ -157,21 +150,16 @@ take filtering further, per view.
 33. **Rewards usable by me** (M, high value). Quests whose reward passes the item filters
     (`DB.ItemMatches` with your class and level; a choice reward counts if any choice does):
     "quests rewarding a two-hander my class can use". Pairs with Available to me (11).
-34. **Kind** (S). Dungeon, Raid, Group, Repeatable, from the quest flags (field 24 markers).
 35. **Gives reputation with a faction** (S). Quests rewarding reputation with a chosen faction
     (the data the Factions view's Quests tab uses).
 
 ### NPCs
 
-36. **Trainers by class or profession** (S). Trainers as a submenu (Tailoring, Mage, Riding, ...)
-    from the trainer kind (NPC field 13, including Forever trainers without a list).
 37. **Services** (M). Flight master, innkeeper, repair, banker, stable master, auctioneer. The
     client's NPC flags say so, but `build.mjs` keeps only "has a function" and the trainer bit;
     keep more bits in NPC field 8 (or a new field). "Nearest repair".
 38. **What a vendor sells** (M). Recipes, limited stock, reagents, ammo, food and drink: a scan of
     the vendor's wares (`DB.GetNpcWares`).
-39. **Friendly to me, level range, rank** (S). Hide NPCs hostile to your faction (NPC flags 1 and
-    2), a level range for mobs, and Rare / Rare elite apart from Elite.
 
 ### My Loot
 
@@ -179,8 +167,6 @@ take filtering further, per view.
 41. **Contains an item** (M). Type an item name to list where you have looted it.
 42. **Rate differs from Classic** (M). Sort or filter by how far your rate is from Classic
     data's: surfaces Forever loot changes worth sharing.
-43. **Minimum corpses** (S). Hide sources with too few kills to trust (below
-    `Recorder.MIN_SAMPLES` or a chosen number).
 
 ### Spells and Objects
 
@@ -192,8 +178,9 @@ take filtering further, per view.
 
 ### Everywhere
 
-46. **Filters at a glance** (S, then M).
-    - A line under a sidebar's filters naming what is on, with a "Clear filters" link (S).
+46. **Filters at a glance, the rest** (S-M). The Items sidebar's Clear button is built (its tooltip
+    names what is on). Still open:
+    - Clear on the other sidebars (NPCs, Quests, My Loot) (S).
     - Filter words in the search box, e.g. `wand lvl:20-30 q:rare src:vendor` (M).
     - Saved presets such as "Gear for me" (My level + My class + Uncommon or better) (M).
 
@@ -267,9 +254,6 @@ client's tables on wago.tools.
     long it lasts, and each event's quests, NPCs, items and vendors. Classic data: `game_event`
     start, `occurence`, `length` (Forever's dates may differ: say they are Classic's). Event
     membership of NPCs, objects, quests and items is already bundled.
-60. **Class quests** (S). Per class, the quests only your class can do, as chains in level order:
-    warlock demons, druid forms, the paladin and shaman class quests, the warrior Whirlwind axe.
-    Quest rows already carry class restrictions and chain links; the quest graph can draw them.
 61. **Full-text search** (M). Search the words inside the game's texts, not just names: quest
     descriptions and objectives, item descriptions (the italic line), books, letters and plaques
     (`page_text`, `item_template` `PageText`), NPC dialogue (`npc_text`, `gossip_menu`). "Who

@@ -55,6 +55,8 @@ to check every file.
 | `AreaTable`, `QuestSort`, `Faction`, `QuestV2` CSV | wago.tools, `wowf` build | quest zone/category names, reputation faction names, quest id list |
 | `npc_vendor`, `npc_vendor_template`, `conditions` | CMaNGOS dump | vendor inventories (limited stock, restock time) and item requirements (reputation, quest, event) |
 | `ItemSparse` BuyPrice / VendorStackCount | wago.tools, `wowf` build | vendor prices (CMaNGOS `BuyPrice`/`BuyCount` for items missing there) |
+| `ItemSparse` InventoryType / AllowableClass | wago.tools, `wowf` build | equip slot and class restrictions for the Items filters (CMaNGOS `item_template` for items missing there) |
+| `creature_template` `NpcFlags`, QuestieDB `npcFlags` | CMaNGOS dump, QuestieDB | trainers without a known spell list (the trainer flag, 16) |
 | `fishing_loot_template`, `item_loot_template`, `disenchant_loot_template`, `item_template.DisenchantID` | CMaNGOS dump | fishing by area, container contents (clams, lockboxes, sacks), disenchanting results |
 | `game_event`, `game_event_creature`, `game_event_gameobject`, `game_event_quest` | CMaNGOS dump | world events and the NPCs, objects, quests and items that exist only during one |
 | `AreaTable` CSV `ParentAreaID` | wago.tools, `wowf` build | fishing subzone -> zone; subzones of each zone |

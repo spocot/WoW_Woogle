@@ -4,11 +4,11 @@ Paste these into the project form. The description is Markdown.
 
 ## Summary (one sentence)
 
-Search any item, quest, mob or vendor: who drops it, who sells it, where to find them, and what you have looted yourself.
+A search engine for WoW: Forever: any item, quest, NPC, spell, object, zone or faction, who drops or sells it, where to find it, and what you have looted yourself.
 
 ## Description
 
-**Woogle** is a search window for WoW: Forever. Type an item, quest, mob or vendor and see where it comes from and where to go.
+**Woogle** is a search engine for WoW: Forever. Type an item, quest, NPC, spell, object, zone or faction and see where it comes from, what it is for and where to go.
 
 ### Search everything
 
@@ -16,7 +16,7 @@ The **All** button (or `/woogle <text>`) is one search box across everything: it
 
 ### Items
 
-Search by name, any part of a word (`thick clam` finds *Thick-shelled Clam*), an item link or an id. Filters above the results narrow it to a **slot** or **weapon type** (Neck, Two-handed, Wands, Daggers...), an **armor type** (cloth to plate), **My level** (items you can use at your level) and **My class** (weapons your class can learn, armor it can wear, no other class's items). Pick a slot without typing a name to list every item of it with a known source, highest required level first: every wand you can use right now, say. Each item has tabs for every way to get it:
+Search by name, any part of a word (`thick clam` finds *Thick-shelled Clam*), an item link or an id. Filters above the results narrow it to a **slot** or **weapon type** (Neck, Two-handed, Wands, Daggers...), an **armor type** (cloth to plate), a **source** (dropped by mobs, world drop, sold by a vendor, quest reward, crafted, chests and nodes, fished, in a container, disenchanting), a **minimum quality** (uncommon, rare or epic and better), **My level** (items you can use at your level) and **My class** (weapons your class can learn, armor it can wear, no other class's items); **Clear** turns them all off. Pick a slot or a source without typing a name to list every item of it with a known source, highest required level first: every wand you can buy and use right now, say. Each item has tabs for every way to get it:
 
 - **Dropped by**: every mob with its drop chance, level and zone, with nothing left out. Mobs you can farm come first: everyday mobs lead, and a rare or a named mob with only one or two spawn points sorts as if its chance were a tenth (a 100% named mob comes after everyday mobs at 10% or more; tooltips do the same, and the option **Everyday mobs first** turns it off). The zone filter, name filter and "Hide friendly" narrow the list.
 - **World drop**: for random greens and blues from loot tables that hundreds of mobs share, every one of those mobs with its chance. Sort by distance for the nearest one. Your kills of all those mobs count together: once there are enough, Woogle compares how often the item came with how often Classic data expects, and adjusts every chance (with other players' kills too when you share).
@@ -25,21 +25,23 @@ Search by name, any part of a word (`thick clam` finds *Thick-shelled Clam*), an
 - **Found in** and **Contents**: which clams, lockboxes and sacks hold an item, and what opening a container gives (with stack sizes).
 - **Disenchants** and **Disenchanted from**: the enchanting materials an item gives, and which groups of items give a material.
 - **Sold by**: every vendor with price, distance, limited stock and restock time, plus any reputation, quest or world event requirement. The nearest vendors of your faction come first.
-- **Created By** and **Used In**: the recipes that make the item and the recipes it is a reagent for, with profession and skill level.
+- **Created By** and **Used In**: the recipes that make the item and the recipes it is a reagent for, with profession and skill level. A recipe's tooltip says where to get the recipe item itself (vendors, with limited stock marked, the most likely drops, quests).
 - **Quests**: quests the item starts, is needed for, or is a reward of.
 
 Items, NPCs, objects, quests and recipes that are not in Classic are marked **New** wherever they are listed; Season of Discovery recipes, and items only they make, are marked **SoD** (they are in the client's data, but most are not in Forever). **Hide SoD** above the item results (also on Created By and in the Spells view; one setting) leaves them out.
 
-Click a mob or vendor to open it in the NPCs view and an object in the Objects view (right-click either to pin it on the world map); the Dist column shows how far away the nearest one is. Woogle's map pins sit above quest markers and other addons' icons, each a coloured ring on a dark disc, and ripple for a moment when they appear so they are easy to spot. Items, mobs, vendors and quests that exist only during a world event (Hallow's End, the Darkmoon Faire, invasions) are labelled with it. Item tooltips also show the top drop sources and vendors, or where an item is fished or found.
+Click a mob or vendor to open it in the NPCs view and an object in the Objects view (right-click either and pick **Show on map** to pin it on the world map); the Dist column shows how far away the nearest one is. Woogle's map pins sit above quest markers and other addons' icons, each a coloured ring on a dark disc, and ripple for a moment when they appear so they are easy to spot. Items, mobs, vendors and quests that exist only during a world event (Hallow's End, the Darkmoon Faire, invasions) are labelled with it. Item tooltips also show the top drop sources and vendors, or where an item is fished or found.
 
 ### Quests
 
-Search quests by name or id, or switch the sidebar to **My quest log**: your log grouped like the game's, or by the zone where each quest is turned in or where its objectives are, searchable on its own and filtered by zone and status (ready to turn in, in progress). **Only next in chain** (here, and on every quest list: a zone's, an item's, an NPC's) hides quests you have completed and quests whose earlier steps you haven't done, leaving what you can pick up now. Each quest shows its level, required level, side, zone and text, and lays everything else out in one grid:
+Search quests by name or id, or switch the sidebar to **My quest log**: your log grouped like the game's, or by the zone where each quest is turned in or where its objectives are, searchable on its own and filtered by zone and status (ready to turn in, in progress). All quests can be narrowed to a **kind**: **My class quests** (the quests only some classes may do, yours among them: demons, forms, class weapons), dungeon, raid, group or repeatable; with no name typed, every quest of that kind your faction can take is listed, lowest level first. **Only next in chain** (here, and on every quest list: a zone's, an item's, an NPC's) hides quests you have completed and quests whose earlier steps you haven't done, leaving what you can pick up now. Each quest shows its level, required level, side, zone and text, and lays everything else out in one grid:
 
 - **Objectives**: mobs to kill, objects to use and items to collect (click to open or look up; right-click a mob or object for the map).
 - **Givers**: who starts and who ends the quest.
 - **Rewards**: items, choices, money and reputation.
 - **Chain**: every step of the quest's chain in order, with level and required level, your step highlighted ("2nd of 7") and side quests indented. Quests outside a chain show what comes before and after them.
+
+Click the quest's header to pin the whole quest on the map: where it starts, its mobs and objects (and the best source of each item it asks for) and where it is turned in.
 
 **Graph** (the button by the quest's name) shows every quest linked to it instead: prerequisites, chain steps, side quests, breadcrumbs and their own side chains, all in one graph with arrows from each quest to what follows it. Colours show what you have done, what is in your log, what you can pick up and what is still locked; the selected quest is highlighted. Drag to move around, use the mouse wheel to zoom, hover a quest to light up its links (hold Shift for its tooltip, or untick **Tooltip with Shift** to always get it; the key can be changed in the options), click to select it and double-click for its details. Other factions' and classes' quests are left out unless you tick **Both factions** or **All classes**; **Hide completed** leaves out what you have done, with the arrows running on through it.
 
@@ -47,7 +49,7 @@ Quests you have completed get a check mark, quests in your log a grey ?, and que
 
 ### NPCs
 
-Search any NPC by name or by title ("mage trainer"), or pick Vendors, Trainers, Quest givers or Rares & elites to list them nearest first. Each NPC shows its level, location, distance and faction, and tabs for what it **drops**, is **skinned** or **pickpocketed** for, **sells** (with prices and stock), **trains** (every spell with rank, required level and skill, and cost; click one to open it in Spells; for trainers new in WoW: Forever, whose spells aren't known, a link to their class's or profession's spells) and the **quests** it starts, ends or is the objective of (the ones that have you kill it). Click the header to pin it on the map. Click any NPC in another list (a drop source, a vendor, a quest giver) to open it here, or right-click it and pick **Show on map** to pin it instead; click a recipe taught by trainers in Created By to list them, nearest first.
+Search any NPC by name or by title ("mage trainer"), or pick Vendors, Trainers (all, or one class or profession: Tailoring trainers, Mage trainers...), Quest givers, Elites, Rares or **Mobs at my level** to list them nearest first; **Hide other faction** leaves out the other faction's NPCs. Each NPC shows its level, location, distance and faction, and tabs for what it **drops**, is **skinned** or **pickpocketed** for, **sells** (with prices and stock), **trains** (every spell with rank, required level and skill, and cost; click one to open it in Spells; for trainers new in WoW: Forever, whose spells aren't known, a link to their class's or profession's spells) and the **quests** it starts, ends or is the objective of (the ones that have you kill it). Click the header to pin it on the map. Click any NPC in another list (a drop source, a vendor, a quest giver) to open it here, or right-click it and pick **Show on map** to pin it instead; click a recipe taught by trainers in Created By to list them, nearest first.
 
 ### Zones
 
@@ -71,7 +73,7 @@ Make your own lists of items, quests, NPCs, objects and spells to keep track of:
 
 ### My Loot
 
-Woogle records what you loot, from which mob or node, and where, and what you catch fishing in each zone. The My Loot view lists every mob, node, vendor and fishing zone you have met, newest first with when you were last there. Search it by name, filter by type (mobs, nodes and chests, vendors, fishing) and by time (last hour to last 30 days), or sort by most looted or name. You see the items you got from each, how often, and your own drop rate. After 10 corpses your own rate replaces the Classic one. Right-click a mob (in the list or its header) to open everything about it in the NPCs view, and right-click an NPC there to get back to your loot from it. Visiting a vendor records its stock and prices, including mobs, items and vendors that are new in Forever. Reputation discounts are recognised, so lists show the base price and tooltips show what you paid.
+Woogle records what you loot, from which mob or node, and where, and what you catch fishing in each zone. The My Loot view lists every mob, node, vendor and fishing zone you have met, newest first with when you were last there. Search it by name, filter by type (mobs, nodes and chests, vendors, fishing), by time (last hour to last 30 days) and by a minimum number of corpses (5 to 50: hides rates too thin to trust), or sort by most looted or name. You see the items you got from each, how often, and your own drop rate. After 10 corpses your own rate replaces the Classic one. Right-click a mob (in the list or its header) to open everything about it in the NPCs view, and right-click an NPC there to get back to your loot from it. Visiting a vendor records its stock and prices, including mobs, items and vendors that are new in Forever. Reputation discounts are recognised, so lists show the base price and tooltips show what you paid.
 
 ### Sharing with other players (beta)
 
@@ -107,6 +109,7 @@ Options > AddOns > Woogle (or `/woogle options`):
 - `/woogle tracker`: show or hide the list tracker
 - `/woogle chat <item>` and `/woogle chat quest <name>`: print to chat
 - `/woogle recorder [on|off]`: loot and vendor recorder status
+- `/woogle stats`: what the bundled data holds (items, sources, NPCs, objects)
 - `/woogle minimap`: hide or show the minimap button
 - `/woogle reset`: put the window back to its default size and position
 - `/woogle options`: open Woogle's options
