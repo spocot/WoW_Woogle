@@ -829,7 +829,7 @@ F.search:SetText(""); F.search._scripts.OnTextChanged(F.search, true)
 NF.kind._scripts.OnClick(NF.kind)
 if strip(NF.kind._text) ~= "Vendors" or #visibleRows(F.results) < 10 or not strip(NF.count._text):find("^%d+ NPCs$") then fail("Vendors list: " .. strip(NF.count._text)) end
 if WoogleDB.ui.npcFilter ~= "vendor" then fail("NPC filter is saved") end
-for _ = 1, 4 do NF.kind._scripts.OnClick(NF.kind) end
+for _ = 1, 80 do if strip(NF.kind._text) == "All NPCs" then break end NF.kind._scripts.OnClick(NF.kind) end
 if strip(NF.kind._text) ~= "All NPCs" then fail("filter cycles back to All NPCs: " .. strip(NF.kind._text)) end
 -- Items view: click a vendor in Sold by opens it in NPCs, with its Sells tab
 UI.Open("coarse thread")
@@ -2392,6 +2392,80 @@ do
   UI.Open("2589")
   clickTab("drops")
   if #visibleRows(F.sources) < 5 then fail("after emptying, Dropped by still lists mobs") end
+end
+
+-- 46. phase 1 filters: Items source and quality with Clear; NPC trainer kinds and Hide other
+-- faction; quest kinds (class quests); a whole quest on the map; My Loot's minimum corpses
+do
+  local DB = Woogle.DB
+  local function choose(dd, label)
+    for _ = 1, 80 do if strip(dd._text) == label then return end dd._scripts.OnClick(dd) end
+    fail("filter never reads " .. label .. ": " .. strip(dd._text))
+  end
+  local function items() local out = {} for _, r in ipairs(visibleRows(F.results)) do out[#out + 1] = r.item end return out end
+  -- Items: Sold by a vendor + Wands, Rare or better; Clear resets them (Hide SoD stays)
+  F.viewButtons[1]._scripts.OnClick(F.viewButtons[1])
+  local IF = F.itemFilters
+  setSearch("")
+  if IF.clear._shown then fail("no filter on: no Clear") end
+  choose(IF.source, "Sold by a vendor")
+  if #items() == 0 then fail("a source alone lists its items") end
+  for _, it in ipairs(items()) do if not it.hasVendors then fail("only sold items: " .. it.name) end end
+  choose(IF.slot, "Wands")
+  for _, it in ipairs(items()) do if it.subclass ~= 19 or not it.hasVendors then fail("sold wands: " .. it.name) end end
+  choose(IF.quality, "Rare or better")
+  for _, it in ipairs(items()) do if it.quality < 3 then fail("rare or better: " .. it.name) end end
+  if not IF.clear._shown or WoogleDB.ui.itemSource ~= "vendor" or WoogleDB.ui.itemQuality ~= 3 then fail("Clear shows; filters saved") end
+  hover(IF.clear)
+  IF.clear._scripts.OnClick(IF.clear)
+  if IF.clear._shown or WoogleDB.ui.itemSlot or WoogleDB.ui.itemSource or WoogleDB.ui.itemQuality or #items() ~= 0 then fail("Clear resets every filter") end
+  -- NPCs: Tailoring trainers, nearest first; Hide other faction
+  UI.OpenNpcs("")
+  local NF = F.npcFilters
+  choose(NF.kind, "Tailoring trainers")
+  local rows = visibleRows(F.results)
+  if #rows < 3 then fail("Tailoring trainers listed: " .. #rows) end
+  for _, r in ipairs(rows) do if DB.TrainerKindOf(r.npcId) ~= "t197" then fail("only tailoring trainers: " .. strip(r.left._text)) end end
+  choose(NF.kind, "Vendors")
+  NF.hideOther:SetChecked(true) NF.hideOther._scripts.OnClick(NF.hideOther)
+  for _, r in ipairs(visibleRows(F.results)) do if strip(r.left._text):find("other faction") then fail("Hide other faction: " .. strip(r.left._text)) end end
+  if not WoogleDB.ui.npcHideOther then fail("Hide other faction is saved") end
+  NF.hideOther:SetChecked(false) NF.hideOther._scripts.OnClick(NF.hideOther)
+  choose(NF.kind, "All NPCs")
+  -- Quests: All quests, My class quests with no name (a warrior: The Summoning)
+  UnitClass = function() return "Warrior", "WARRIOR", 1 end
+  UI.OpenQuests("")
+  local QF = F.questFilters
+  choose(QF.scope, "All quests")
+  if not QF.kind._shown then fail("All quests shows the kind") end
+  choose(QF.kind, "My class quests")
+  local found
+  for _, r in ipairs(visibleRows(F.results)) do if strip(r.left._text):find("^The Summoning") then found = true end end
+  if not found and #visibleRows(F.results) < 10 then fail("warrior class quests listed") end
+  setSearch("the summoning")
+  if not strip(F.header.name._text):find("^The Summoning") then fail("class quests by name: " .. strip(F.header.name._text)) end
+  -- the header pins the whole quest
+  local pinned, title
+  Woogle.Map = { ShowMany = function(t, name) pinned, title = t, name return true end }
+  UI.OpenQuests("7")
+  if not strip(F.header.info._text):find("start, objectives, turn%-in") then fail("quest header hint: " .. strip(F.header.info._text)) end
+  F.header._scripts.OnClick(F.header, "LeftButton")
+  if not pinned or #pinned < 2 or title ~= "Kobold Camp Cleanup" then fail("a quest pins its start, objectives and turn-in") end
+  Woogle.Map = nil
+  choose(QF.kind, "Any kind")
+  choose(QF.scope, "My quest log")
+  UnitClass = nil
+  -- My Loot: minimum corpses hides thin sources
+  UI.OpenLoot("")
+  local LF = F.lootFilters
+  local before = #visibleRows(F.results)
+  for _ = 1, 4 do LF.min._scripts.OnClick(LF.min) if strip(LF.min._text) == "Min: 50+" then break end end
+  if strip(LF.min._text) ~= "Min: 50+" or WoogleDB.ui.lootMin ~= 50 then fail("Min cycles to 50+: " .. strip(LF.min._text)) end
+  if #visibleRows(F.results) > before then fail("a minimum never adds sources") end
+  hover(LF.min)
+  LF.min._scripts.OnClick(LF.min)
+  if strip(LF.min._text) ~= "Min: any" then fail("back to any: " .. strip(LF.min._text)) end
+  F.viewButtons[1]._scripts.OnClick(F.viewButtons[1])
 end
 
 -- 8. empty recorder message

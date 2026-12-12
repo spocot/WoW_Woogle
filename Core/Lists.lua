@@ -315,6 +315,43 @@ function Lists.MapTargetsOf(entries, opts)
   return out
 end
 
+-- Everything a quest needs on the map (Map.ShowMany): where it starts, its objectives (the mobs
+-- and objects it asks for; for an item, its best source as a list pins it) and where it is turned
+-- in, each with why ("start", "objective", the item's name, "turn in").
+function Lists.QuestTargets(questId)
+  local q = ns.DB.GetQuest(questId)
+  if not q then return {} end
+  local out, byKey = {}, {}
+  local function add(kind, id, why)
+    if not id then return end
+    local key = kind .. ":" .. id
+    local t = byKey[key]
+    if not t then
+      t = { kind = kind, id = id, why = {} }
+      byKey[key] = t
+      out[#out + 1] = t
+    end
+    if why then
+      for _, w in ipairs(t.why) do if w == why then return end end
+      t.why[#t.why + 1] = why
+    end
+  end
+  local function givers(g, why)
+    for _, id in ipairs(g.npcs or {}) do add("npc", id, why) end
+    for _, id in ipairs(g.objects or {}) do add("object", id, why) end
+  end
+  givers(q.starts, "start")
+  for _, o in ipairs(q.objectives) do
+    if o.kind == "npc" then add("npc", o.id, "objective")
+    elseif o.kind == "object" then add("object", o.id, "objective")
+    elseif o.kind == "item" then
+      for _, t in ipairs(Lists.MapTargetsOf({ { kind = "item", id = o.id } })) do add(t.kind, t.id, t.why[1]) end
+    end
+  end
+  givers(q.ends, "turn in")
+  return out
+end
+
 -- Entries of one kind, in the order they were added.
 function Lists.Entries(listId, kind)
   local out = {}

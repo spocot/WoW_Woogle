@@ -265,10 +265,32 @@ function DB.ItemUsableBy(cls, sub, mask, classId, level)
   return true
 end
 
+-- How to get an item, for the Items sidebar's Source filter: the item row fields that say so
+-- (drops 7, objects 8, crafted 12, quest reward 13, vendor 16, fished 19, in a container 20,
+-- disenchanting 23, world drop: loot pools 25). Bundled data only: your own loot doesn't count.
+DB.ITEM_SOURCES = {
+  drop = { 7 }, world = { 25 }, vendor = { 16 }, quest = { 13 }, crafted = { 12 }, object = { 8 },
+  fished = { 19 }, container = { 20 }, disenchant = { 23 },
+}
+DB.ITEM_SOURCE_CHOICES = {
+  { "any", "Any source" }, { "drop", "Dropped by mobs" }, { "world", "World drop" }, { "vendor", "Sold by a vendor" },
+  { "quest", "Quest reward" }, { "crafted", "Crafted" }, { "object", "From chests and nodes" }, { "fished", "Fished" },
+  { "container", "In a container" }, { "disenchant", "Disenchanting" },
+}
+DB.ITEM_QUALITY_CHOICES = { { 0, "Any quality" }, { 2, "Uncommon or better" }, { 3, "Rare or better" }, { 4, "Epic or better" } }
+
 -- Does an item row pass the Items sidebar's filters? spec = { slot = DB.ITEM_SLOTS key, armor =
--- DB.ARMOR_TYPES key, level = your level (required level at most), classId = your class, hideSoD }
+-- DB.ARMOR_TYPES key, level = your level (required level at most), classId = your class, hideSoD,
+-- source = DB.ITEM_SOURCES key, minQuality }
 local function itemRowMatches(row, spec)
   if spec.hideSoD and row[26] == 1 then return false end
+  if spec.minQuality and (row[2] or 0) < spec.minQuality then return false end
+  local src = spec.source and DB.ITEM_SOURCES[spec.source]
+  if src then
+    local any = false
+    for _, f in ipairs(src) do if row[f] ~= nil then any = true break end end
+    if not any then return false end
+  end
   local s = spec.slot and DB.ITEM_SLOTS[spec.slot]
   if s then
     if s.invSet and not s.invSet[row[27] or 0] then return false end
@@ -283,7 +305,7 @@ local function itemRowMatches(row, spec)
 end
 function DB.ItemMatches(id, spec)
   local row = data.items[id]
-  if not row then return not (spec.slot or spec.armor) end -- recorder-only items: no slot known
+  if not row then return not (spec.slot or spec.armor or spec.source or spec.minQuality) end -- recorder-only items
   return itemRowMatches(row, spec)
 end
 
@@ -710,6 +732,38 @@ function DB.QuestTags(q)
   if not q then return "" end
   local k = q.kind and DB.QUEST_KIND[q.kind]
   return (k and (" |cff" .. k[2] .. k[1] .. (q.kindFromZone and "*" or "") .. "|r") or "") .. (q.repeatable and " |cff4dc3ffRepeatable|r" or "")
+end
+
+-- Quest kinds for the Quests sidebar: flag bits of field 19 (1 repeatable, 2 dungeon, 4 raid,
+-- 8 group), or "class": only some classes may take it (field 5, a bit per class id) and yours is one.
+DB.QUEST_KIND_BITS = { repeatable = 1, dungeon = 2, raid = 4, group = 8 }
+local function questRowOfKind(row, kind, classId)
+  if kind == "class" then
+    local mask = row[5] or 0
+    return mask > 0 and classId ~= nil and floor(mask / 2 ^ (classId - 1)) % 2 == 1
+  end
+  local bit = DB.QUEST_KIND_BITS[kind]
+  return bit == nil or floor((row[19] or 0) / bit) % 2 == 1
+end
+function DB.QuestIsKind(id, kind, classId)
+  local row = data.quests[id]
+  return row ~= nil and questRowOfKind(row, kind, classId)
+end
+-- Every quest of a kind your faction can take (side 0 or yours: 1 Alliance, 2 Horde), lowest level
+-- first, then by name: { { id, name, score = 0 }, ... }
+function DB.QuestsOfKind(kind, classId, side)
+  local out = {}
+  for id, row in pairs(data.quests) do
+    if questRowOfKind(row, kind, classId) and (not side or (row[4] or 0) == 0 or row[4] == side) then
+      out[#out + 1] = { id = id, name = row[1], score = 0, level = row[2] or 0 }
+    end
+  end
+  table.sort(out, function(a, b)
+    if a.level ~= b.level then return a.level < b.level end
+    if a.name ~= b.name then return a.name < b.name end
+    return a.id < b.id
+  end)
+  return out
 end
 
 function DB.GetQuest(id)
@@ -1542,6 +1596,32 @@ function DB.DescribeLocation(entity)
 end
 
 ---------------------------------------------------------------- NPCs: trainers and reverse lookups
+-- A trainer kind code (NPC field 13: "c8", "t197", "m", "p", "x") -> kind, label, classId, skillLine
+function DB.TrainerKindInfo(code)
+  code = code or ""
+  local k, arg = code:sub(1, 1), tonumber(code:sub(2))
+  if k == "c" then return "class", (DB.CLASS_NAMES[arg] or "Class") .. " trainer", arg, nil end
+  if k == "t" then return "profession", (arg and data.professions[arg] or "Profession") .. " trainer", nil, arg end
+  if k == "m" then return "mount", "Riding trainer" end
+  if k == "p" then return "pet", "Pet skill trainer" end
+  return "other", "Trainer"
+end
+-- An NPC's trainer kind code, or nil
+function DB.TrainerKindOf(npcId) local row = data.npcs[npcId] return row and row[13] end
+-- Every trainer kind in the data: { { code, label }, ... }, classes first, then professions, by label
+function DB.TrainerKinds()
+  local seen, out = {}, {}
+  for _, row in pairs(data.npcs) do
+    local code = row[13]
+    if code and code ~= "x" and not seen[code] then
+      seen[code] = true
+      local kind, label = DB.TrainerKindInfo(code)
+      out[#out + 1] = { code, label, kind == "class" and 1 or kind == "profession" and 2 or 3 }
+    end
+  end
+  table.sort(out, function(a, b) if a[3] ~= b[3] then return a[3] < b[3] end return a[2] < b[2] end)
+  return out
+end
 -- An NPC's trainer list, or nil (noList = true: a trainer whose spells aren't known, spells empty):
 -- { kind = "class"|"profession"|"mount"|"pet"|"other", label = "Mage trainer", classId =, skillLine =, noList =,
 --   spells = { { id =, name =, rank =, cost = copper, level = required level, skill =, skillValue =,
@@ -1551,14 +1631,8 @@ function DB.GetTrainer(npcId)
   local list = row and row[12] and data.trainerLists[row[12]]
   -- a trainer kind without a list: a trainer (mostly new in Forever) whose spells nobody knows
   if not list and not (row and row[13]) then return nil end
-  local code = row[13] or ""
-  local k, arg = code:sub(1, 1), tonumber(code:sub(2))
   local t = { listId = row[12], spells = {}, noList = not list or nil }
-  if k == "c" then t.kind, t.classId, t.label = "class", arg, (DB.CLASS_NAMES[arg] or "Class") .. " trainer"
-  elseif k == "t" then t.kind, t.skillLine, t.label = "profession", arg, (arg and data.professions[arg] or "Profession") .. " trainer"
-  elseif k == "m" then t.kind, t.label = "mount", "Riding trainer"
-  elseif k == "p" then t.kind, t.label = "pet", "Pet skill trainer"
-  else t.kind, t.label = "other", "Trainer" end
+  t.kind, t.label, t.classId, t.skillLine = DB.TrainerKindInfo(row[13])
   for spell, cost, lvl, rest in gmatch(list or "", "(%d+):(%d+):(%d+)([^;]*)") do
     spell = tonumber(spell)
     local sk, skv = rest:match("^:(%d+):(%d+)")
@@ -1723,6 +1797,22 @@ end
 function DB.IsTrainer(npcId) local row = data.npcs[npcId] return row ~= nil and (row[12] ~= nil or row[13] ~= nil) end
 function DB.IsQuestGiver(npcId) local row = data.npcs[npcId] return row ~= nil and (row[9] ~= nil or row[10] ~= nil) end
 function DB.IsEliteOrRare(npcId) local row = data.npcs[npcId] return row ~= nil and (row[4] or 0) > 0 end
+-- Elite or boss (ranks 1, 3); rare or rare elite (ranks 2, 4)
+function DB.IsElite(npcId) local row = data.npcs[npcId] local r = row and row[4] return r == 1 or r == 3 end
+function DB.IsRare(npcId) local row = data.npcs[npcId] local r = row and row[4] return r == 2 or r == 4 end
+-- A mob to fight at your level: no NPC role (vendor, trainer, ...), not friendly to your faction,
+-- and its level range within DB.MOB_LEVEL_BELOW below to DB.MOB_LEVEL_ABOVE above yours
+DB.MOB_LEVEL_BELOW, DB.MOB_LEVEL_ABOVE = 3, 2
+function DB.IsMobForLevel(npcId, level)
+  local row = data.npcs[npcId]
+  if not row or not level then return false end
+  local flags = row[8] or 0
+  if floor(flags / 4) % 2 == 1 then return false end
+  playerFaction = playerFaction or (UnitFactionGroup and UnitFactionGroup("player")) or "Alliance"
+  if (playerFaction == "Alliance" and flags % 2 == 1) or (playerFaction == "Horde" and floor(flags / 2) % 2 == 1) then return false end
+  local lo, hi = row[2] or 0, row[3] or 0
+  return lo > 0 and lo <= level + DB.MOB_LEVEL_ABOVE and hi >= level - DB.MOB_LEVEL_BELOW
+end
 
 ---------------------------------------------------------------- distances
 -- Map positions (0-100) become world yards through each map's corners, asked once per map:
@@ -2574,4 +2664,59 @@ function DB.MemoryStats()
     { "other players' items", peerIdx and countKeys(peerIdx.itemNames) },
   }
   return caches, indexes
+end
+
+---------------------------------------------------------------- where to get an item, in short
+-- A few lines saying where an item comes from, best first (recipe tooltips: where to get the
+-- pattern): vendors (limited stock says so), the most likely drops, a world drop, quest rewards,
+-- objects and containers. At most `max` lines (default 4), the last one "and N more" when cut.
+local function shortChance(c)
+  if not c or c < 0 then return "?" end
+  if c >= 10 then return string.format("%d%%", floor(c + 0.5)) end
+  if c >= 1 then return (string.format("%.1f%%", c):gsub("%.0%%", "%%")) end
+  return (string.format("%.2f%%", c):gsub("0+%%$", "%%"))
+end
+function DB.ItemSourceLines(itemId, max)
+  max = max or 4
+  local it = DB.GetItem(itemId)
+  if not it then return {} end
+  local lines, more = {}, 0
+  local function add(text) if #lines < max then lines[#lines + 1] = text else more = more + 1 end end
+  local function where(npcId)
+    local n = DB.GetNpc(npcId)
+    local loc = n and DB.DescribeLocation(n) or ""
+    return (n and n.name or ("NPC " .. npcId)) .. (loc ~= "" and (" (" .. loc .. ")") or "")
+  end
+  if it.hasVendors then
+    local vendors = DB.SortVendors(DB.GetVendors(itemId))
+    for i, v in ipairs(vendors) do
+      if i <= 2 then add("Sold by " .. where(v.id) .. (v.limited and ", limited stock" or "")) else more = more + 1 end
+    end
+  end
+  if it.hasDrops then
+    local drops = DB.SortSources(DB.GetSources(itemId, "drops") or {})
+    for i, s in ipairs(drops) do
+      if i <= 2 then add("Drops from " .. where(s.id) .. " " .. shortChance(s.chance)) else more = more + 1 end
+    end
+  end
+  if it.hasPool then add("World drop: many mobs, a small chance each") end
+  for _, q in ipairs(DB.QuestsForItem(itemId)) do
+    if q.rel == "reward" or q.rel == "choice" then
+      local row = data.quests[q.id]
+      add("Reward from " .. (row and row[1] or ("quest " .. q.id)))
+    end
+  end
+  if it.hasObjects then
+    for i, s in ipairs(DB.GetSources(itemId, "objs") or {}) do
+      if i <= 1 then add("Found in " .. (DB.GetObject(s.id).name or "an object") .. " " .. shortChance(s.chance)) else more = more + 1 end
+    end
+  end
+  if it.hasFoundIn then
+    for i, s in ipairs((DB.GetFoundIn(itemId))) do
+      local c = DB.GetItem(s.id)
+      if i <= 1 then add("Inside " .. (c and c.name or ("item " .. s.id))) else more = more + 1 end
+    end
+  end
+  if more > 0 then lines[#lines + 1] = "and " .. more .. " more" end
+  return lines
 end

@@ -138,7 +138,7 @@ local LOOT_TYPES = { { "all", "All types" }, { "mob", "Mobs" }, { "obj", "Nodes 
 local LOOT_WITHIN = { { 0, "Any time" }, { 3600, "Last hour" }, { 86400, "Last 24 hours" }, { 7 * 86400, "Last 7 days" }, { 30 * 86400, "Last 30 days" } }
 local LOOT_SORTS = { { "recent", "Recent" }, { "looted", "Most looted" }, { "name", "Name" } }
 local LOOT_FILTER_H = 48 -- height of the My Loot filter rows above the results
-local ITEM_FILTER_H = 52 -- the Items view's: slot and armor dropdowns, then My level, My class, Hide SoD
+local ITEM_FILTER_H = 78 -- the Items view's: slot and armor, source and quality, then My level, My class, Hide SoD
 
 local function now() return (time and time()) or (os and os.time and os.time()) or 0 end
 -- 0 -> "", 40 s -> "now", "5m ago", "3h ago", "2d ago", "3w ago", then the date
@@ -177,7 +177,7 @@ local state = {
   npcFilter = "all",         -- NPCs sidebar filter (saved)
   -- Quests sidebar: "log" (your quest log, searched and filtered here) or "all" (every quest);
   -- zone = one of the log's headers ("" all); status = "all" | "ready" | "active" (scope, status saved)
-  questFilter = { scope = "log", zone = "", status = "all", group = "log" },
+  questFilter = { scope = "log", zone = "", status = "all", group = "log", kind = "any" },
   zone = nil,                -- selected zone (Zones view), from DB.GetZone
   zoneData = nil,            -- its lists, built once per selection (Zone.load)
   zoneFilter = "all",        -- Zones sidebar filter: "all" | "zone" | "instance" | "city" | "subzone" (saved)
@@ -222,16 +222,16 @@ local function mode()
   return "src"
 end
 -- The Items view's search: Search.Find through the sidebar's filters (an id or a link still finds
--- any item). With no text, a slot or armor type lists every item of it with a known source.
+-- any item). With no text, a slot, armor type or source lists every item of it with a known source.
 local function itemSearch(q)
   local spec = ItemFilter.spec()
   if not (q or ""):match("%S") then
-    if not (spec.slot or spec.armor) then return {} end
+    if not (spec.slot or spec.armor or spec.source) then return {} end
     local out = {}
     for i, id in ipairs(DB.FilterItems(spec)) do out[i] = { id = id, score = 0 } end
     return out
   end
-  local active = spec.slot or spec.armor or spec.level or spec.classId or spec.hideSoD
+  local active = spec.slot or spec.armor or spec.level or spec.classId or spec.hideSoD or spec.source or spec.minQuality
   return Search.Find(q, 60, active and function(id) return DB.ItemMatches(id, spec) end or nil)
 end
 local function isRecipeMode() local m = mode() return m == "used" or m == "made" end
@@ -1232,7 +1232,9 @@ local function refreshLootFilters()
   lf.within:Refresh()
   lf.sort:SetText("Sort: |cffffffff" .. labelOf(LOOT_SORTS, state.loot.sort) .. "|r")
   local shown = #state.results
-  local filtered = state.loot.kind ~= "all" or state.loot.within > 0 or state.query ~= ""
+  local minC = state.loot.minCorpses or 0
+  lf.min:SetText(minC > 0 and ("Min: |cffffffff" .. minC .. "+|r") or "Min: |cffffffffany|r")
+  local filtered = state.loot.kind ~= "all" or state.loot.within > 0 or minC > 0 or state.query ~= ""
   lf.count:SetText(filtered and string.format("%d of %d sources", shown, state.lootTotal) or string.format("%d sources", state.lootTotal))
 end
 
@@ -1306,7 +1308,8 @@ local function refreshResults()
   end
   if questsView then
     local log, typed, f = state.questFilter.scope == "log", frame.search:GetText() ~= "", state.questFilter
-    frame.resultsEmpty:SetText(not log and (typed and "No quest matches." or "Type a quest name, or a quest id.")
+    frame.resultsEmpty:SetText(not log and (typed and "No quest matches."
+        or f.kind ~= "any" and "No quest of this kind for you." or "Type a quest name or id, or pick a kind of quest below.")
       or QuestLog.total == 0 and "Your quest log is empty. Choose All quests above to search every quest."
       or (typed and f.zone == "" and f.status == "all") and "No quest in your log matches. Choose All quests above to search every quest."
       or "No quest in your log matches these filters.")
@@ -1787,8 +1790,8 @@ local function selectQuest(id, restoring)
   elseif status == "active" then parts[#parts + 1] = "|cffffd100in your log|r" end
   local chain = DB.ChainLabel(q.id)
   if chain then parts[#parts + 1] = "|cffd0b070" .. chain .. " in chain|r" end
-  local hasGiver = #q.starts.npcs + #q.starts.objects > 0
-  frame.header.info:SetText(table.concat(parts, "  ·  ") .. (hasGiver and "  |cff888888click: map|r" or ""))
+  local onMap = #q.starts.npcs + #q.starts.objects + #q.ends.npcs + #q.ends.objects + #q.objectives > 0
+  frame.header.info:SetText(table.concat(parts, "  ·  ") .. (onMap and "  |cff888888click: map (start, objectives, turn-in)|r" or ""))
   frame.questText:SetText(q.text or "")
   frame.questText:SetShown(q.text ~= nil and not GraphView.on())
   layoutTabs(function() return false end)
@@ -1811,8 +1814,12 @@ local function lootFilterPass(s)
   if kind == "vendor" and not (s.kind == "npc" and (s.sells or 0) > 0) then return false end
   if (kind == "obj" or kind == "fish") and s.kind ~= kind then return false end
   if f.within > 0 and (s.t or 0) < now() - f.within then return false end
+  -- minimum corpses (looted, skinned, picked; opens and catches for nodes and fishing)
+  if (f.minCorpses or 0) > 0 and (s.looted or 0) + (s.skinned or 0) + (s.picked or 0) < f.minCorpses then return false end
   return true
 end
+-- My Loot's minimum corpses (a click on the strip's button cycles through them)
+UI.LOOT_MIN = { 0, 5, 10, 25, 50 }
 
 -- My Loot results: name search over recorded sources, filtered, in the chosen order
 -- (within each search score group). Sets state.lootTotal to the unfiltered count.
@@ -1860,6 +1867,8 @@ end
 
 QuestLog.SCOPES = { { "log", "My quest log" }, { "all", "All quests" } }
 QuestLog.STATUS = { { "all", "Any status" }, { "ready", "Ready to turn in" }, { "active", "In progress" } }
+QuestLog.KINDS = { { "any", "Any kind" }, { "class", "My class quests" }, { "dungeon", "Dungeon" }, { "raid", "Raid" },
+                   { "group", "Group" }, { "repeatable", "Repeatable" } }
 QuestLog.zones = { { "", "All zones" } } -- refilled from the log's groups (the dropdown reads it when opened)
 QuestLog.total, QuestLog.shown = 0, 0
 -- how the log is grouped: the game's own headers, or where each quest takes you (DB.QuestZones)
@@ -1937,9 +1946,25 @@ end
 -- Quests for the sidebar: your quest log (filtered), or every quest matching the text.
 local function questSearch(text)
   if state.questFilter.scope == "log" then return QuestLog.search(text) end
-  if (text or ""):match("^%s*$") then return {} end
   local faction = UnitFactionGroup and UnitFactionGroup("player") or nil
-  local found = Search.FindQuests(text, 60, faction)
+  local kind = state.questFilter.kind
+  if kind == "any" then kind = nil end
+  local found
+  if (text or ""):match("^%s*$") then
+    -- no name: a kind lists every quest of it for your faction, lowest level first
+    if not kind then return {} end
+    found = DB.QuestsOfKind(kind, Spell.myClass(), faction == "Alliance" and 1 or faction == "Horde" and 2 or nil)
+  else
+    found = Search.FindQuests(text, kind and 1000 or 60, faction)
+    if kind then
+      local kept, classId = {}, Spell.myClass()
+      -- (an exact name or id always shows, as with Only next in chain)
+      for _, r in ipairs(found) do
+        if #kept < 60 and ((r.score or 0) >= 3 or DB.QuestIsKind(r.id, kind, classId)) then kept[#kept + 1] = r end
+      end
+      found = kept
+    end
+  end
   if not state.filter.nextOnly then return found end
   -- only the next step of each chain; an exact name or id (/woogle quest, a click to look up) always shows
   local out = {}
@@ -2270,14 +2295,17 @@ local function restoreLayout()
   state.filter.hideOtherFaction = ui.hideOtherFaction and true or false
   state.loot.kind = ui.lootKind or state.loot.kind
   state.loot.within = ui.lootWithin or state.loot.within
+  state.loot.minCorpses = tonumber(ui.lootMin) or 0
   state.loot.sort = ui.lootSort or state.loot.sort
   state.npcFilter = ui.npcFilter or state.npcFilter
+  state.npcHideOther = ui.npcHideOther and true or false
   state.zoneFilter = ui.zoneFilter or state.zoneFilter
   state.filter.hideDone = ui.hideDone and true or false
   state.filter.nextOnly = ui.nextOnly and true or false
   state.questFilter.scope = ui.questScope or state.questFilter.scope
   state.questFilter.status = ui.questStatus or state.questFilter.status
   state.questFilter.group = ui.questGroup or state.questFilter.group
+  state.questFilter.kind = ui.questKind or state.questFilter.kind
   for _, V in pairs(VIEWS) do V.filter = ui[V.PREF] or V.filter end
   ItemFilter.load(ui)
 end
@@ -2289,10 +2317,13 @@ local function savePrefs()
   ui.hideSoD = state.filter.hideSoD
   ui.hideOtherFaction = state.filter.hideOtherFaction
   ui.lootKind, ui.lootWithin, ui.lootSort = state.loot.kind, state.loot.within, state.loot.sort
+  ui.lootMin = (state.loot.minCorpses or 0) > 0 and state.loot.minCorpses or nil
   ui.npcFilter = state.npcFilter
+  ui.npcHideOther = state.npcHideOther or nil
   ui.zoneFilter, ui.hideDone = state.zoneFilter, state.filter.hideDone
   ui.nextOnly = state.filter.nextOnly
   ui.questScope, ui.questStatus, ui.questGroup = state.questFilter.scope, state.questFilter.status, state.questFilter.group
+  ui.questKind = state.questFilter.kind
   for _, V in pairs(VIEWS) do ui[V.PREF] = V.filter end
   ItemFilter.save(ui)
 end
@@ -2326,6 +2357,10 @@ local function recipeTooltip(e)
     local ti = DB.GetItem(r.teachItem)
     GameTooltip:AddLine(" ")
     GameTooltip:AddLine("Learned from: " .. (ti and qcolor(ti.name, ti.quality) or ("item " .. r.teachItem)), 0.9, 0.9, 0.9)
+    -- where to get the recipe item itself
+    local where = DB.ItemSourceLines(r.teachItem, 4)
+    for _, line in ipairs(where) do GameTooltip:AddLine("  " .. line, 0.75, 0.75, 0.75, true) end
+    if #where == 0 then GameTooltip:AddLine("  no known source", 0.6, 0.6, 0.6) end
   elseif trainers > 0 then
     GameTooltip:AddLine(" ")
     GameTooltip:AddLine("Taught by " .. trainers .. (trainers == 1 and " trainer" or " trainers"), 0.9, 0.9, 0.9)
@@ -2603,6 +2638,21 @@ local function applyLootFilters()
   refreshResults()
 end
 
+function UI.lootMinClick()
+  local idx = 1
+  for i, v in ipairs(UI.LOOT_MIN) do if v == (state.loot.minCorpses or 0) then idx = i end end
+  state.loot.minCorpses = UI.LOOT_MIN[idx % #UI.LOOT_MIN + 1]
+  applyLootFilters()
+end
+function UI.lootMinTooltip(self)
+  GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+  GameTooltip:SetText("Minimum corpses", 1, 1, 1)
+  GameTooltip:AddLine("Hide sources you looted (skinned, picked, opened or fished) fewer times than this: their rates are too thin to trust. Your own rate replaces Classic's from "
+    .. (recorder() and recorder().MIN_SAMPLES or 10) .. ". Vendors have none and are hidden too.", 0.8, 0.8, 0.8, true)
+  GameTooltip:AddLine("Click to change", 0.5, 0.8, 1)
+  GameTooltip:Show()
+end
+
 local function buildLootFilters()
   local lf = CreateFrame("Frame", nil, frame)
   lf:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD_L, -74)
@@ -2634,6 +2684,14 @@ local function buildLootFilters()
     GameTooltip:Show()
   end)
   lf.sort:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  lf.min = CreateFrame("Button", nil, lf)
+  lf.min:SetSize(72, 16)
+  lf.min:SetPoint("RIGHT", lf.sort, "LEFT", -6, 0)
+  lf.min:SetNormalFontObject("WoogleFontNormalSmall")
+  ns.Theme.RowHighlight(lf.min)
+  lf.min:SetScript("OnClick", UI.lootMinClick)
+  lf.min:SetScript("OnEnter", UI.lootMinTooltip)
+  lf.min:SetScript("OnLeave", function() GameTooltip:Hide() end)
   -- the two dropdowns share the sidebar's width
   function frame.layoutLootFilters(w)
     lf:SetWidth(w)
@@ -2661,8 +2719,75 @@ local function refreshRecorded()
 end
 
 ---------------------------------------------------------------- NPCs view
-Npc.FILTERS = { { "all", "All NPCs" }, { "vendor", "Vendors" }, { "trainer", "Trainers" }, { "quest", "Quest givers" }, { "elite", "Rares & elites" } }
-Npc.PRED = { vendor = DB.IsVendor, trainer = DB.IsTrainer, quest = DB.IsQuestGiver, elite = DB.IsEliteOrRare }
+-- The sidebar filter; "trainer:<kind code>" (NPC field 13) is one kind of trainer (Trainers submenu)
+Npc.FILTERS = { { "all", "All NPCs" }, { "vendor", "Vendors" }, { "trainer", "Trainers" }, { "quest", "Quest givers" },
+                { "elite", "Elites" }, { "rare", "Rares" }, { "mylevel", "Mobs at my level" } }
+Npc.PRED = { vendor = DB.IsVendor, trainer = DB.IsTrainer, quest = DB.IsQuestGiver, elite = DB.IsElite, rare = DB.IsRare }
+-- The filter as a test on an NPC id (nil: every NPC)
+function Npc.pred()
+  local f = state.npcFilter or "all"
+  local code = f:match("^trainer:(.+)$")
+  if code then return function(id) return DB.TrainerKindOf(id) == code end end
+  if f == "mylevel" then
+    local lvl = ItemFilter.myLevel()
+    return function(id) return DB.IsMobForLevel(id, lvl) end
+  end
+  return Npc.PRED[f]
+end
+function Npc.filterLabel()
+  local code = (state.npcFilter or ""):match("^trainer:(.+)$")
+  if code then local _, label = DB.TrainerKindInfo(code) return label .. "s" end
+  return labelOf(Npc.FILTERS, state.npcFilter)
+end
+function Npc.setFilter(v)
+  state.npcFilter = v
+  savePrefs()
+  state.results = Npc.search(state.query)
+  FauxScrollFrame_SetOffset(frame.results.scroll, 0)
+  refreshResults()
+end
+-- The filter dropdown: the choices, with Trainers a submenu (all trainers, then each class and
+-- profession); without the client's menu a button that cycles through them all
+function Npc.filterDropdown(parent)
+  local flat, kinds = {}, DB.TrainerKinds()
+  for _, c in ipairs(Npc.FILTERS) do
+    flat[#flat + 1] = c
+    if c[1] == "trainer" then
+      for _, k in ipairs(kinds) do flat[#flat + 1] = { "trainer:" .. k[1], k[2] .. "s" } end
+    end
+  end
+  local function get() return state.npcFilter or "all" end
+  if DropdownButtonMixin then
+    local ok, dd = pcall(CreateFrame, "DropdownButton", nil, parent, "WowStyle1DropdownTemplate")
+    if ok and dd and dd.SetupMenu then
+      ns.Theme.Dropdown(dd)
+      dd:SetupMenu(function(_, root)
+        for _, c in ipairs(Npc.FILTERS) do
+          if c[1] == "trainer" then
+            local sub = root:CreateButton("Trainers")
+            sub:CreateRadio("All trainers", function() return get() == "trainer" end, function() Npc.setFilter("trainer") end)
+            for _, k in ipairs(kinds) do
+              local v = "trainer:" .. k[1]
+              sub:CreateRadio(k[2] .. "s", function() return get() == v end, function() Npc.setFilter(v) end)
+            end
+          else
+            root:CreateRadio(c[2], function() return get() == c[1] end, function() Npc.setFilter(c[1]) end)
+          end
+        end
+      end)
+      dd.Refresh = function(self)
+        if self.SetDefaultText then self:SetDefaultText(Npc.filterLabel()) end
+        if self.Update then self:Update() end
+      end
+      return dd
+    end
+  end
+  return makeChoiceDropdown(parent, flat, get, Npc.setFilter)
+end
+function Npc.hideOtherClick(self)
+  state.npcHideOther = self:GetChecked() and true or false
+  Npc.setFilter(state.npcFilter)
+end
 Npc.ICON_TRAINER = "Interface\\Icons\\INV_Misc_Book_09"
 Npc.ICON_VENDOR = "Interface\\Icons\\INV_Misc_Coin_01"
 
@@ -2673,12 +2798,17 @@ local function isListQuery(q) return q == "" or q:find("^%s*trains:") ~= nil end
 function Npc.search(text)
   local q = text or ""
   local list = isListQuery(q)
-  local results = Search.FindNpcs(q, not list and 100 or nil, Npc.PRED[state.npcFilter])
+  local results = Search.FindNpcs(q, not list and 100 or nil, Npc.pred())
   local from = playerPosition()
   for _, r in ipairs(results) do
     local n = DB.GetNpc(r.id)
     r.npc, r.other = n, n ~= nil and DB.IsOtherFaction(n)
     if from and n then r.dist, r.distMap = DB.DistanceTo(n, from) end
+  end
+  if state.npcHideOther then
+    local kept = {}
+    for _, r in ipairs(results) do if not r.other then kept[#kept + 1] = r end end
+    results = kept
   end
   if list then
     table.sort(results, function(a, b)
@@ -3022,11 +3152,9 @@ local function headerClick(self, button)
     return
   end
   if state.view == "quests" and state.quest and ns.Map then
-    -- pin where the quest starts (first NPC, else first object)
+    -- pin the whole quest: where it starts, its objectives and where it is turned in
     local q = state.quest
-    local ok, err
-    if q.starts.npcs[1] then ok, err = ns.Map.ShowNpc(q.starts.npcs[1])
-    elseif q.starts.objects[1] then ok, err = ns.Map.ShowObject(q.starts.objects[1]) end
+    local ok, err = ns.Map.ShowMany(ns.Lists.QuestTargets(q.id), q.name)
     if ok == false and err then UIErrorsFrame:AddMessage("Woogle: " .. err, 1, 0.5, 0) end
   elseif state.view == "mobs" and state.mob and state.mob.kind == "fish" then
     openZoneMap(state.mob.id)
@@ -3059,16 +3187,15 @@ function Npc.buildFilters()
   local nf = CreateFrame("Frame", nil, frame)
   nf:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD_L, -74)
   nf:SetSize(SIDEBAR_W, LOOT_FILTER_H)
-  nf.kind = makeChoiceDropdown(nf, Npc.FILTERS, function() return state.npcFilter end, function(v)
-    state.npcFilter = v
-    savePrefs()
-    state.results = Npc.search(state.query)
-    FauxScrollFrame_SetOffset(frame.results.scroll, 0)
-    refreshResults()
-  end)
+  nf.kind = Npc.filterDropdown(nf)
   nf.kind:SetPoint("TOPLEFT", nf, "TOPLEFT", 0, 0)
   nf.count = nf:CreateFontString(nil, "ARTWORK", "WoogleFontDisableSmall")
   nf.count:SetPoint("BOTTOMLEFT", nf, "BOTTOMLEFT", 4, 6)
+  nf.hideOther = ItemFilter.check(nf, "Hide other faction",
+    "Leave out NPCs friendly only to the other faction: their vendors, trainers and quest givers.", Npc.hideOtherClick)
+  nf.hideOther.label:ClearAllPoints()
+  nf.hideOther.label:SetPoint("BOTTOMRIGHT", nf, "BOTTOMRIGHT", -4, 6)
+  nf.hideOther:SetPoint("RIGHT", nf.hideOther.label, "LEFT", -1, 0)
   function frame.layoutNpcFilters(w)
     nf:SetWidth(w)
     nf.kind:SetWidth(w)
@@ -3110,6 +3237,11 @@ function QuestLog.buildFilters()
   if qf.next.label.SetWordWrap then qf.next.label:SetWordWrap(false) end
   qf.count = qf:CreateFontString(nil, "ARTWORK", "WoogleFontDisableSmall")
   qf.count:SetPoint("BOTTOMLEFT", qf, "BOTTOMLEFT", 4, 6)
+  -- All quests: the kind (class quests, dungeon, raid, group, repeatable) by the count
+  qf.kind = makeChoiceDropdown(qf, QuestLog.KINDS, function() return f.kind end, function(v) f.kind = v apply() end)
+  qf.kind:SetPoint("BOTTOMRIGHT", qf, "BOTTOMRIGHT", 0, 0)
+  qf.kind:HookScript("OnEnter", QuestLog.kindTooltip)
+  qf.kind:HookScript("OnLeave", GameTooltip_Hide)
   function frame.layoutQuestFilters(w)
     qf:SetWidth(w)
     local half = math.floor((w - 6) / 2)
@@ -3117,9 +3249,18 @@ function QuestLog.buildFilters()
     qf.status:SetWidth(half)
     qf.group:SetWidth(half)
     qf.zone:SetWidth(half)
+    qf.kind:SetWidth(half)
   end
   qf:Hide()
   frame.questFilters = qf
+end
+
+function QuestLog.kindTooltip(self)
+  GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+  GameTooltip:SetText("Kind of quest", 1, 1, 1)
+  GameTooltip:AddLine("With no name typed, lists every quest of the kind your faction can take, lowest level first.", 0.8, 0.8, 0.8, true)
+  GameTooltip:AddLine("My class quests: the quests only some classes may do, yours among them (demons, forms, class weapons and more).", 0.8, 0.8, 0.8, true)
+  GameTooltip:Show()
 end
 
 function QuestLog.groupTooltip(self)
@@ -3144,6 +3285,8 @@ function QuestLog.refreshFilters()
   qf.zone:SetShown(log)
   qf.next:SetShown(not log)
   qf.next:SetChecked(state.filter.nextOnly)
+  qf.kind:SetShown(not log)
+  if not log then qf.kind:Refresh() end
   if log then qf.status:Refresh() qf.group:Refresh() qf.zone:Refresh() end
   local n = log and QuestLog.shown or 0
   if not log then for _, r in ipairs(state.results) do if not r.header then n = n + 1 end end end
@@ -3199,6 +3342,7 @@ function Npc.refreshFilters()
   local nf = frame.npcFilters
   if not nf then return end
   nf.kind:Refresh()
+  nf.hideOther:SetChecked(state.npcHideOther)
   local n = #state.results
   local nearest = isListQuery(state.query) and state.here ~= nil
   nf.count:SetText(n == 0 and "" or (n .. (n == 1 and " NPC" or " NPCs") .. (nearest and ", nearest first" or "")))
@@ -4179,11 +4323,39 @@ function ItemFilter.load(ui)
   local f = state.filter
   f.slot = DB.ITEM_SLOTS[ui.itemSlot or ""] and ui.itemSlot or nil
   f.armor = DB.ARMOR_TYPES[ui.itemArmor or ""] and ui.itemArmor or nil
+  f.source = DB.ITEM_SOURCES[ui.itemSource or ""] and ui.itemSource or nil
+  f.minQuality = (tonumber(ui.itemQuality) or 0) > 0 and tonumber(ui.itemQuality) or nil
   f.myLevel, f.myClass = ui.itemMyLevel and true or false, ui.itemMyClass and true or false
 end
 function ItemFilter.save(ui)
   local f = state.filter
   ui.itemSlot, ui.itemArmor, ui.itemMyLevel, ui.itemMyClass = f.slot, f.armor, f.myLevel or nil, f.myClass or nil
+  ui.itemSource, ui.itemQuality = f.source, f.minQuality
+end
+
+-- The filters that are on, as labels ("Wands", "Rare or better", "My level"); Hide SoD is a
+-- setting shared with Spells and Created By, so it doesn't count
+function ItemFilter.active()
+  local f, out = state.filter, {}
+  if f.slot then out[#out + 1] = ItemFilter.slotLabel() end
+  if f.armor then out[#out + 1] = labelOf(ItemFilter.ARMOR, f.armor) end
+  if f.source then out[#out + 1] = labelOf(DB.ITEM_SOURCE_CHOICES, f.source) end
+  if f.minQuality then out[#out + 1] = labelOf(DB.ITEM_QUALITY_CHOICES, f.minQuality) end
+  if f.myLevel then out[#out + 1] = "My level" end
+  if f.myClass then out[#out + 1] = "My class" end
+  return out
+end
+function ItemFilter.clear()
+  local f = state.filter
+  f.slot, f.armor, f.source, f.minQuality, f.myLevel, f.myClass = nil, nil, nil, nil, false, false
+  ItemFilter.apply()
+end
+function ItemFilter.clearTooltip(self)
+  GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+  GameTooltip:SetText("Clear filters", 1, 1, 1)
+  GameTooltip:AddLine("On: " .. table.concat(ItemFilter.active(), ", "), 0.8, 0.8, 0.8, true)
+  GameTooltip:AddLine("Hide SoD stays as it is.", 0.6, 0.6, 0.6, true)
+  GameTooltip:Show()
 end
 
 function ItemFilter.myLevel()
@@ -4196,12 +4368,14 @@ end
 function ItemFilter.spec()
   local f = state.filter
   return { slot = f.slot, armor = f.armor, level = f.myLevel and ItemFilter.myLevel() or nil,
-           classId = f.myClass and Spell.myClass() or nil, hideSoD = f.hideSoD }
+           classId = f.myClass and Spell.myClass() or nil, hideSoD = f.hideSoD,
+           source = f.source, minQuality = f.minQuality }
 end
 
--- No text, but a slot or armor type: the list is every item of it (required level on the right)
+-- No text, but a slot, armor type or source: the list is every item of it (required level on the right)
 function ItemFilter.browsing()
-  return state.view == "items" and (state.filter.slot ~= nil or state.filter.armor ~= nil)
+  local f = state.filter
+  return state.view == "items" and (f.slot ~= nil or f.armor ~= nil or f.source ~= nil)
 end
 function ItemFilter.rightText(item)
   local lvl = item.requiredLevel or 0
@@ -4285,7 +4459,8 @@ function ItemFilter.myClassClick(self)
   ItemFilter.apply()
 end
 
--- The strip: slot and armor dropdowns, then My level, My class and Hide SoD
+-- The strip: slot and armor dropdowns; source and quality; then My level, My class, Hide SoD
+-- and Clear (shown while a filter is on)
 function ItemFilter.build()
   local f = CreateFrame("Frame", nil, frame)
   f:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD_L, -74)
@@ -4297,6 +4472,23 @@ function ItemFilter.build()
     ItemFilter.apply()
   end)
   f.armor:SetPoint("LEFT", f.slot, "RIGHT", 6, 0)
+  f.source = makeChoiceDropdown(f, DB.ITEM_SOURCE_CHOICES, function() return state.filter.source or "any" end, function(v)
+    state.filter.source = (v ~= "any") and v or nil
+    ItemFilter.apply()
+  end)
+  f.source:SetPoint("TOPLEFT", f, "TOPLEFT", 0, -26)
+  f.quality = makeChoiceDropdown(f, DB.ITEM_QUALITY_CHOICES, function() return state.filter.minQuality or 0 end, function(v)
+    state.filter.minQuality = (v or 0) > 0 and v or nil
+    ItemFilter.apply()
+  end)
+  f.quality:SetPoint("LEFT", f.source, "RIGHT", 6, 0)
+  f.clear = ns.Theme.Button(f)
+  f.clear:SetSize(44, 20)
+  f.clear:SetText("Clear")
+  f.clear:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 0, 2)
+  f.clear:SetScript("OnClick", ItemFilter.clear)
+  f.clear:SetScript("OnEnter", ItemFilter.clearTooltip)
+  f.clear:SetScript("OnLeave", function() GameTooltip:Hide() end)
   f.myLevel = ItemFilter.check(f, "My level",
     "Only items you can use at your level (required level at most yours; mail and plate from level 40 for the classes that learn them then).",
     ItemFilter.myLevelClick)
@@ -4319,6 +4511,8 @@ function ItemFilter.layout(w)
   local armorW = math.floor(w * 0.4)
   f.slot:SetWidth(w - armorW - 6)
   f.armor:SetWidth(armorW)
+  f.source:SetWidth(w - armorW - 6)
+  f.quality:SetWidth(armorW)
 end
 
 function ItemFilter.refresh()
@@ -4326,6 +4520,9 @@ function ItemFilter.refresh()
   if not f then return end
   f.slot:Refresh()
   f.armor:Refresh()
+  f.source:Refresh()
+  f.quality:Refresh()
+  f.clear:SetShown(#ItemFilter.active() > 0)
   f.myLevel:SetChecked(state.filter.myLevel)
   f.myClass:SetChecked(state.filter.myClass)
   f.hideSoD:SetChecked(state.filter.hideSoD)

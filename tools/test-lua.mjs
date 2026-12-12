@@ -1163,6 +1163,44 @@ do
   end
   check(commands >= 20 and table.concat(said, " / "):find("/woogle mem [clear]", 1, true), "/woogle help lists the commands: " .. commands)
 end
+-- item filters: how to get it, minimum quality
+check(DB.ItemMatches(2589, { source = "drop" }) and not DB.ItemMatches(2589, { source = "vendor" }), "Linen Cloth drops, isn't sold")
+check(not DB.ItemMatches(2589, { minQuality = 2 }) and DB.ItemMatches(16866, { minQuality = 4 }), "quality: Linen Cloth common, Helm of Might epic")
+local soldWands = DB.FilterItems({ slot = "wand", source = "vendor" })
+check(#soldWands > 0, "wands sold by vendors")
+for _, id in ipairs(soldWands) do check(DB.GetItem(id).hasVendors, "a sold wand has vendors: " .. id) end
+-- NPC filters: trainer kinds, elites and rares, mobs for your level
+local _, tailorLabel = DB.TrainerKindInfo("t197")
+check(tailorLabel == "Tailoring trainer" and DB.TrainerKindOf(251991) == "t197", "trainer kinds")
+local kinds = {}
+for _, k in ipairs(DB.TrainerKinds()) do kinds[k[1]] = k[2] end
+check(kinds.t197 == "Tailoring trainer" and kinds.c8 == "Mage trainer" and not kinds.x, "every trainer kind but plain trainers")
+check(DB.IsElite(448) and not DB.IsRare(448) and DB.IsRare(10198) and not DB.IsElite(10198), "Hogger elite; Kashoch rare elite counts as rare")
+check(DB.IsMobForLevel(6, 2) and not DB.IsMobForLevel(6, 20) and not DB.IsMobForLevel(197, 20), "Kobold Vermin for level 2, not 20; a marshal is no mob")
+-- quest kinds: class quests (field 5 class mask), dungeon
+check(DB.QuestIsKind(1713, "class", 1) and not DB.QuestIsKind(1713, "class", 8) and not DB.QuestIsKind(7, "class", 1), "The Summoning: warriors only")
+local warrior = DB.QuestsOfKind("class", 1, 1)
+local hasSummoning, ordered = false, true
+for i, r in ipairs(warrior) do
+  if r.id == 1713 then hasSummoning = true end
+  if i > 1 and warrior[i - 1].level > r.level then ordered = false end
+  local side = DB.GetQuest(r.id).side
+  check(side == 0 or side == 1, "class quests for the Alliance: " .. r.id)
+end
+check(#warrior > 10 and hasSummoning and ordered, "warrior class quests, lowest level first: " .. #warrior)
+for _, r in ipairs(DB.QuestsOfKind("dungeon", nil, 2)) do check(DB.GetQuest(r.id).kind == "dungeon", "dungeon quests: " .. r.id) end
+-- a whole quest on the map: start, objectives, turn-in
+local targets = Woogle.Lists.QuestTargets(7)
+local byId = {}
+for _, t in ipairs(targets) do byId[t.kind .. t.id] = table.concat(t.why, ",") end
+check(byId.npc197 == "start,turn in" and byId.npc6 == "objective", "Kobold Camp Cleanup: McBride starts and ends it, Kobold Vermin to kill")
+local cruel = Woogle.Lists.QuestTargets(166)
+check(#cruel >= 2, "The Defias Brotherhood: giver and VanCleef's head")
+-- where to get an item, in short (recipe tooltips)
+local linenWhere = DB.ItemSourceLines(2589)
+check(#linenWhere >= 2 and linenWhere[1]:find("^Drops from ") and linenWhere[#linenWhere]:find("^and %d+ more"), "Linen Cloth: drops, and more: " .. table.concat(linenWhere, " / "))
+local threadWhere = DB.ItemSourceLines(2320)
+check(threadWhere[1] and threadWhere[1]:find("^Sold by "), "Coarse Thread is sold: " .. table.concat(threadWhere, " / "))
 -- reputation: per kill (NPC field 15) and per quest, by faction
 local wf = DB.GetNpcRep(7440)
 check(#wf == 1 and wf[1].faction == 576 and wf[1].name == "Timbermaw Hold" and wf[1].value == 5 and wf[1].max == 6 and wf[1].maxName == "Honored",
