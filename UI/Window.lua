@@ -1234,6 +1234,9 @@ local function refreshLootFilters()
   local shown = #state.results
   local minC = state.loot.minCorpses or 0
   lf.min:SetText(minC > 0 and ("Min: |cffffffff" .. minC .. "+|r") or "Min: |cffffffffany|r")
+  -- the two buttons as wide as their text, so the count to their left keeps its room
+  UI.fitToText(lf.sort)
+  UI.fitToText(lf.min)
   local filtered = state.loot.kind ~= "all" or state.loot.within > 0 or minC > 0 or state.query ~= ""
   lf.count:SetText(filtered and string.format("%d of %d sources", shown, state.lootTotal) or string.format("%d sources", state.lootTotal))
 end
@@ -2638,6 +2641,13 @@ local function applyLootFilters()
   refreshResults()
 end
 
+-- A text button as wide as its text (plus a little), once the client can measure it
+function UI.fitToText(btn)
+  local fs = btn.GetFontString and btn:GetFontString()
+  local w = fs and fs.GetStringWidth and fs:GetStringWidth()
+  if type(w) == "number" and w > 0 then btn:SetWidth(math.ceil(w) + 6) end
+end
+
 function UI.lootMinClick()
   local idx = 1
   for i, v in ipairs(UI.LOOT_MIN) do if v == (state.loot.minCorpses or 0) then idx = i end end
@@ -2689,6 +2699,10 @@ local function buildLootFilters()
   lf.min:SetPoint("RIGHT", lf.sort, "LEFT", -6, 0)
   lf.min:SetNormalFontObject("WoogleFontNormalSmall")
   ns.Theme.RowHighlight(lf.min)
+  -- the count runs up to the Min button and is cut short there rather than run under it
+  lf.count:SetPoint("RIGHT", lf.min, "LEFT", -6, 0)
+  lf.count:SetJustifyH("LEFT")
+  if lf.count.SetWordWrap then lf.count:SetWordWrap(false) end
   lf.min:SetScript("OnClick", UI.lootMinClick)
   lf.min:SetScript("OnEnter", UI.lootMinTooltip)
   lf.min:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -3196,6 +3210,10 @@ function Npc.buildFilters()
   nf.hideOther.label:ClearAllPoints()
   nf.hideOther.label:SetPoint("BOTTOMRIGHT", nf, "BOTTOMRIGHT", -4, 6)
   nf.hideOther:SetPoint("RIGHT", nf.hideOther.label, "LEFT", -1, 0)
+  -- the count stops short of the checkbox instead of running under it
+  nf.count:SetPoint("RIGHT", nf.hideOther, "LEFT", -4, 0)
+  nf.count:SetJustifyH("LEFT")
+  if nf.count.SetWordWrap then nf.count:SetWordWrap(false) end
   function frame.layoutNpcFilters(w)
     nf:SetWidth(w)
     nf.kind:SetWidth(w)
