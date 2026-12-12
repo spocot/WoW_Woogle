@@ -1430,23 +1430,24 @@ function DB.DescribeLocation(entity)
 end
 
 ---------------------------------------------------------------- NPCs: trainers and reverse lookups
--- An NPC's trainer list, or nil:
--- { kind = "class"|"profession"|"mount"|"pet"|"other", label = "Mage trainer", classId =, skillLine =,
+-- An NPC's trainer list, or nil (noList = true: a trainer whose spells aren't known, spells empty):
+-- { kind = "class"|"profession"|"mount"|"pet"|"other", label = "Mage trainer", classId =, skillLine =, noList =,
 --   spells = { { id =, name =, rank =, cost = copper, level = required level, skill =, skillValue =,
 --                skillName =, recipe = DB.GetRecipe(id) | nil }, ... } } (as the data orders them: by level, then skill)
 function DB.GetTrainer(npcId)
   local row = data.npcs[npcId]
   local list = row and row[12] and data.trainerLists[row[12]]
-  if not list then return nil end
+  -- a trainer kind without a list: a trainer (mostly new in Forever) whose spells nobody knows
+  if not list and not (row and row[13]) then return nil end
   local code = row[13] or ""
   local k, arg = code:sub(1, 1), tonumber(code:sub(2))
-  local t = { listId = row[12], spells = {} }
+  local t = { listId = row[12], spells = {}, noList = not list or nil }
   if k == "c" then t.kind, t.classId, t.label = "class", arg, (DB.CLASS_NAMES[arg] or "Class") .. " trainer"
   elseif k == "t" then t.kind, t.skillLine, t.label = "profession", arg, (arg and data.professions[arg] or "Profession") .. " trainer"
   elseif k == "m" then t.kind, t.label = "mount", "Riding trainer"
   elseif k == "p" then t.kind, t.label = "pet", "Pet skill trainer"
   else t.kind, t.label = "other", "Trainer" end
-  for spell, cost, lvl, rest in gmatch(list, "(%d+):(%d+):(%d+)([^;]*)") do
+  for spell, cost, lvl, rest in gmatch(list or "", "(%d+):(%d+):(%d+)([^;]*)") do
     spell = tonumber(spell)
     local sk, skv = rest:match("^:(%d+):(%d+)")
     local sn = data.spellNames[spell]
@@ -1607,7 +1608,7 @@ function DB.IsVendor(npcId)
   return vendorSet[npcId] or (r ~= nil and r.HasVendor(npcId)) or false
 end
 
-function DB.IsTrainer(npcId) local row = data.npcs[npcId] return row ~= nil and row[12] ~= nil end
+function DB.IsTrainer(npcId) local row = data.npcs[npcId] return row ~= nil and (row[12] ~= nil or row[13] ~= nil) end
 function DB.IsQuestGiver(npcId) local row = data.npcs[npcId] return row ~= nil and (row[9] ~= nil or row[10] ~= nil) end
 function DB.IsEliteOrRare(npcId) local row = data.npcs[npcId] return row ~= nil and (row[4] or 0) > 0 end
 

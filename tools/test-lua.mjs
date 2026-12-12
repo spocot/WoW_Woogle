@@ -978,6 +978,16 @@ local silkSpell
 for _, s in ipairs(tailor.spells) do if s.id == 3839 then silkSpell = s end end
 check(silkSpell and silkSpell.recipe and silkSpell.recipe.createdItem == 4305 and silkSpell.skillName == "Tailoring" and silkSpell.skillValue == 125, "trainer recipe links to the recipe and needs Tailoring 125")
 check(#DB.TrainersOf(3839) >= 3 and DB.GetTrainer(66) == nil and DB.IsTrainer(198) and not DB.IsTrainer(66), "several tailoring trainers; vendors are not trainers")
+-- trainers new in Forever have no spell list, only their kind (from their title)
+local taleen = DB.GetTrainer(251991)
+check(DB.IsTrainer(251991) and taleen and taleen.noList and #taleen.spells == 0 and taleen.label == "Tailoring trainer",
+  "Taleen Shimmerthread (Forever): a Tailoring trainer without a list")
+local xyton = DB.GetTrainer(251373)
+check(xyton and xyton.kind == "class" and xyton.classId == 11 and xyton.label == "Druid trainer", "Xyton Silverwind: a druid trainer")
+check(not DB.GetTrainer(198).noList, "a Classic trainer has its list")
+local listed = {}
+for _, id in ipairs(DB.TrainersOf(3839)) do listed[id] = true end
+check(not listed[251991], "a trainer without a list teaches nothing known")
 local barbFrom
 for _, x in ipairs(DB.GetNpcLoot(639, "drops")) do if x.id == 5191 then barbFrom = x end end
 check(barbFrom and barbFrom.classicChance == 20 and barbFrom.fromRecord, "Edwin VanCleef drops Cruel Barb (Classic 20%, your own rate)")

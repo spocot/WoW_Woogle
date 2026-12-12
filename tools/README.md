@@ -113,7 +113,9 @@ Each `Data/*.lua` file is a list of assignments into `WoogleData.*` (created by
   `p` pet skills, `x` other). `Trainers.lua`: `TL[listId]="spellId:cost:reqLevel[:skillLine:skillValue];..."`
   (identical lists stored once; the teach spells CMaNGOS lists are resolved to the spell they teach, and
   spells missing from the Forever client are left out) and `SN[spellId]={name, rank}`. Trainers without a
-  type or class count as profession trainers when they teach recipes.
+  type or class count as profession trainers when they teach recipes. NPCs with the trainer flag
+  (`npcFlags` 16, QuestieDB's value first) that CMaNGOS has no list for (mostly new in Forever) get field 13
+  only, read from their title ("Tailor" `t197`, "Druid Trainer" `c11`): what they teach is server data.
 - World events: `Events.lua`: `E[eventId]=name` (ambient timers such as day/night and fishing
   seasons are left out); item field 24, NPC field 11, object field 5 and quest field 24 hold the
   event id. An NPC or object is an event one when every CMaNGOS spawn of it belongs to the event;

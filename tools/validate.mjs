@@ -388,7 +388,7 @@ check(instances.get(1581) && instances.get(1581)[0] === "The Deadmines", "Deadmi
     if (!m) { failures.push(`Trainers.lua: unparsable line: ${line.slice(0, 80)}`); continue; }
     try { (m[1] === "TL" ? lists : names).set(+m[2], parseLua(m[3])); } catch (e) { failures.push(`Trainers.lua: ${e.message}`); }
   }
-  let badTok = 0, unnamed = 0, trainers = 0, badKind = 0, unknownList = 0;
+  let badTok = 0, unnamed = 0, trainers = 0, badKind = 0, unknownList = 0, unlisted = 0;
   for (const [, list] of lists) {
     for (const tok of list.split(";")) {
       const m = /^(\d+):(\d+):(\d+)(?::(\d+):(\d+))?$/.exec(tok);
@@ -397,11 +397,14 @@ check(instances.get(1581) && instances.get(1581)[0] === "The Deadmines", "Deadmi
     }
   }
   for (const [, row] of npcs) {
-    if (row[11] == null) continue;
+    if (row[11] == null && row[12] == null) continue;
     trainers++;
-    if (!lists.has(row[11])) unknownList++;
+    if (row[11] == null) unlisted++; // a trainer without a known list (new in Forever): its kind only
+    else if (!lists.has(row[11])) unknownList++;
     if (!/^(c\d+|t\d*|m|p|x)$/.test(row[12] || "")) badKind++;
   }
+  check(unlisted > 80 && unlisted < trainers / 4, `trainers without a list: ${unlisted}`);
+  check(npcs.get(251991)?.[11] == null && npcs.get(251991)?.[12] === "t197", "Taleen Shimmerthread (251991): a Tailoring trainer without a list");
   check(badTok === 0 && unnamed === 0, `trainer lists: ${badTok} malformed tokens, ${unnamed} spells without a name`);
   check(unknownList === 0 && badKind === 0, `trainers: ${unknownList} unknown list ids, ${badKind} bad kinds`);
   check(trainers > 450 && lists.size > 80, `coverage: ${trainers} trainers, ${lists.size} lists`);

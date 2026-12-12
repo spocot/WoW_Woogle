@@ -2452,7 +2452,7 @@ local function sourceTooltip(e)
   end
   if not e.isObject then
     local tr = DB.GetTrainer(e.id)
-    if tr then GameTooltip:AddLine(tr.label .. ": " .. #tr.spells .. " spells", 1, 0.82, 0) end
+    if tr then GameTooltip:AddLine(tr.label .. (tr.noList and "" or (": " .. #tr.spells .. " spells")), 1, 0.82, 0) end
   end
   if e.inNpcView then GameTooltip:AddLine("Click to open", 0.5, 0.8, 1) return end
   Npc.clickHint(e.isObject)
@@ -2812,6 +2812,12 @@ function Npc.rows(kind)
     end
   elseif kind == "trains" then
     for i, s in ipairs(d.trainer and d.trainer.spells or {}) do state.all[i] = Npc.spellRow(s, i) end
+    local f = d.trainer and d.trainer.noList and Npc.spellFilterOf(d.trainer)
+    if f then
+      state.all[1] = { id = 0, isTrainerKind = true, spellFilter = f, order = 1, zones = {}, located = true, rankName = "",
+        name = "|cffffd100Spells " .. d.trainer.label .. "s teach|r", lname = "", level = 0, levelText = "",
+        zone = "", zoneSort = "", chance = -1, rightText = "|cff888888in Spells|r" }
+    end
   elseif kind == "quests" then
     local n = 0
     for _, q in ipairs(d.quests.starts) do n = n + 1 state.all[n] = enrichQuestRef(q, nil, n, "starts") end
@@ -2821,8 +2827,22 @@ function Npc.rows(kind)
   end
 end
 
+-- The Spells view's filter for a trainer's kind ("prof:197", "class:8", "riding", "pet"), or nil
+function Npc.spellFilterOf(t)
+  if t.kind == "profession" and t.skillLine then return "prof:" .. t.skillLine end
+  if t.kind == "class" and t.classId then return "class:" .. t.classId end
+  if t.kind == "mount" then return "riding" end
+  if t.kind == "pet" then return "pet" end
+  return nil
+end
+
 function Npc.note(filtered)
   local k, n = state.kind, #state.all
+  local tr = state.npcData and state.npcData.trainer
+  if k == "trains" and tr and tr.noList then
+    return "No spell list for this trainer: what trainers teach comes from Classic data, and this one is new in Forever (the game client doesn't carry it)."
+      .. (n > 0 and " Click the row to see what " .. tr.label .. "s teach." or "")
+  end
   if n == 0 then return "Nothing known of this kind." end
   if k == "trains" then
     return string.format("%d spells%s (Classic trainer data). Click a spell to open it in Spells.", n, filtered)
@@ -2838,6 +2858,12 @@ function Npc.note(filtered)
 end
 
 function Npc.rowTooltip(e)
+  if e.isTrainerKind then
+    GameTooltip:SetText("Spells of this kind of trainer", 1, 0.82, 0)
+    GameTooltip:AddLine("Woogle doesn't know which of them this trainer teaches; trainers of a kind mostly teach the same.", 1, 1, 1, true)
+    GameTooltip:AddLine("Click to list them in Spells", 0.5, 0.8, 1)
+    return
+  end
   if e.isPoolRow then
     local l, p = e.poolLink, e.poolLink.pool
     GameTooltip:SetText(p.label, 0.63, 0.63, 1, 1, true)
@@ -4692,6 +4718,22 @@ function Spell.open(id)
   updateBackButton()
 end
 
+-- From any view: list one kind of spells in the Spells view ("prof:197", "class:8"; Spell.choices).
+function Spell.openKind(filter)
+  pushHistory()
+  Spell.filter = filter
+  savePrefs()
+  Spell.sel, Spell.data = nil, nil
+  setView("spells")
+  state.query = ""
+  setSearchText("")
+  FauxScrollFrame_SetOffset(frame.results.scroll, 0)
+  state.results = Spell.search("")
+  clearSelectionDisplay()
+  refreshResults()
+  updateBackButton()
+end
+
 ---- Factions: where to gain (or lose) reputation (DB.GetFactions: kills and quest rewards)
 Rep.LABEL, Rep.PREF, Rep.FRAME, Rep.filter = "repLabel", "repFilter", "repFilters", "all"
 Rep.FILTERS = { { "all", "All factions" }, { "kills", "Gained by killing" } }
@@ -5308,6 +5350,7 @@ local function sourceRowClick(row, button)
     end
     if e.isInfo then return end
     if e.isTrainSpell then Npc.clickSpell(e) return end
+    if e.isTrainerKind then Spell.openKind(e.spellFilter) return end
     if e.isSpellRef then Spell.open(e.id) return end
     if e.isDeGroup then listItemGroup("de:" .. e.id) return end
     if e.isPoolRow then listItemGroup("pool:" .. e.id) return end
@@ -5358,7 +5401,7 @@ local function sourceRowEnter(row)
     elseif e.isFish then fishTooltip(e)
     elseif e.isSpawnZone then Obj.spawnTooltip(e)
     elseif e.isSubzone then Zone.tooltip(e.id) GameTooltip:AddLine("Click: open it  ·  right-click: map", 0.5, 0.8, 1)
-    elseif e.isTrainSpell or e.npcItem or e.isPoolRow then Npc.rowTooltip(e)
+    elseif e.isTrainSpell or e.npcItem or e.isPoolRow or e.isTrainerKind then Npc.rowTooltip(e)
     elseif e.isItemRef then itemRefTooltip(e)
     elseif e.isDeGroup then
       GameTooltip:SetText(e.name, 1, 1, 1, 1, true)

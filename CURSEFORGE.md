@@ -47,7 +47,7 @@ Quests you have completed get a check mark, quests in your log a grey ?, and que
 
 ### NPCs
 
-Search any NPC by name or by title ("mage trainer"), or pick Vendors, Trainers, Quest givers or Rares & elites to list them nearest first. Each NPC shows its level, location, distance and faction, and tabs for what it **drops**, is **skinned** or **pickpocketed** for, **sells** (with prices and stock), **trains** (every spell with rank, required level and skill, and cost; click one to open it in Spells) and the **quests** it starts, ends or is the objective of (the ones that have you kill it). Click the header to pin it on the map. Click any NPC in another list (a drop source, a vendor, a quest giver) to open it here, or right-click it and pick **Show on map** to pin it instead; click a recipe taught by trainers in Created By to list them, nearest first.
+Search any NPC by name or by title ("mage trainer"), or pick Vendors, Trainers, Quest givers or Rares & elites to list them nearest first. Each NPC shows its level, location, distance and faction, and tabs for what it **drops**, is **skinned** or **pickpocketed** for, **sells** (with prices and stock), **trains** (every spell with rank, required level and skill, and cost; click one to open it in Spells; for trainers new in WoW: Forever, whose spells aren't known, a link to their class's or profession's spells) and the **quests** it starts, ends or is the objective of (the ones that have you kill it). Click the header to pin it on the map. Click any NPC in another list (a drop source, a vendor, a quest giver) to open it here, or right-click it and pick **Show on map** to pin it instead; click a recipe taught by trainers in Created By to list them, nearest first.
 
 ### Zones
 

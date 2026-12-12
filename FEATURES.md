@@ -97,5 +97,8 @@ partly done ones, stay in `IMPROVEMENTS.md`.
 - **Everyday mobs first** (Branch): in Dropped by, World drop and tooltips a rare or a mob with one or
   two spawn points sorts as a tenth of its chance (`DB.SortChance`), and one-spawn mobs say "(1 spawn)";
   option `everydayFirst`.
+- **Forever trainers** (Branch): about 100 trainers new in Forever (Shen'dar Village and others) that
+  have no known spell list count as trainers (Trainers filter, header label, book icon); their Trains tab
+  says so and links to their class's or profession's spells in Spells (`trainer.noList`).
 - **Quest faction markers** (Branch): the Quests sidebar's blue A / red H before the zone in
   every quest list (item, NPC, object, spell and faction Quests tabs, lists, the Chain panel).

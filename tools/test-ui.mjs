@@ -2277,6 +2277,46 @@ do
   F.viewButtons[1]._scripts.OnClick(F.viewButtons[1])
 end
 
+-- 43. trainers without a spell list (new in Forever): under Trainers, a Trains tab that says so, and
+-- a row that lists their kind's spells in Spells
+do
+  local function choose(dd, label)
+    for _ = 1, 40 do if strip(dd._text) == label then return end dd._scripts.OnClick(dd) end
+    fail("filter never reads " .. label .. ": " .. strip(dd._text))
+  end
+  local function results() local out = {} for _, r in ipairs(visibleRows(F.results)) do out[#out + 1] = strip(r.left._text) end return out end
+  UI.OpenNpcs("251991")
+  if not strip(F.header.name._text):find("^Taleen Shimmerthread") or not strip(F.header.info._text):find("Tailoring trainer") then
+    fail("Taleen's header: " .. strip(F.header.name._text) .. " / " .. strip(F.header.info._text))
+  end
+  if not tab("trains") then fail("Taleen has a Trains tab") end
+  clickTab("trains")
+  local rows = visibleRows(F.sources)
+  if #rows ~= 1 or not strip(rows[1].left._text):find("Tailoring trainers teach") or not strip(F.sourceNote._text):find("No spell list") then
+    fail("Taleen's Trains tab: " .. table.concat(rowTexts(), " / ") .. " / " .. strip(F.sourceNote._text))
+  end
+  hover(rows[1])
+  click(rows[1])
+  local SF = F.spellFilters
+  local names = results()
+  if not SF._shown or F.header._shown or strip(SF.kind._text) ~= "Tailoring" or #names < 5 or not strip(SF.count._text):find("spells") then
+    fail("the row lists Tailoring spells: " .. strip(SF.kind._text) .. " " .. #names .. " " .. tostring(names[1]))
+  end
+  for _, n in ipairs(names) do if n:find("^Fireball") then fail("only Tailoring: " .. n) end end
+  F.back._scripts.OnClick(F.back)
+  if not F.npcFilters._shown or not strip(F.header.name._text):find("^Taleen") then fail("Back returns to Taleen") end
+  UI.OpenSpells("")
+  choose(SF.kind, "All spells")
+  -- the NPCs sidebar's Trainers filter lists her
+  UI.OpenNpcs("taleen")
+  choose(F.npcFilters.kind, "Trainers")
+  local found
+  for _, n in ipairs(results()) do if n:find("^Taleen Shimmerthread") then found = true end end
+  if not found then fail("Taleen under Trainers: " .. table.concat(results(), " / ")) end
+  choose(F.npcFilters.kind, "All NPCs")
+  F.viewButtons[1]._scripts.OnClick(F.viewButtons[1])
+end
+
 -- 8. empty recorder message
 R.Reset()
 UI.OpenLoot("")

@@ -207,7 +207,7 @@ for (const r of creatureTemplate.rows) {
   const c = (n) => creatureTemplate.col(r, n);
   const id = c("Entry");
   // flags: 1 friendly to Alliance, 2 friendly to Horde, 4 has an NPC function (vendor/trainer/...)
-  npcs.set(id, { name: c("Name"), sub: c("SubName") || "", min: c("MinLevel"), max: c("MaxLevel"), rank: c("Rank"), spawns: {}, inst: new Set(), zone: 0, type: c("CreatureType"), flags: c("NpcFlags") ? 4 : 0 });
+  npcs.set(id, { name: c("Name"), sub: c("SubName") || "", min: c("MinLevel"), max: c("MaxLevel"), rank: c("Rank"), spawns: {}, inst: new Set(), zone: 0, type: c("CreatureType"), flags: c("NpcFlags") ? 4 : 0, npcFlags: c("NpcFlags") || 0 });
   const lootId = c("LootId");
   if (lootId) {
     sharedLoot.set(lootId, (sharedLoot.get(lootId) || 0) + 1);
@@ -254,7 +254,7 @@ for (const [idStr, r] of Object.entries(corrected.npc.rows)) {
   if (!r.name) continue;
   let n = npcs.get(id);
   if (!n) { // NPC known to QuestieDB but not CMaNGOS (mostly Forever-new)
-    n = { name: r.name, sub: r.subName || "", min: r.minLevel || 0, max: r.maxLevel || 0, rank: r.rank || 0, spawns: {}, inst: new Set(), zone: 0, type: 0, flags: r.npcFlags ? 4 : 0 };
+    n = { name: r.name, sub: r.subName || "", min: r.minLevel || 0, max: r.maxLevel || 0, rank: r.rank || 0, spawns: {}, inst: new Set(), zone: 0, type: 0, flags: r.npcFlags ? 4 : 0, npcFlags: r.npcFlags || 0 };
     npcs.set(id, n); npcQuestieOnly++;
     if (corrected.npc.origin[idStr] === 2) npcForeverNew++;
   } else {
@@ -262,6 +262,7 @@ for (const [idStr, r] of Object.entries(corrected.npc.rows)) {
     if (r.minLevel) n.min = r.minLevel;
     if (r.maxLevel) n.max = r.maxLevel;
     if (r.subName) n.sub = r.subName;
+    if (r.npcFlags != null) n.npcFlags = r.npcFlags;
   }
   applySpawns(n, spawnsOf(r.spawns));
   if (r.zoneID) n.zone = r.zoneID;
@@ -836,8 +837,25 @@ function encodeVendors(itemId) {
 // CMaNGOS npc_trainer rows (per NPC) plus shared npc_trainer_template lists (creature_template.
 // TrainerTemplateId). Rows name the teach spell; spellTeaches gives the spell it teaches. Identical
 // lists are stored once (class trainers of a class share theirs): trainer -> list id.
+// A trainer's kind code from its title ("Tailor", "Druid Trainer", "Expert Engineer"): pets, riding,
+// a class, a profession, else "x" (a plain trainer).
+const TITLE_CLASSES = { warrior: 1, paladin: 2, hunter: 3, rogue: 4, priest: 5, shaman: 7, mage: 8, warlock: 9, druid: 11 };
+const TITLE_PROFESSIONS = [
+  [171, /alchem/], [164, /blacksmith|armorsmith|weaponsmith/], [333, /enchant/], [202, /engineer/],
+  [182, /herbalis/], [165, /leatherwork/], [197, /tailor/], [393, /skinn/], [186, /\bmin(er|ing)\b/],
+  [185, /\bcook|\bchef\b/], [356, /\bfish/], [129, /first aid|\bmedic\b|physician|\bdoctor\b/],
+];
+function trainerKindFromTitle(title) {
+  const t = title.toLowerCase();
+  if (/\bpet trainer\b/.test(t)) return "p";
+  if (/\briding\b/.test(t)) return "m";
+  const cls = /\b(warrior|paladin|hunter|rogue|priest|shaman|mage|warlock|druid)\b/.exec(t);
+  if (cls) return "c" + TITLE_CLASSES[cls[1]];
+  for (const [skill, re] of TITLE_PROFESSIONS) if (re.test(t)) return "t" + skill;
+  return "x";
+}
 const trainerLists = [];          // list id - 1 -> "spell:cost:reqLevel[:skillLine:skillValue];..."
-const npcTrainer = new Map();     // npcId -> { list, kind: "c<classId>" | "t<skillLine>" | "m" | "p" }
+const npcTrainer = new Map();     // npcId -> { list (null: no known list), kind: "c<classId>" | "t<skillLine>" | "m" | "p" | "x" }
 const trainedSpells = new Map();  // spellId -> { name, rank }
 let trainerStats = {};
 {
@@ -895,7 +913,16 @@ let trainerStats = {};
     }
     npcTrainer.set(id, { list, kind });
   }
-  trainerStats = { trainers: npcTrainer.size, trainerLists: trainerLists.length, trainedSpells: trainedSpells.size, trainersSkipped: skippedJunk, trainerSpellsNotInClient: unnamed };
+  // Trainers without a list: NPCs with the trainer flag (npcFlags 16; QuestieDB's value wins, so
+  // Forever-new trainers count) that CMaNGOS teaches nothing for. What they teach lives on the
+  // server, not in the client's tables, so only their kind is kept, read from their title.
+  let unlisted = 0;
+  for (const [id, n] of npcs) {
+    if (npcTrainer.has(id) || !((n.npcFlags || 0) & 16) || /^\[|\(TEMP\)|\bUNUSED\b|\bDNT\b/.test(n.name)) continue;
+    npcTrainer.set(id, { list: null, kind: trainerKindFromTitle(n.sub || "") });
+    unlisted++;
+  }
+  trainerStats = { trainers: npcTrainer.size, trainersWithoutList: unlisted, trainerLists: trainerLists.length, trainedSpells: trainedSpells.size, trainersSkipped: skippedJunk, trainerSpellsNotInClient: unnamed };
 }
 
 // ---------------------------------------------------------------- fishing, containers, disenchanting
