@@ -3,7 +3,7 @@
 A backlog of features, lookups and data Woogle could add. Brainstormed 2026-12-01, after 0.12.0;
 the Filtering (25-46) and Memory (47-54) sections added 2026-12-12.
 Only what is still open is here; what has been built is in `FEATURES.md` (idea numbers are kept,
-so gaps in the numbering are done ideas: 1-7, 9, 17, 23).
+so gaps in the numbering are done ideas: 1-7, 9, 17, 23, 47, 48).
 
 Effort: **S** = a few hours, **M** = about one session, **L** = several sessions.
 
@@ -161,10 +161,8 @@ measured in game; Lua 5.1, 64-bit):
   garbage collector catches up.
 - Saved variables are small (380 KB with sync data).
 
-47. **Memory report** (S, first). `/woogle mem`: Woogle's memory before and after a full garbage
-    collection, and the size of each cache and index. Tells real growth from uncollected garbage.
-48. **Empty the caches** (S, high value). Clear the decode caches a while after the window
-    closes, or make them weak tables so the garbage collector drops entries. Decoding again is cheap.
+The memory report (47) and emptying the caches (48) are built (`FEATURES.md`).
+
 49. **Slimmer search indexes** (S-M, high value). Parallel lists (ids, lowercase names,
     normalized names, has-source flags) instead of a table per entry; no normalized name when it
     equals the lowercase one. About 10-15 MB.
@@ -192,5 +190,5 @@ measured in game; Lua 5.1, 64-bit):
 4. Zone guide, the rest (8): a Drops tab from the loot pools already in the data.
 5. Filtering: How to get it and Minimum quality (25, 26), then Rewards usable by me (33) and
    Trainers by profession (36): small, on data already there. Stats (28) when gear search needs more.
-6. Memory: the report (47) first, then Empty the caches (48), Slimmer search indexes (49) and
-   Release indexes when idle (50); Sparse item fields (52) to lower the figure at login.
+6. Memory: check `/woogle mem` in game, then Slimmer search indexes (49) and Release indexes when
+   idle (50); Sparse item fields (52) to lower the figure at login.

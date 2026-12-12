@@ -5335,6 +5335,7 @@ local function wireWindowEvents()
     refreshSources()
     updateDistances()
   end)
+  frame:HookScript("OnHide", function() UI.ClearCachesLater() end)
   local zoneWatch = CreateFrame("Frame")
   for _, ev in ipairs({ "ZONE_CHANGED", "ZONE_CHANGED_NEW_AREA", "ZONE_CHANGED_INDOORS" }) do zoneWatch:RegisterEvent(ev) end
   zoneWatch:SetScript("OnEvent", function()
@@ -6093,6 +6094,22 @@ end
 
 function UI.ShowItem(id)
   UI.Open(tostring(id))
+end
+
+-- Memory: the decode caches (DB.ClearCaches) are emptied UI.CACHE_CLEAR_DELAY seconds after the
+-- window closes, unless it opens again first, and every UI.CACHE_CLEAR_EVERY seconds while it stays
+-- closed (tooltips fill them too, with or without the window).
+UI.CACHE_CLEAR_DELAY, UI.CACHE_CLEAR_EVERY, UI.cacheClearToken = 60, 600, 0
+function UI.IsShown() return frame ~= nil and frame:IsShown() end
+function UI.ClearCachesLater()
+  UI.cacheClearToken = UI.cacheClearToken + 1
+  local token = UI.cacheClearToken
+  C_Timer.After(UI.CACHE_CLEAR_DELAY, function()
+    if token == UI.cacheClearToken and not UI.IsShown() then DB.ClearCaches() end
+  end)
+end
+if C_Timer and C_Timer.NewTicker then
+  C_Timer.NewTicker(UI.CACHE_CLEAR_EVERY, function() if not UI.IsShown() then DB.ClearCaches() end end)
 end
 
 -- Shift-clicking an item while the search box has focus searches it in the Items view.

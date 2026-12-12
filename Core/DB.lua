@@ -2535,3 +2535,43 @@ function DB.UnlistedNote(more, shown)
   local min = tonumber(p.minChance) or 0.05
   return string.format("+%d more under %s%% not listed", more, (string.format("%.2f", min):gsub("0+$", ""):gsub("%.$", "")))
 end
+
+---------------------------------------------------------------- memory
+-- The decode caches fill as lookups run and never shrink on their own (a long session can decode
+-- most NPCs' spawn points and many items' sources). Everything in them is derived from the data,
+-- so emptying them only costs decoding again. The window does it a while after it closes
+-- (UI/Window.lua); /woogle mem reports them. Lists already handed out stay valid (new lookups
+-- get new copies). The indexes (zones, chains, search) are kept: rebuilding them costs more.
+function DB.ClearCaches()
+  sourceCache, spawnCache, countedCache, vendorCache = {}, {}, {}, {}
+  poolCache, poolSourceCache, poolPerKill = {}, {}, {}
+  npcSortKeys, npcRepCache = {}, {}
+  questZones, entityZones = { ["end"] = {}, objective = {} }, nil
+end
+
+local function countKeys(t)
+  if type(t) ~= "table" then return nil end
+  local n = 0
+  for _ in pairs(t) do n = n + 1 end
+  return n
+end
+-- For /woogle mem: { { name, entries }, ... } for the caches, and for the indexes (entries nil:
+-- not built yet)
+function DB.MemoryStats()
+  local caches = {
+    { "spawns", countKeys(spawnCache) }, { "drop sources", countKeys(sourceCache) },
+    { "containers & disenchant", countKeys(countedCache) }, { "vendors", countKeys(vendorCache) },
+    { "loot pools", countKeys(poolCache) }, { "world-drop sources", countKeys(poolSourceCache) },
+    { "NPC sort keys", countKeys(npcSortKeys) }, { "kill reputation", countKeys(npcRepCache) },
+    { "quest zones", countKeys(questZones["end"]) + countKeys(questZones.objective) },
+  }
+  local indexes = {
+    { "zones", zoneIdx and #zoneIdx.list }, { "NPC and object zones", entityZones and countKeys(entityZones.n) },
+    { "quest chains", chainIndex and countKeys(chainIndex.after) },
+    { "quest objectives", objectiveIndex and (countKeys(objectiveIndex.npc) + countKeys(objectiveIndex.object)) },
+    { "objects", objectList and #objectList.list }, { "spells", spellList and #spellList.list },
+    { "factions", factionIdx and #factionIdx.list }, { "trainer lists", countKeys(npcsByTrainerList) },
+    { "other players' items", peerIdx and countKeys(peerIdx.itemNames) },
+  }
+  return caches, indexes
+end

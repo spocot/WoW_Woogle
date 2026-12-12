@@ -72,6 +72,11 @@ end
 
 function Search.Invalidate() index, byName, npcIndex = nil, nil, nil end
 
+-- For /woogle mem: { { name, entries }, ... } (entries nil: not built yet)
+function Search.MemoryStats()
+  return { { "item search", index and #index }, { "NPC search", npcIndex and #npcIndex } }
+end
+
 local function nameOf(id)
   local item = ns.DB.GetItem(id)
   return item and item.name

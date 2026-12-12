@@ -2369,6 +2369,31 @@ do
   UnitLevel, UnitClass = nil, nil
 end
 
+-- 45. closing the window empties the decode caches (after UI.CACHE_CLEAR_DELAY; the mock timer
+-- runs at once), unless the window is open again by then
+do
+  local DB = Woogle.DB
+  local function spawns() for _, c in ipairs((DB.MemoryStats())) do if c[1] == "spawns" then return c[2] end end end
+  UI.Open("2589")
+  clickTab("drops")
+  if (spawns() or 0) == 0 then fail("Dropped by decodes spawns") end
+  local realAfter = C_Timer.After
+  local pending
+  C_Timer.After = function(_, fn) pending = fn end
+  F:Hide() F._scripts.OnHide(F)
+  F:Show()
+  pending()
+  if (spawns() or 0) == 0 then fail("open again before the delay: caches kept") end
+  F:Hide() F._scripts.OnHide(F)
+  pending()
+  if spawns() ~= 0 then fail("closed: caches emptied: " .. tostring(spawns())) end
+  C_Timer.After = realAfter
+  F:Show()
+  UI.Open("2589")
+  clickTab("drops")
+  if #visibleRows(F.sources) < 5 then fail("after emptying, Dropped by still lists mobs") end
+end
+
 -- 8. empty recorder message
 R.Reset()
 UI.OpenLoot("")

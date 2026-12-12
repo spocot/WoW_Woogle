@@ -11,6 +11,7 @@
 -- /woogle tracker                               shows or hides the list tracker (UI/Tracker.lua)
 -- /woogle add <item or quest link, item id or name>  puts it on your active list
 -- /woogle stats                               data counts
+-- /woogle mem [clear]                         memory use, caches and indexes (clear: empty the caches)
 local ADDON, ns = ...
 local DB, Search = ns.DB, ns.Search
 
@@ -302,10 +303,44 @@ local function addCommand(arg)
   msg(string.format(added and "added %s to %s" or "%s is already on %s", thing.name, l.name))
 end
 
+-- /woogle mem [clear]: Woogle's memory now and after a full garbage collection (what is really in
+-- use; the rest was garbage waiting to be collected), the decode caches and indexes built so far;
+-- "clear" empties the caches first (DB.ClearCaches), as closing the window does after a while.
+local function addonMemory()
+  local update = UpdateAddOnMemoryUsage or (C_AddOns and C_AddOns.UpdateAddOnMemoryUsage)
+  local get = GetAddOnMemoryUsage or (C_AddOns and C_AddOns.GetAddOnMemoryUsage)
+  if update and get then
+    local ok = pcall(update)
+    local okGet, kb = pcall(get, ADDON)
+    if ok and okGet and type(kb) == "number" then return kb, "Woogle" end
+  end
+  local ok, kb = pcall(collectgarbage, "count") -- (KB) without the client's per-addon count
+  return ok and kb or nil, "all addons"
+end
+local function fmtMB(kb) return kb and string.format("%.1f MB", kb / 1024) or "unknown" end
+local function statLine(list)
+  local parts = {}
+  for _, s in ipairs(list) do if s[2] and s[2] > 0 then parts[#parts + 1] = s[1] .. " " .. s[2] end end
+  return #parts > 0 and table.concat(parts, ", ") or "none"
+end
+local function memCommand(arg)
+  local before, who = addonMemory()
+  if arg == "clear" then DB.ClearCaches() end
+  pcall(collectgarbage, "collect")
+  local after = addonMemory()
+  msg(string.format("%s memory %s, %s after a full garbage collection%s", who, fmtMB(before), fmtMB(after),
+    arg == "clear" and " (caches emptied first)" or ""))
+  local caches, indexes = DB.MemoryStats()
+  for _, s in ipairs(Search.MemoryStats()) do indexes[#indexes + 1] = s end
+  msg("caches (entries): " .. statLine(caches))
+  msg("indexes built: " .. statLine(indexes))
+  if arg ~= "clear" then msg("/woogle mem clear empties the caches (closing the window does that after a minute)") end
+end
+
 local function handler(input)
   input = (input or ""):gsub("^%s+", ""):gsub("%s+$", "")
   if input == "help" then
-    msg("usage: /woogle <text> searches everything (items, quests, NPCs, spells, objects, zones, lists)  |  /woogle lucky <text> opens the top result  |  /woogle item <name|link|id> opens Items  |  /woogle loot [mob] opens My Loot  |  /woogle quest <name> opens Quests  |  /woogle npc <name> opens NPCs  |  /woogle zone [name] opens Zones (your zone without a name)  |  /woogle object [name] opens Objects (chests, herbs, veins)  |  /woogle spell [name] opens Spells  |  /woogle rep [faction] opens Factions (where to gain reputation)  |/woogle lists opens your lists  |  /woogle tracker shows or hides the list tracker  |  /woogle add <link> puts an item, quest or spell on your active list  |  /woogle chat <query> or chat quest <name> prints to chat  |  /woogle stats  |  /woogle recorder  |  /woogle minimap shows or hides the minimap button  |  /woogle reset restores the window's default size and position  |  /woogle options opens the options  |  /woogle sync shows what other players shared")
+    msg("usage: /woogle <text> searches everything (items, quests, NPCs, spells, objects, zones, lists)  |  /woogle lucky <text> opens the top result  |  /woogle item <name|link|id> opens Items  |  /woogle loot [mob] opens My Loot  |  /woogle quest <name> opens Quests  |  /woogle npc <name> opens NPCs  |  /woogle zone [name] opens Zones (your zone without a name)  |  /woogle object [name] opens Objects (chests, herbs, veins)  |  /woogle spell [name] opens Spells  |  /woogle rep [faction] opens Factions (where to gain reputation)  |/woogle lists opens your lists  |  /woogle tracker shows or hides the list tracker  |  /woogle add <link> puts an item, quest or spell on your active list  |  /woogle chat <query> or chat quest <name> prints to chat  |  /woogle stats  |  /woogle mem [clear] shows (or frees) memory use  |  /woogle recorder  |  /woogle minimap shows or hides the minimap button  |  /woogle reset restores the window's default size and position  |  /woogle options opens the options  |  /woogle sync shows what other players shared")
     return
   end
   local syncArgs = input:match("^sync%s*(.*)$")
@@ -419,6 +454,8 @@ local function handler(input)
     elseif questQuery ~= "" then questCommand(questQuery) end
     return
   end
+  local memArg = input:match("^mem%s*(.*)$")
+  if memArg and (memArg == "" or memArg == "clear") then memCommand(memArg) return end
   local recArgs = input:match("^recorder%s*(.*)$")
   if recArgs then
     recorderCommand((recArgs:gsub("%s+$", "")))

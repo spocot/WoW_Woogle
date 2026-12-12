@@ -97,6 +97,10 @@ partly done ones, stay in `IMPROVEMENTS.md`.
 - **Everyday mobs first** (Branch): in Dropped by, World drop and tooltips a rare or a mob with one or
   two spawn points sorts as a tenth of its chance (`DB.SortChance`), and one-spawn mobs say "(1 spawn)";
   option `everydayFirst`.
+- **Memory report and cache emptying** (Branch, ideas 47-48): `/woogle mem [clear]` shows Woogle's
+  memory before and after a full garbage collection, the decode caches and the indexes built
+  (`DB.MemoryStats`, `Search.MemoryStats`); the decode caches (`DB.ClearCaches`) are emptied a
+  minute after the window closes and every ten minutes while it stays closed.
 - **Item filters** (Branch): the Items sidebar filters by slot or weapon type, armor type, My level
   and My class (item fields 27 slot, 28 class mask; `DB.ItemMatches`, `DB.ItemUsableBy`); a slot with
   no text lists every item of it with a known source, highest required level first (`DB.FilterItems`).

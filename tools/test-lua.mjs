@@ -1129,6 +1129,29 @@ end
 local helms = Woogle.Search.Find("helm", 60, function(id) return DB.ItemMatches(id, { classId = 8, slot = "head" }) end)
 check(#helms > 5, "mage helms: " .. #helms)
 for _, r in ipairs(helms) do local it = DB.GetItem(r.id) check(it.slot == 1 and (it.class ~= 4 or (it.subclass < 2 or it.subclass > 4)), "a mage helm is no leather, mail or plate: " .. r.name) end
+-- memory: the decode caches empty (DB.ClearCaches) and fill again; /woogle mem reports them
+DB.GetNpc(448) DB.GetSources(2589, "drops") DB.GetSources(12334, "drops")
+local function cacheCount(name)
+  local caches = DB.MemoryStats()
+  for _, c in ipairs(caches) do if c[1] == name then return c[2] end end
+end
+check((cacheCount("spawns") or 0) > 0 and (cacheCount("drop sources") or 0) > 0, "lookups fill the caches")
+local linenBefore = #DB.GetSources(2589, "drops")
+DB.ClearCaches()
+check(cacheCount("spawns") == 0 and cacheCount("drop sources") == 0 and cacheCount("NPC sort keys") == 0, "ClearCaches empties them")
+check(#DB.GetSources(2589, "drops") == linenBefore and DB.GetNpc(448).spawns and next(DB.GetNpc(448).spawns), "after clearing, lookups decode again")
+check(DB.SortSources(DB.GetSources(12334, "drops"))[1].id ~= 10198, "sort keys rebuilt: everyday mobs still first")
+do
+  local said, real = {}, DEFAULT_CHAT_FRAME.AddMessage
+  DEFAULT_CHAT_FRAME.AddMessage = function(_, t) said[#said + 1] = t end
+  SlashCmdList.WOOGLE("mem")
+  SlashCmdList.WOOGLE("mem clear")
+  DEFAULT_CHAT_FRAME.AddMessage = real
+  local all = table.concat(said, " / ")
+  check(#said == 7 and all:find("after a full garbage collection", 1, true) and all:find("caches %(entries%): [%a ]+ %d")
+    and all:find("indexes built:", 1, true) and all:find("(caches emptied first)", 1, true), "/woogle mem: " .. all)
+  check(said[6]:find("caches %(entries%): none"), "/woogle mem clear: caches empty: " .. said[6])
+end
 -- reputation: per kill (NPC field 15) and per quest, by faction
 local wf = DB.GetNpcRep(7440)
 check(#wf == 1 and wf[1].faction == 576 and wf[1].name == "Timbermaw Hold" and wf[1].value == 5 and wf[1].max == 6 and wf[1].maxName == "Honored",
