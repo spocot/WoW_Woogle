@@ -1,11 +1,67 @@
 # Improvement ideas
 
 A backlog of features, lookups and data Woogle could add. Brainstormed 2026-12-01, after 0.12.0;
-the Filtering (25-46) and Memory (47-54) sections added 2026-12-12.
+the Filtering (25-46), Memory (47-54) and More to look up (55-62) sections added 2026-12-12.
 Only what is still open is here; what has been built is in `FEATURES.md` (idea numbers are kept,
 so gaps in the numbering are done ideas: 1-7, 9, 17, 23, 47, 48).
 
 Effort: **S** = a few hours, **M** = about one session, **L** = several sessions.
+
+## Suggested order of implementation
+
+Every open idea, in the order to build them (2026-12-12). The reasoning: cheap wins on data
+already bundled first; memory work before anything that adds data (each new field or table adds to
+the 70-90 MB); then what a player asks most ("what can I do now", "what can I use"); new data
+sources after the side tables of 52 are there to hold them; recorder work, big changes and
+add-ons last. Within a phase, top to bottom. Move an idea up when players ask for it.
+
+**Phase 1: quick wins** (all S, data already bundled)
+1. How to get it (25) and Minimum quality (26): the Items filters players will reach for next.
+2. Trainers by class or profession (36), Kind (34), Friendly to me, level range, rank (39).
+3. Filters at a glance, the "Clear filters" line (46, first part): five Items filters are easy to forget.
+4. Class quests (60): a new guide from quest data already there.
+5. Pin a whole quest (12) and Recipe sources in tooltips (16).
+6. Minimum corpses (43).
+
+**Phase 2: memory groundwork** (measure with `/woogle mem` in game before and after each)
+7. Slimmer search indexes (49) and Release indexes when idle (50): the biggest saving, small changes.
+8. Sparse item fields in side tables (52): lowers the figure at login, and gives new item data
+   (stats, sets, reputation requirements) a place that costs only the items that have it.
+9. Lighter spawn decoding (51) and Fewer short-lived tables (53).
+
+**Phase 3: what can I do, what can I use**
+10. Available to me (11), then Rewards usable by me (33): together, "quests for me with an
+    upgrade for me".
+11. Record rewards and givers for Forever-new quests (13): the only fix for Forever quests missing
+    from all open data; needs in-game testing.
+12. Level window (27), Non-gear categories (29), Gives reputation with a faction (35).
+13. Spells: not learned yet, learnable now (44).
+14. Reputation rewards (58): one Classic column plus the vendor data already bundled.
+
+**Phase 4: new things to look up** (new data, in the side tables of 52)
+15. Hunter pets (55).
+16. Dungeon and raid loot by boss (57), with Zone guide, the rest (8): the same loot data, per boss
+    and per zone.
+17. Item sets (56).
+18. Mob details (62): creature type, abilities, immunities, respawn times.
+19. World event calendar (59).
+20. Services (37) and Flight masters (10): "nearest repair", "nearest flight point".
+
+**Phase 5: gear and professions in depth**
+21. Stats (28), then Sort the browse list (31) and Near me (32).
+22. Recipes I can learn (30) and Objects: gatherable at my skill (45).
+23. Shopping list (14), then What a vendor sells (38).
+24. Leveling path (15).
+
+**Phase 6: My Loot and sharing**
+25. Zone (40), Contains an item (41), Rate differs from Classic (42).
+26. Shared drop rates, the export (21), and Lists, sharing over sync (24).
+
+**Phase 7: big changes and extras**
+27. Load rarely used data on demand (54), then Full-text search (61) on top of it.
+28. Filters at a glance, the rest (46): filter words in the search box, saved presets.
+29. Farm tracker (18), TomTom waypoints (19), Minimap pins (20).
+30. Localization (22).
 
 ## Data already available
 
@@ -17,6 +73,9 @@ The CMaNGOS classic-db dump that `tools/fetch.mjs` downloads has tables Woogle d
 | `creature_template_spells` | 2,350 | Mob abilities (possible mob detail) |
 
 `item_template` also has `RequiredReputationFaction`, `startquest`, `Material` and `BagFamily`.
+For the ideas in More to look up (55-62): `page_text`, `npc_text`, `gossip_menu` (texts),
+`creature_template` `Family` / `CreatureTypeFlags` / immunity masks, `creature`
+`spawntimesecsmin` / `spawntimesecsmax`, `item_template` `itemset`, `PageText`, `description`.
 Flight paths would come from wago.tools (`TaxiNodes`, `TaxiPath`) for the Forever build.
 
 ## Places and NPCs
@@ -182,13 +241,43 @@ The memory report (47) and emptying the caches (48) are built (`FEATURES.md`).
     lists and quest objective texts in a LoadOnDemand data addon loaded when a view needs it.
     Changes packaging (`.pkgmeta`, a second folder on CurseForge).
 
-## Suggested order
+## More to look up
 
-1. Available to me (11): the biggest new reason to open the Quests view.
-2. Pin a whole quest (12) and Recipe sources (16): small, and fill gaps in views used every day.
-3. Shopping list (14): reuses lists, goals and the tracker.
-4. Zone guide, the rest (8): a Drops tab from the loot pools already in the data.
-5. Filtering: How to get it and Minimum quality (25, 26), then Rewards usable by me (33) and
-   Trainers by profession (36): small, on data already there. Stats (28) when gear search needs more.
-6. Memory: check `/woogle mem` in game, then Slimmer search indexes (49) and Release indexes when
-   idle (50); Sparse item fields (52) to lower the figure at login.
+New things to find and read about, for "a search engine for WoW: Forever". "Classic data" is
+the CMaNGOS classic-db dump `tools/fetch.mjs` already downloads; "client data" is the Forever
+client's tables on wago.tools.
+
+55. **Hunter pets** (M, high value). Tameable beasts by family (Cat, Wolf, Raptor, ...), level and
+    zone, nearest first, and the pet abilities each one teaches when tamed ("Bite (Rank 3): tame a
+    Savannah Prowler"). Classic data: `creature_template` `Family`, `CreatureTypeFlags` (tameable),
+    `creature_template_spells` (what a beast knows). Neither the game nor Questie answers this.
+56. **Item sets** (M). A set page: every piece, where each comes from, the set bonuses, which
+    pieces you have (`GetItemCount`): "Dreadmist Raiment: 8 pieces, 3 owned". Classic data:
+    `item_template` `itemset`; set names and bonuses from the client's `ItemSet` table (not fetched
+    yet).
+57. **Dungeon and raid loot by boss** (M). Each boss of an instance with its drops and chances,
+    plus what you need to get in or start it: keys, opening quests and chains, level range,
+    entrance. Uses which mobs are inside which instance and what they drop (both in the data).
+    Idea 8's Drops tab is the general zone version; this is per boss, plus keys and opening quests.
+58. **Reputation rewards** (S-M). A Rewards tab in the Factions view: what the faction's vendors
+    sell at Friendly, Honored, Revered and Exalted, with prices, and what your standing unlocks.
+    Classic data: `item_template` `RequiredReputationFaction` / `RequiredReputationRank`, with the
+    vendor data already bundled.
+59. **World event calendar** (S-M). An Events page: what is on now, what is next and when, how
+    long it lasts, and each event's quests, NPCs, items and vendors. Classic data: `game_event`
+    start, `occurence`, `length` (Forever's dates may differ: say they are Classic's). Event
+    membership of NPCs, objects, quests and items is already bundled.
+60. **Class quests** (S). Per class, the quests only your class can do, as chains in level order:
+    warlock demons, druid forms, the paladin and shaman class quests, the warrior Whirlwind axe.
+    Quest rows already carry class restrictions and chain links; the quest graph can draw them.
+61. **Full-text search** (M). Search the words inside the game's texts, not just names: quest
+    descriptions and objectives, item descriptions (the italic line), books, letters and plaques
+    (`page_text`, `item_template` `PageText`), NPC dialogue (`npc_text`, `gossip_menu`). "Who
+    mentions Mankrik's wife"; read a book's pages from its item. Item descriptions are also in the
+    client's `ItemSparse` (`Description_lang`). A lot of text: suits load on demand (54).
+62. **Mob details** (S-M). Creature type (Beast, Humanoid, Undead, ...: whether it can be skinned
+    or pickpocketed), the spells it casts, what it is immune to (stuns, fears, fire, ...), and its
+    respawn time ("respawns in 5 min"; a rare: "2-8 h"). Classic data: `creature_template`
+    `CreatureType`, `MechanicImmuneMask`, `SchoolImmuneMask`, `creature_template_spells`;
+    `creature` `spawntimesecsmin` / `spawntimesecsmax`. Respawn windows help rare hunting and
+    farming, and fit Everyday mobs first.
