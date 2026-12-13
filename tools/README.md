@@ -7,15 +7,22 @@ and the `fengari` dev dependency (`npm install` once).
 node fetch.mjs        # downloads inputs into .cache/
 node extract.mjs      # streams the CMaNGOS SQL dump -> .cache/extract/*.json         (~1 s)
 node corrections.mjs  # QuestieDB Forever quests/NPCs/objects + corrections -> .cache/corrected.json (~13 s)
-node build.mjs        # resolves loot, spawns, recipes, quests -> ../Data/*.lua + Data.xml (~1 s)
+node att.mjs          # AllTheThings' Forever vendor items (vendor, cost, reputation) -> .cache/att.json (~2 s)
+node build.mjs        # resolves loot, spawns, recipes, quests -> ../Data/*.lua + Data.xml (~3 s)
 node validate.mjs     # parses the output back and checks known facts
 node analyze.mjs      # optional statistics / spot checks (pass item ids as args)
 ```
 
-`npm run all` runs the five steps in order, reusing cached downloads. `npm run refresh` does the same
+`npm run all` runs the six steps in order, reusing cached downloads. `npm run refresh` does the same
 after re-downloading every input (`fetch.mjs --force`), to pick up new CMaNGOS and QuestieDB data;
-the wago.tools tables stay pinned to `FOREVER_BUILD`. Then `git diff --ignore-cr-at-eol --stat ../Data/`
+the wago.tools tables stay pinned to `FOREVER_BUILD` and AllTheThings to `ATT_TAG` (both in
+`fetch.mjs`: raise them for a new client build or ATT release; wago.tools lists the builds, and the
+game's `.build.info` says which one is installed). Then `git diff --ignore-cr-at-eol --stat ../Data/`
 shows what changed (only `Meta.lua`'s timestamp means nothing did).
+
+`att.mjs` runs AllTheThings' database files the same way, against stub constructors that only
+record their arguments, and keeps an item with a cost or a reputation requirement under an NPC as
+that NPC's vendor item.
 
 `corrections.mjs` runs QuestieDB's own Forever correction files (generated delta-base, player
 traces, quest relation traces, authored fixes) and its own `TablePatch` merge module inside

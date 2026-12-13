@@ -12,6 +12,10 @@ player-facing summary is `RELEASE_NOTES.md`.
 
 ### 2026-12-13
 
+- **Rewards columns**: the Factions Rewards tab widens Standing and Price (`UI.COL_MODE`; other
+  tabs keep `COL`'s widths), and Price shows item and currency costs, not only gold.
+- **Quests filters**: in All quests, the Kind dropdown sits beside the scope dropdown and "Only
+  next in chain" at the bottom right, across from the count.
 - **Data refresh**: every input downloaded again (`npm run refresh`), on the Forever client build
   1.60.1.71346 (was 1.60.1.71309): 16 more Forever quests, 7 more NPCs and objects, 35 more items
   with a source. QuestieDB no longer marks the Craftsman's Writ quests repeatable (150 quests),

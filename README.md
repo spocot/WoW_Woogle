@@ -16,8 +16,10 @@ sells it, which quests need or reward it, where every spawn is, and what you hav
   level and your class, or browse a slot with no search ("every wand I can use").
 - **Quests**: objectives, givers, rewards, the whole chain and a graph of every linked quest; your
   quest log grouped by zone; class quests; pin a whole quest on the map.
-- **NPCs, objects, spells, zones and factions**: what an NPC drops, sells or trains; every chest,
-  herb and vein; every trainer spell and recipe; everything in a zone; where to gain reputation.
+- **NPCs, objects, spells, zones and factions**: what an NPC drops, sells or trains (trainers by
+  class or profession, mobs at your level); every chest, herb and vein; every trainer spell and
+  recipe; everything in a zone; where to gain reputation and what each standing lets you buy, with
+  prices in gold, items or currency.
 - **Lists** of items, quests, NPCs, objects and spells, with goals, a tracker while you play,
   map pins and sharing as text.
 - **Your own data**: a loot and vendor recorder (My Loot) whose rates replace Classic's once you

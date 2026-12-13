@@ -1,7 +1,7 @@
 # Improvement ideas
 
 A backlog of features, lookups and data Woogle could add. Brainstormed 2026-12-01, after 0.12.0;
-the Filtering (25-46), Memory (47-54) and More to look up (55-62) sections added 2026-12-12.
+the Filtering (25-46), Memory (47-54) and More to look up (55-62) sections added 2026-12-12, Data quality (63-64) on 2026-12-13.
 Only what is still open is here; what has been built is in `FEATURES.md` (idea numbers are kept,
 so gaps in the numbering are done ideas: 1-7, 9, 12, 16, 17, 23, 25, 26, 34, 36, 39, 43, 47, 48, 58, 60).
 
@@ -46,6 +46,7 @@ add-ons last. Within a phase, top to bottom. Move an idea up when players ask fo
 18. Mob details (62): creature type, abilities, immunities, respawn times.
 19. World event calendar (59).
 20. Services (37) and Flight masters (10): "nearest repair", "nearest flight point".
+20b. Prices per vendor (63) and Source disagreements (64): before more vendor data arrives.
 
 **Phase 5: gear and professions in depth**
 21. Stats (28), then Sort the browse list (31) and Near me (32).
@@ -261,3 +262,20 @@ client's tables on wago.tools.
     `CreatureType`, `MechanicImmuneMask`, `SchoolImmuneMask`, `creature_template_spells`;
     `creature` `spawntimesecsmin` / `spawntimesecsmax`. Respawn windows help rare hunting and
     farming, and fit Everyday mobs first.
+
+## Data quality
+
+Gaps found while adding AllTheThings' vendor data and refreshing every source (2026-12-13).
+
+63. **Prices per vendor** (S-M, build change). A gold price and an item or currency cost are
+    stored once per item (item field 17, `Data/VendorCosts.lua`), so every vendor of an item shows
+    the same price. True today (none of the 75 items with a cost has a vendor from another source),
+    but an item sold for gold by one vendor and for tokens by another would show tokens at both.
+    Move the cost into the vendor token of item field 16 (or key `VendorCosts.lua` by item and NPC).
+64. **Source disagreements** (M). Sources are merged in a fixed order and the first wins (vendors
+    are a union; prices, costs and reputation requirements are filled only where missing); nothing
+    checks one source against another. A `validate.mjs` report of disagreements (a different
+    reputation requirement or price in two sources) would show where one is wrong. Example after
+    the refresh: QuestieDB no longer marks the 150 Forever Craftsman's Writs repeatable; if they
+    are, a small corrections file of Woogle's own (applied last in `build.mjs`) could keep the flag
+    until QuestieDB fixes it.
