@@ -652,13 +652,14 @@ function DB.GetVendors(itemId)
   local r = rec()
   local out, byId, hidden = {}, {}, 0
   local price, stack = row and row[17] or 0, row and row[18] or nil
+  local bundledCost = DB.ParseVendorCost(data.vendorCosts and data.vendorCosts[itemId])
   for _, b in ipairs(decodeVendors(row and row[16]) or {}) do
     local limited = b.max > 0
     if not limited and r and r.VendorState(b.id, itemId) == "missing" then
       hidden = hidden + 1
     else
       local e = { id = b.id, price = price, classicPrice = price, stack = stack, limited = limited,
-                  maxCount = limited and b.max or nil, restock = limited and b.restock or nil,
+                  maxCount = limited and b.max or nil, restock = limited and b.restock or nil, cost = bundledCost,
                   requirement = b.cond and (data.vendorConds[b.cond] or "has a requirement") or nil }
       out[#out + 1] = e
       byId[b.id] = e
@@ -1492,13 +1493,35 @@ function DB.DescribePaid(v)
     v.paidStanding and (" at " .. v.paidStanding) or "", v.discountPct and (" (-" .. v.discountPct .. "%)") or "")
 end
 
+-- What an item costs besides gold (Data/VendorCosts.lua): "i:itemId:n,c:currencyId:n"
+-- -> { { kind = "item"|"currency", id =, n = }, ... }, or nil
+function DB.ParseVendorCost(str)
+  if not str then return nil end
+  local out = {}
+  for k, id, n in gmatch(str, "([ic]):(%d+):(%d+)") do
+    out[#out + 1] = { kind = k == "i" and "item" or "currency", id = tonumber(id), n = tonumber(n) }
+  end
+  return #out > 0 and out or nil
+end
+
+-- A currency's name from the client ("Darkmoon Prize Ticket"), or nil
+function DB.CurrencyName(id)
+  if not (C_CurrencyInfo and C_CurrencyInfo.GetCurrencyInfo) then return nil end
+  local ok, info = pcall(C_CurrencyInfo.GetCurrencyInfo, id)
+  local name = ok and type(info) == "table" and info.name or nil
+  if type(issecretvalue) == "function" and issecretvalue(name) then return nil end
+  if type(name) ~= "string" or name == "" then return nil end
+  return name
+end
+
 -- A vendor entry's full price: money plus any item/currency cost ("2 Mark of Honor").
 function DB.FormatVendorPrice(v)
   local parts = {}
   if (v.price or 0) > 0 or not v.cost then parts[1] = DB.FormatMoney(v.price) end
   for _, c in ipairs(v.cost or {}) do
     local name = c.name
-    if c.kind == "item" then local it = DB.GetItem(c.id) name = it and it.name or name end
+    if c.kind == "item" then local it = DB.GetItem(c.id) name = it and it.name or name
+    elseif not name then name = DB.CurrencyName(c.id) end
     parts[#parts + 1] = (c.n or 1) .. " " .. (name or (c.kind .. " " .. tostring(c.id)))
   end
   return table.concat(parts, " + ")

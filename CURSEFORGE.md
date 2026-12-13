@@ -24,7 +24,7 @@ Search by name, any part of a word (`thick clam` finds *Thick-shelled Clam*), an
 - **Fished**: the zones and subzones where it is fished, with chances. Click one to open its map.
 - **Found in** and **Contents**: which clams, lockboxes and sacks hold an item, and what opening a container gives (with stack sizes).
 - **Disenchants** and **Disenchanted from**: the enchanting materials an item gives, and which groups of items give a material.
-- **Sold by**: every vendor with price, distance, limited stock and restock time, plus any reputation, quest or world event requirement. The nearest vendors of your faction come first.
+- **Sold by**: every vendor with price (gold, or items and currencies such as badges and tickets), distance, limited stock and restock time, plus any reputation, quest or world event requirement. The nearest vendors of your faction come first.
 - **Created By** and **Used In**: the recipes that make the item and the recipes it is a reagent for, with profession and skill level. A recipe's tooltip says where to get the recipe item itself (vendors, with limited stock marked, the most likely drops, quests).
 - **Quests**: quests the item starts, is needed for, or is a reward of.
 
@@ -65,7 +65,7 @@ Every spell trainers teach and every profession recipe, searchable by name: pick
 
 ### Factions
 
-Where to gain reputation: every faction you can gain or lose standing with, and your own standing with each. Pick one to see the **mobs** that give reputation when you kill them (how much per kill, and the standing where it stops counting; your side's only, nearest or best first) and the **quests** that reward it, and its **rewards**: every item that needs a standing with it (recipes, gear, mounts, tabards), from Friendly to Exalted, with the vendor that sells each and its price, the ones your standing already allows ticked. Many of WoW: Forever's own factions only gate their rewards at the vendor, so those appear once you (or a player sharing with you) have opened that vendor: Woogle reads "Requires ... - Honored" from the vendor's item tooltips. An item's own page says which standing it needs. Mob tooltips show what a kill gives or costs ("+5 Timbermaw Hold, up to Honored", grey once you are past it), and so does an NPC's page. Click the header for your reputation panel. `/woogle rep [faction]` opens it.
+Where to gain reputation: every faction you can gain or lose standing with, and your own standing with each. Pick one to see the **mobs** that give reputation when you kill them (how much per kill, and the standing where it stops counting; your side's only, nearest or best first) and the **quests** that reward it, and its **rewards**: every item that needs a standing with it (recipes, gear, mounts, tabards), from Friendly to Exalted, with the vendor that sells each and its price, the ones your standing already allows ticked. Many of WoW: Forever's own factions only gate their rewards at the vendor; those come from AllTheThings' data, and anything still missing appears once you (or a player sharing with you) have opened that vendor: Woogle reads "Requires ... - Honored" from the vendor's item tooltips. An item's own page says which standing it needs. Mob tooltips show what a kill gives or costs ("+5 Timbermaw Hold, up to Honored", grey once you are past it), and so does an NPC's page. Click the header for your reputation panel. `/woogle rep [faction]` opens it.
 
 ### Lists
 
@@ -122,7 +122,7 @@ The minimap button opens Woogle (left-click) or Woogle's options (right-click) a
 
 ### Data sources
 
-Drop, fishing, container and disenchanting rates, vendors, trainers, reputation per kill, world events and Classic quest data come from [CMaNGOS classic-db](https://github.com/cmangos/classic-db) (GPLv3). Forever spawns, quests and NPCs, and who drops, sells or rewards Forever items, come from [QuestieDB](https://github.com/Questie/QuestieDB). Item, map, subzone and recipe data comes from the WoW: Forever client via [wago.tools](https://wago.tools). Drop chances are Classic server data and may differ in Forever; Forever sources with no known chance show "?" until you (or players sharing with you) loot them. Your own recorded rates show in blue.
+Drop, fishing, container and disenchanting rates, vendors, trainers, reputation per kill, world events and Classic quest data come from [CMaNGOS classic-db](https://github.com/cmangos/classic-db) (GPLv3). Forever spawns, quests and NPCs, and who drops, sells or rewards Forever items, come from [QuestieDB](https://github.com/Questie/QuestieDB). Item, map, subzone and recipe data comes from the WoW: Forever client via [wago.tools](https://wago.tools). Forever vendors, item costs and reputation requirements the open data lacks come from [AllTheThings](https://github.com/ATTWoWAddon/AllTheThings) (MIT). Drop chances are Classic server data and may differ in Forever; Forever sources with no known chance show "?" until you (or players sharing with you) loot them. Your own recorded rates show in blue.
 
 Woogle is free software under the GNU GPL v3.
 

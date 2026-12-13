@@ -80,6 +80,19 @@ const factions = new Map(), repRewards = new Map();
   check(bad === 0 && total > 400 && repRewards.size > 20, `reputation rewards: ${total} items in ${repRewards.size} factions, ${bad} bad`);
   check(/(^|;)13484:4(;|$)/.test(String(repRewards.get(576) || "")), "Recipe: Transmute Earth to Water (13484) needs Friendly with Timbermaw Hold (576)");
   check(factions.get(2819) === "The Watchers" && repRewards.has(2819), "a Forever faction's rewards (The Watchers, 2819) come from the client's item data");
+  check(/(^|;)262801:5(;|$)/.test(String(repRewards.get(2747) || "")), "Barkskin Satchel (262801) needs Honored with Barkskin Burrow (2747), from AllTheThings");
+}
+{
+  // AllTheThings vendors and costs (VendorCosts.lua: VX[itemId]="i:itemId:n,c:currencyId:n")
+  const costs = loadTable("VendorCosts.lua", "VX");
+  let bad = 0;
+  for (const [id, str] of costs) {
+    if (!items.has(id) || !items.get(id)[15]) bad++;
+    for (const tok of String(str).split(",")) if (!/^[ic]:\d+:\d+$/.test(tok)) bad++;
+  }
+  check(costs.size > 50 && bad === 0, `vendor costs: ${costs.size}, ${bad} bad`);
+  check(costs.get(262801) === "i:263439:15" && (items.get(262801)?.[15] || "").split(";").includes("256629"),
+    "Barkskin Satchel: Dala Fairmaw (256629, AllTheThings) for 15 Deadwood Tribal Beads (263439)");
 }
 
 // Quests: structure and cross-references

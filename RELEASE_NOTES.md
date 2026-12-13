@@ -15,7 +15,8 @@ Everything new since 0.13.0: Woogle is now a search engine for all of WoW: Forev
 
 - The **Factions** view (`/woogle rep [faction]`): every faction with your standing, the **mobs** that give reputation per kill (and where it stops counting), the **quests** that reward it, and its **rewards**: every item a standing lets you buy or use, from Friendly to Exalted, with the vendor and price, the ones you can already get ticked.
 - Mob tooltips show what a kill gives ("+5 Timbermaw Hold, up to Honored").
-- Many of Forever's own factions only gate their rewards at the vendor: open that vendor once (or have a guild member who shares do so) and Woogle reads "Requires ... - Honored" from its tooltips.
+- Many of Forever's own factions only gate their rewards at the vendor, so no open data had them. Woogle now includes AllTheThings' Forever vendor data (MIT licensed, with thanks): Barkskin Burrow's quartermaster and her rewards, for example, with costs such as "15 Deadwood Tribal Beads". Woogle also records the "Requires ... - Honored" line from vendor tooltips you see, for anything still missing.
+- Sold by shows costs in items and currencies (badges, tickets, beads), not just gold.
 - An item's page says which standing it needs.
 
 **Items**
@@ -69,4 +70,4 @@ Everything new since 0.13.0: Woogle is now a search engine for all of WoW: Forev
 
 - My Loot's and the NPC list's counts no longer run under the buttons beside them.
 
-Data: WoW: Forever client build 1.60.1.71309, CMaNGOS classic-db, and QuestieDB's Forever corrections (7 Dec).
+Data: WoW: Forever client build 1.60.1.71346, CMaNGOS classic-db, QuestieDB's latest Forever corrections (13 Dec: 16 more Forever quests, more NPCs and objects, corrected quest rewards), and AllTheThings 5.5.5's Forever vendor data.

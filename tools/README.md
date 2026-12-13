@@ -55,6 +55,7 @@ to check every file.
 | `AreaTable`, `QuestSort`, `Faction`, `QuestV2` CSV | wago.tools, `wowf` build | quest zone/category names, reputation faction names, quest id list |
 | `npc_vendor`, `npc_vendor_template`, `conditions` | CMaNGOS dump | vendor inventories (limited stock, restock time) and item requirements (reputation, quest, event) |
 | `ItemSparse` BuyPrice / VendorStackCount | wago.tools, `wowf` build | vendor prices (CMaNGOS `BuyPrice`/`BuyCount` for items missing there) |
+| `db/Camelot/Categories/*.lua` at `ATT_TAG` (5.5.5) | github.com/ATTWoWAddon/AllTheThings (MIT) | Forever vendor items the open data lacks: vendor, item/currency cost, reputation needed; run in the fengari VM by `att.mjs` against stub constructors -> `.cache/att.json` |
 | `ItemSparse` InventoryType / AllowableClass | wago.tools, `wowf` build | equip slot and class restrictions for the Items filters (CMaNGOS `item_template` for items missing there) |
 | `creature_template` `NpcFlags`, QuestieDB `npcFlags` | CMaNGOS dump, QuestieDB | trainers without a known spell list (the trainer flag, 16) |
 | `fishing_loot_template`, `item_loot_template`, `disenchant_loot_template`, `item_template.DisenchantID` | CMaNGOS dump | fishing by area, container contents (clams, lockboxes, sacks), disenchanting results |
@@ -107,7 +108,9 @@ Each `Data/*.lua` file is a list of assignments into `WoogleData.*` (created by
 - Quest back-references: item fields 13 rewardedBy, 14 neededFor, 15 startsQuest; NPC fields 9
   startsQuests, 10 endsQuests (all `"id;id"`).
 - Vendors: item field 16 soldBy `"npcId[:maxcount:restockSeconds][~conditionId];..."`, 17 buy
-  price in copper, 18 vendor stack size (when > 1). `VendorConds.lua`: `VC[conditionId]=text`.
+  price in copper (0 when it costs only items or currency), 18 vendor stack size (when > 1).
+  `VendorConds.lua`: `VC[conditionId]=text`. `VendorCosts.lua`: `VX[itemId]="i:itemId:n,c:currencyId:n"`
+  what an item costs besides gold (from AllTheThings).
   GM/test vendors ("TEST ...", "McWeaksauce") are skipped.
 - Fishing: item field 19 `"areaId:chance[q];...;+N"`; `Areas.lua`: `A[areaId]={name, zoneName (subzones), uiMap}`.
 - `Subzones.lua`: `S[areaId]={name, uiMap, "x1,y1,x2,y2;..." | nil, targetArea | nil}`: every named area under a zone.

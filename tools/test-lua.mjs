@@ -926,13 +926,23 @@ check(pf == "Barkskin Burrow" and pr == 5, "ParseRepLine: faction and standing")
 check(R.ParseRepLine("Requires Level 20", "Requires %s - %s", labels) == nil and R.ParseRepLine("Requires A - B - Exalted", "Requires %s - %s", labels) == "A - B",
   "ParseRepLine: other lines, a dash in the faction's name")
 check(DB.FactionIdByName("barkskin burrow") == 2747, "a faction by its name")
-check(DB.GetItemRep(262801) == nil, "no requirement before the visit")
-R.RecordMerchant({ npcId = 999003, name = "Test Quartermaster", full = true, reaction = 6, items = {
-  { itemId = 262801, price = 326500, numAvailable = -1, repFaction = 2747, repRank = 5 } } })
+-- Barkskin Satchel's requirement and vendor come from AllTheThings' data (bundled)
 local satchel = DB.GetItemRep(262801)
-check(satchel and satchel.faction == 2747 and satchel.rankName == "Honored" and satchel.recorded, "the visit links the satchel to Barkskin Burrow")
-local barkskin = DB.GetFactionRewards(2747)
-check(#barkskin >= 1 and barkskin[1].id == 262801, "Barkskin Burrow gets a reward")
+check(satchel and satchel.faction == 2747 and satchel.rankName == "Honored" and not satchel.recorded, "the satchel needs Honored with Barkskin Burrow (AllTheThings)")
+local dala
+for _, v in ipairs(DB.GetVendors(262801)) do if v.id == 256629 then dala = v end end
+check(dala and dala.price == 0 and dala.cost and dala.cost[1].kind == "item" and dala.cost[1].id == 263439 and dala.cost[1].n == 15
+  and DB.FormatVendorPrice(dala) == "15 Deadwood Tribal Beads", "Dala Fairmaw sells it for 15 Deadwood Tribal Beads: " .. tostring(dala and DB.FormatVendorPrice(dala)))
+check(DB.ParseVendorCost("i:1:2,c:515:50")[2].kind == "currency" and DB.ParseVendorCost(nil) == nil, "ParseVendorCost")
+-- an item no data has a requirement for: a vendor visit records it (Deadwood Tribal Beads, 263439)
+check(DB.GetItemRep(263439) == nil, "no requirement before the visit")
+R.RecordMerchant({ npcId = 999003, name = "Test Quartermaster", full = true, reaction = 6, items = {
+  { itemId = 263439, price = 800, numAvailable = -1, repFaction = 2747, repRank = 4 } } })
+local beads = DB.GetItemRep(263439)
+check(beads and beads.faction == 2747 and beads.rankName == "Friendly" and beads.recorded, "the visit links the beads to Barkskin Burrow")
+local barkskin, hasBeads = DB.GetFactionRewards(2747), false
+for _, r in ipairs(barkskin) do if r.id == 263439 then hasBeads = true end end
+check(#barkskin >= 7 and barkskin[1].id == 263439 and hasBeads, "Barkskin Burrow's rewards: AllTheThings' and the recorded one, lowest standing first")
 check(DB.GetItemRep(13484).rankName == "Friendly" and not DB.GetItemRep(13484).recorded, "bundled requirements still win")
 -- records from before standing was saved: a ladder match is read as a discount
 R.RecordMerchant({ npcId = 960, name = "Gunder Thornbush", full = true, items = { { itemId = 2321, price = 90, numAvailable = -1 } } })

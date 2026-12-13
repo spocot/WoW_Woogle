@@ -16,6 +16,7 @@ WoogleData.quests = WoogleData.quests or {}
 WoogleData.factions = WoogleData.factions or {}     -- [factionId] = name
 WoogleData.repRewards = WoogleData.repRewards or {} -- [factionId] = "itemId:standing;..." items needing that standing (0 Hated .. 7 Exalted)
 WoogleData.vendorConds = WoogleData.vendorConds or {} -- [conditionId] = requirement text for a vendor item
+WoogleData.vendorCosts = WoogleData.vendorCosts or {} -- [itemId] = "i:itemId:n,c:currencyId:n" cost besides gold (AllTheThings)
 -- items gain fields 13 rewardedBy, 14 neededFor, 15 startsQuest; npcs 9 startsQuests, 10 endsQuests;
 -- objects 3 startsQuests, 4 endsQuests (all "id;id;...")
 -- items 16 soldBy "npc[:maxcount:restockSeconds][~conditionId];...", 17 buy price (copper), 18 vendor stack size

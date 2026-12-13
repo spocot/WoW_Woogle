@@ -50,6 +50,10 @@ function readLuaBlock(file, varName) {
 }
 // QuestieDB quests/NPCs/objects with Forever corrections applied (corrections.mjs)
 const corrected = JSON.parse(fs.readFileSync(path.join(CACHE, "corrected.json"), "utf8"));
+// AllTheThings' Forever vendor items (att.mjs; MIT): vendors, item/currency costs and reputation
+// requirements the open data lacks. Optional: without att.json nothing is added.
+const attFile = path.join(CACHE, "att.json");
+const att = fs.existsSync(attFile) ? JSON.parse(fs.readFileSync(attFile, "utf8")) : { vendors: {} };
 // Lua tables arrive as objects keyed "1", "2", ...; turn one into an array (holes kept).
 function seq(v) {
   if (v == null) return [];
@@ -638,6 +642,14 @@ let questStats = {};
   // Reputation rewards: items that need a standing with a faction (client ItemSparse MinFactionID /
   // MinReputation, CMaNGOS RequiredReputationFaction / Rank for items the client lacks; standing 0
   // Hated .. 7 Exalted). Per faction, lowest standing first, then by item id.
+  // AllTheThings' requirements fill items the client data has none for (vendor-gated Forever
+  // rewards such as Barkskin Satchel)
+  for (const v of Object.values(att.vendors)) {
+    for (const [itemStr, e] of Object.entries(v.items)) {
+      const it = items.get(Number(itemStr));
+      if (it && !it.repFaction && e.rep) { it.repFaction = e.rep[0]; it.repRank = e.rep[1]; }
+    }
+  }
   for (const [id, it] of items) {
     if (!it.repFaction || !allFactions.has(it.repFaction)) continue;
     factionNames.set(it.repFaction, allFactions.get(it.repFaction));
@@ -852,6 +864,29 @@ let questieStats = {};
   }
   questieStats = { questieDropPairs: dropPairs, questieObjectPairs: objPairs, questieVendorPairs: vendPairs,
                    questieRewardPairs: rewardPairs, questieRewardQuests: rewards.size };
+}
+
+// ---------------------------------------------------------------- AllTheThings vendors (Forever)
+// Vendor items from AllTheThings (att.json) that no other source has: the vendor (item field 16),
+// the item or currency cost (VendorCosts.lua, per item), and a gold price when ATT gives one (else
+// none when the item costs items or currency).
+const itemCosts = new Map(); // itemId -> "i:itemId:n,c:currencyId:n"
+let attStats = {};
+{
+  let vendPairs = 0, costs = 0, skipped = 0;
+  for (const [npcStr, v] of Object.entries(att.vendors)) {
+    const npc = Number(npcStr);
+    if (!npcs.has(npc)) { skipped += Object.keys(v.items).length; continue; }
+    for (const [itemStr, e] of Object.entries(v.items)) {
+      const id = Number(itemStr);
+      if (!items.has(id)) { skipped++; continue; }
+      const list = itemVendors.get(id) || itemVendors.set(id, []).get(id);
+      if (!list.some((x) => x.npc === npc)) { list.push({ npc, max: 0, incr: 0, cond: 0, ev: 0 }); vendPairs++; }
+      if (e.cost && !itemCosts.has(id)) { itemCosts.set(id, e.cost.map(([k, cid, n]) => `${k}:${cid}:${n}`).join(",")); costs++; }
+      if (!itemPrice.has(id) || e.cost) itemPrice.set(id, { price: e.copper || 0, stack: itemPrice.get(id)?.stack || 1 });
+    }
+  }
+  attStats = { attTag: att.tag || null, attVendorPairs: vendPairs, attItemCosts: costs, attSkipped: skipped };
 }
 
 function encodeVendors(itemId) {
@@ -1308,6 +1343,10 @@ const orphanItems = [...itemSources.keys()].filter((id) => !items.has(id));
   const vc = ["local VC = WoogleData.vendorConds"];
   for (const [id, text] of [...vendorConds].sort((a, b) => a[0] - b[0])) vc.push(`VC[${id}]=${luaString(text)}`);
   writeData("VendorConds", vc.join("\n") + "\n");
+  // VX[itemId]="i:itemId:n,c:currencyId:n" what an item costs besides gold (AllTheThings)
+  const vx = ["local VX = WoogleData.vendorCosts"];
+  for (const [id, text] of [...itemCosts].sort((a, b) => a[0] - b[0])) vx.push(`VX[${id}]=${luaString(text)}`);
+  writeData("VendorCosts", vx.join("\n") + "\n");
   const lines = ["local F = WoogleData.factions"];
   for (const [id, name] of [...factionNames].sort((a, b) => a[0] - b[0])) lines.push(`F[${id}]=${luaString(name)}`);
   // RR[factionId]="itemId:standing;..." items that need that standing (0 Hated .. 7 Exalted)
@@ -1429,9 +1468,10 @@ let subzoneStats = {};
 const meta = {
   generated: new Date().toISOString(),
   foreverBuild: FOREVER_BUILD,
-  sources: ["cmangos/classic-db (GPLv3)", "Questie/QuestieDB data/Forever (GPLv3)", "wago.tools ItemSparse/Item/UiMap/Spell*/SkillLine*/AreaTable/WorldMapOverlay " + FOREVER_BUILD],
+  sources: ["cmangos/classic-db (GPLv3)", "Questie/QuestieDB data/Forever (GPLv3)", "wago.tools ItemSparse/Item/UiMap/Spell*/SkillLine*/AreaTable/WorldMapOverlay " + FOREVER_BUILD,
+            ...(att.tag ? ["AllTheThings db/Camelot " + att.tag + " (MIT)"] : [])],
   pruning: { minChance: MIN_CHANCE, keepTop: KEEP_TOP, maxSources: Number.isFinite(MAX_SOURCES) ? MAX_SOURCES : 0, prunedPairs, longestContainerList: countedMax }, // maxSources 0 = no cap
-  counts: { items: items.size, itemsWithAnySource, dropPairs, directPairs, ...poolStats, npcs: npcs.size, npcWithSpawns, npcQuestieOnly, objects: objects.size, classicOnlyItems, orphanLootItems: orphanItems.length, itemsUsedInRecipes, itemsCrafted, npcForeverNew, objectNames: objectNames.size, ...recipeStats, ...questStats, ...vendorStats, ...questieStats, itemsSoldEmitted: itemsSold, ...sourceStats, ...eventStats, ...trainerStats, ...originStats, ...subzoneStats },
+  counts: { items: items.size, itemsWithAnySource, dropPairs, directPairs, ...poolStats, npcs: npcs.size, npcWithSpawns, npcQuestieOnly, objects: objects.size, classicOnlyItems, orphanLootItems: orphanItems.length, itemsUsedInRecipes, itemsCrafted, npcForeverNew, objectNames: objectNames.size, ...recipeStats, ...questStats, ...vendorStats, ...questieStats, itemsSoldEmitted: itemsSold, ...sourceStats, ...eventStats, ...trainerStats, ...originStats, ...subzoneStats, ...attStats },
 };
 writeData("Meta", `WoogleData.meta=${JSON.stringify(meta).replace(/"(\w+)":/g, "$1=").replace(/\[/g, "{").replace(/\]/g, "}")}\n`);
 

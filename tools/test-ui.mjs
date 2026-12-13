@@ -284,7 +284,7 @@ if #t ~= 1 or not t[1]:find("Huge Gnoll Claw") or not t[1]:find("x1$") or not t[
 t = texts(d.giv)
 if #t ~= 3 or not t[1]:find("^Wanted Poster") or not t[1]:find("Start$") or not t[3]:find("^Marshal Dughan") or not t[3]:find("End$") then fail("givers: " .. table.concat(t, " / ")) end
 t = texts(d.rew)
-if #t ~= 4 or not t[1]:find("^Footman Tunic | Choice | x1") or t[4] ~= "Stormwind | Reputation | +250" then fail("rewards: " .. table.concat(t, " / ")) end
+if #t ~= 4 or not t[1]:find("^Footman Tunic | Choice | x1") or t[4] ~= "Stormwind | Reputation | +100" then fail("rewards: " .. table.concat(t, " / ")) end
 if not strip(d.rew.panel.title._text):find("Classic data") then fail("rewards title notes Classic data") end
 if strip(d.chain.panel.title._text):find("steps") then fail("Hogger is not in a chain") end
 hover(d.giv.rows[1])
@@ -2262,6 +2262,16 @@ do
     fail("a reward opens in Items, saying the standing it needs: " .. rewardName .. " / " .. strip(F.header.info._text))
   end
   F.back._scripts.OnClick(F.back)
+  -- the Rewards tab widens Standing and Price (a price in items: Barkskin Satchel's beads) and
+  -- gives the widths back on other tabs
+  UI.OpenFactions("2747")
+  clickTab("rrewards")
+  local brow = visibleRows(F.sources)[1]
+  if not brow or brow.lvl._w < 60 or brow.right._w < 140 or not strip(brow.right._text):find("15 Deadwood Tribal Beads", 1, true) then
+    fail("Rewards: wide Standing and Price, the bead cost: " .. table.concat(rowTexts(), " / ") .. " lvl " .. tostring(brow and brow.lvl._w) .. " price " .. tostring(brow and brow.right._w))
+  end
+  clickTab("rquests")
+  if visibleRows(F.sources)[1].lvl._w ~= 44 or visibleRows(F.sources)[1].right._w ~= 56 then fail("other tabs get the usual widths back") end
   setSearch("")
   choose(RF.kind, "With rewards")
   local rewN = tonumber(strip(RF.count._text):match("^(%d+) factions"))

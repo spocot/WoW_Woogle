@@ -10,6 +10,22 @@ stay in `IMPROVEMENTS.md`.
 Built on branch `feature/objects-spells` (and the branches merged into it) after 0.13.0; the
 player-facing summary is `RELEASE_NOTES.md`.
 
+### 2026-12-13
+
+- **Data refresh**: every input downloaded again (`npm run refresh`), on the Forever client build
+  1.60.1.71346 (was 1.60.1.71309): 16 more Forever quests, 7 more NPCs and objects, 35 more items
+  with a source. QuestieDB no longer marks the Craftsman's Writ quests repeatable (150 quests),
+  and its traces correct rewards such as WANTED: "Hogger" (+100 Stormwind, was +250).
+- **AllTheThings vendor data**: AllTheThings' WoW: Forever database (MIT, `db/Camelot` at a
+  pinned tag) is a new pipeline input (`fetch.mjs`, `att.mjs`): the vendor items the open data
+  lacks, with their cost in items or currency and the reputation they need. `build.mjs` adds 59
+  vendor entries (item field 16), 75 item costs (`Data/VendorCosts.lua`) and the vendor-gated
+  Forever reputation rewards (RR entries), e.g. Barkskin Burrow's
+  quartermaster Dala Fairmaw and Barkskin Satchel for 15 Deadwood Tribal Beads at Honored. Sold by
+  shows item and currency costs (`DB.ParseVendorCost`, currency names from the client,
+  `DB.CurrencyName`). Credited like the other sources, in `CREDITS.md` (with its MIT notice),
+  `README.md` and `CURSEFORGE.md`, not per row.
+
 ### 2026-12-12
 
 - **Reputation rewards** (58): a Rewards tab in the Factions view: every item that needs a

@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const CACHE = path.join(here, ".cache");
-export const FOREVER_BUILD = process.env.FOREVER_BUILD || "1.60.1.71309";
+export const FOREVER_BUILD = process.env.FOREVER_BUILD || "1.60.1.71346";
 // Classic Era client, used only to tell Classic/SoD recipes apart from Forever-new ones.
 export const ERA_BUILD = process.env.ERA_BUILD || "1.15.9.70576";
 const force = process.argv.includes("--force");
@@ -79,6 +79,15 @@ export const INPUTS = {
   uiMapXMapArt: { url: `https://wago.tools/db2/UiMapXMapArt/csv?build=${FOREVER_BUILD}`, dir: "wago", file: `UiMapXMapArt.${FOREVER_BUILD}.csv` },
   uiMapArtStyleLayer: { url: `https://wago.tools/db2/UiMapArtStyleLayer/csv?build=${FOREVER_BUILD}`, dir: "wago", file: `UiMapArtStyleLayer.${FOREVER_BUILD}.csv` },
 };
+// AllTheThings (MIT): its WoW: Forever ("Camelot") database, at a pinned tag, for vendors, item
+// costs and reputation requirements the open data lacks (tools/att.mjs reads it).
+export const ATT_TAG = process.env.ATT_TAG || "5.5.5";
+export const ATT_FILES = ["Character", "Craftables", "ExpansionFeatures", "HiddenQuestTriggers", "Holidays", "Instances",
+  "NeverImplemented", "Professions", "Promotions", "PVP", "Secrets", "Unsorted", "WorldDrops", "Zones"];
+for (const name of ATT_FILES) {
+  INPUTS["att" + name] = { url: `https://raw.githubusercontent.com/ATTWoWAddon/AllTheThings/${ATT_TAG}/db/Camelot/Categories/${name}.lua`,
+                           dir: `att/${ATT_TAG}`, file: `${name}.lua` };
+}
 
 export function inputPath(key) {
   const { dir, file } = INPUTS[key];

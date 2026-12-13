@@ -14,7 +14,7 @@ node test-lua.mjs        # headless: loads the addon in fengari, checks lookups,
 node test-lua.mjs "thick clam" "5191"   # extra args = /woogle queries to print (timings included)
 node test-ui.mjs         # runs UI/Window.lua against mock frames (clicks, tabs, back, sorting, layout)
 node validate.mjs        # parses Data/*.lua back and checks known facts; run after any data change
-npm run all              # full data rebuild: fetch -> extract -> corrections -> build -> validate (cached inputs)
+npm run all              # full data rebuild: fetch -> extract -> corrections -> att -> build -> validate (cached inputs)
 npm run refresh          # the same after re-downloading every input (fetch --force): picks up source updates
 node build.mjs           # rebuild Data/ from the cached inputs only (~1 s)
 npm run package          # dist/Woogle-<version>.zip for a manual CurseForge upload
@@ -33,6 +33,7 @@ There is no linter. Tests are single scripts with inline assertions (Lua `check(
 - `fetch.mjs` downloads inputs into `tools/.cache/` (gitignored): CMaNGOS classic-db SQL dump, QuestieDB Forever data and correction files, wago.tools DB2 CSVs for the Forever client build (`FOREVER_BUILD`).
 - `extract.mjs` streams the SQL dump to JSON for only the tables used.
 - `corrections.mjs` runs QuestieDB's own Lua correction files and `TablePatch` inside the fengari VM with stub `QuestieLoader` modules, producing `.cache/corrected.json` (quests, NPCs, objects with Forever changes). Downloaded Lua is sandboxed there; it can only read inputs through `__read`.
+- `att.mjs` runs AllTheThings' Forever database (MIT, fetched at a pinned `ATT_TAG`) in the fengari VM against stub constructors and keeps vendor items: vendor, item/currency cost, reputation needed (`.cache/att.json`); `build.mjs` adds only what other sources lack (vendors in item field 16, `Data/VendorCosts.lua`, RR entries). Like the other sources it is credited only in `CREDITS.md` (its MIT notice; ships in the zip), `README.md` and `CURSEFORGE.md`, not per row.
 - `build.mjs` resolves CMaNGOS loot semantics (groups, references, quest-only chances), builds loot pools (pruning is off unless `WOOGLE_MIN_CHANCE` / `WOOGLE_MAX_SOURCES` are set), joins spawns, recipes, quests, vendors, trainers, world events, subzones and kill reputation, and writes `Data/` plus `Data/Data.xml` (load order; `Meta.lua` last).
 - Generated `Data/` is committed. Never hand-edit it; change `build.mjs` and rebuild.
 

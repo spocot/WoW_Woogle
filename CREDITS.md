@@ -26,6 +26,33 @@ The lookup tables in `Data/` are generated from the projects below by the pipeli
   terms; some historic contributions have no explicit licence. The Questie name and logo
   are not used by Woogle.
 
+## AllTheThings
+
+- What Woogle uses: from AllTheThings' WoW: Forever database (`db/Camelot`, at a pinned tag),
+  the vendor items the open data lacks: which NPC sells an item, what it costs in items or
+  currency, and the reputation it needs (Forever's vendor-gated reputation rewards).
+- Source: <https://github.com/ATTWoWAddon/AllTheThings>
+- Licence: MIT. Its notice, which applies to the parts of Woogle's data derived from it:
+
+  > MIT License
+  >
+  > Copyright (c) 2026 AllTheThings WoW Addon
+  >
+  > Permission is hereby granted, free of charge, to any person obtaining a copy of this software
+  > and associated documentation files (the "Software"), to deal in the Software without
+  > restriction, including without limitation the rights to use, copy, modify, merge, publish,
+  > distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the
+  > Software is furnished to do so, subject to the following conditions:
+  >
+  > The above copyright notice and this permission notice shall be included in all copies or
+  > substantial portions of the Software.
+  >
+  > THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING
+  > BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+  > NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+  > DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  > OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
 ## World of Warcraft client data (via wago.tools)
 
 - What Woogle uses: item names, quality, item classes, equip slots, class restrictions, the

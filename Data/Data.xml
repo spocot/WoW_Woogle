@@ -34,6 +34,7 @@
   <Script file="Quests_09.lua"/>
   <Script file="Quests_10.lua"/>
   <Script file="VendorConds.lua"/>
+  <Script file="VendorCosts.lua"/>
   <Script file="Factions.lua"/>
   <Script file="Events.lua"/>
   <Script file="Areas.lua"/>

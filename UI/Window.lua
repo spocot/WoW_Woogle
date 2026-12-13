@@ -1359,8 +1359,17 @@ local function refreshResults()
   GraphView.update()
 end
 
-local function setOptionalColumns(req, dist)
-  if req == reqColumnShown and dist == distColumnShown then return end
+-- Column widths some tabs need wider than COL's (a long standing, a price in items or currency);
+-- COL is changed in place for that tab and set back for the others.
+UI.COL_BASE = { chance = COL.chance, zone = COL.zone, level = COL.level, req = COL.req, dist = COL.dist }
+UI.COL_MODE = { rrewards = { level = 64, chance = 150 } }
+local function setOptionalColumns(req, dist, m)
+  local widths, changed = UI.COL_MODE[m or ""] or {}, false
+  for k, base in pairs(UI.COL_BASE) do
+    local w = widths[k] or base
+    if COL[k] ~= w then COL[k], changed = w, true end
+  end
+  if not changed and req == reqColumnShown and dist == distColumnShown then return end
   reqColumnShown, distColumnShown = req, dist
   for _, row in ipairs(frame.sources.rows) do layoutSourceColumns(row) end
   if frame.layoutHeaders then frame.layoutHeaders() end
@@ -1369,7 +1378,7 @@ end
 local function updateSortArrows()
   local sort = currentSort()
   local labels = COLUMN_LABELS[mode()]
-  setOptionalColumns(labels.req ~= nil, labels.dist ~= nil)
+  setOptionalColumns(labels.req ~= nil, labels.dist ~= nil, mode())
   for _, h in ipairs(frame.columns) do
     h.text:SetText(labels[h.key] or "")
     if mode() == "qdetail" then h:Hide()
@@ -2543,6 +2552,8 @@ local function vendorTooltip(e)
     GameTooltip:AddLine("Limited stock" .. (v.maxCount and (": " .. v.maxCount) or "") .. (restock and (", restocks every " .. restock) or ""), 1, 1, 0)
   end
   if v.requirement then GameTooltip:AddLine("Requires: " .. v.requirement, 1, 0.5, 0.25, true) end
+  local rep = not v.requirement and state.item and DB.GetItemRep(state.item.id)
+  if rep then GameTooltip:AddLine("Requires " .. rep.rankName .. " with " .. rep.factionName, 1, 0.5, 0.25, true) end
   if v.otherFaction then GameTooltip:AddLine("Friendly to the other faction only", 1, 0.33, 0.33) end
   if v.seenAt and v.seenAt > 0 and date then
     if v.fromPeer then GameTooltip:AddLine((v.paidBy or "Another player") .. " saw it for sale here on " .. date("%Y-%m-%d", v.seenAt), 0.25, 0.88, 0.82)
@@ -5283,7 +5294,7 @@ function Rep.rewardRow(r, order, standing)
     e.zone = (n and n.name or ("NPC " .. v.id)) .. (#vendors > 1 and (" |cff888888+" .. (#vendors - 1) .. "|r") or "")
     e.zoneSort = n and n.name or ""
     e.chance = v.price or 0
-    e.rightText = (v.price or 0) > 0 and DB.FormatVendorPrice(v) or ""
+    e.rightText = ((v.price or 0) > 0 or v.cost) and DB.FormatVendorPrice(v) or "" -- gold, or items and currency
   else
     e.chance, e.rightText = -1, "" -- not sold: the zone column keeps where it comes from (itemTag)
   end
@@ -5723,8 +5734,8 @@ local function buildColumnHeaders(filterRow)
     frame.columns[#frame.columns + 1] = h
     return h
   end
-  colHeader("chance", "Chance", function(h) h:SetPoint("RIGHT", colRow, "RIGHT", 0, 0) h:SetWidth(COL.chance + 4) h.text:ClearAllPoints() h.text:SetPoint("RIGHT", -4, 0) h.arrow:ClearAllPoints() h.arrow:SetPoint("RIGHT", h.text, "LEFT", -2, 0) end)
   local headers = {}
+  headers.chance = colHeader("chance", "Chance", function(h) h:SetPoint("RIGHT", colRow, "RIGHT", 0, 0) h:SetWidth(COL.chance + 4) h.text:ClearAllPoints() h.text:SetPoint("RIGHT", -4, 0) h.arrow:ClearAllPoints() h.arrow:SetPoint("RIGHT", h.text, "LEFT", -2, 0) end)
   headers.zone = colHeader("zone", "Zone", function(h) h:SetWidth(COL.zone) end)
   headers.req = colHeader("req", "Req", function(h) h:SetWidth(COL.req) h:Hide() end)
   headers.dist = colHeader("dist", "Dist", function(h)
@@ -5738,7 +5749,9 @@ local function buildColumnHeaders(filterRow)
     for _, key in ipairs({ "zone", "dist", "req", "level" }) do
       headers[key]:ClearAllPoints()
       headers[key]:SetPoint("RIGHT", colRow, "RIGHT", -o[key], 0)
+      headers[key]:SetWidth(COL[key]) -- (a tab may widen it: UI.COL_MODE)
     end
+    headers.chance:SetWidth(COL.chance + 4)
     headers.name:ClearAllPoints()
     headers.name:SetPoint("LEFT", colRow, "LEFT", 0, 0)
     headers.name:SetPoint("RIGHT", colRow, "RIGHT", -o.name, 0)

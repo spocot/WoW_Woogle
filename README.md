@@ -47,6 +47,8 @@ The lookup tables in `Data/` are generated, not written by hand, from:
   sources, with Forever's corrections.
 - The WoW: Forever client's tables, via [wago.tools](https://wago.tools): item, map, subzone,
   recipe and spell data.
+- [AllTheThings](https://github.com/ATTWoWAddon/AllTheThings) (MIT): Forever vendors, item costs and
+  reputation requirements the open data lacks.
 
 Drop chances are Classic server data and may differ in Forever; Forever sources with no known
 chance show "?" until you (or players sharing with you) loot them. Details and licences are in
