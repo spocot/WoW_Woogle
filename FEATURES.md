@@ -5,9 +5,10 @@ numbers from `IMPROVEMENTS.md` (kept there, so the two files can be read side by
 without one were built outside the backlog. Open ideas, and what is still open on partly done ones,
 stay in `IMPROVEMENTS.md`.
 
-## Not released yet
+## 0.14.0 (prepared 2026-12-13, not tagged yet)
 
-On branch `feature/objects-spells` (and the branches merged into it), after 0.13.0.
+Built on branch `feature/objects-spells` (and the branches merged into it) after 0.13.0; the
+player-facing summary is `RELEASE_NOTES.md`.
 
 ### 2026-12-12
 
