@@ -3,7 +3,7 @@
 A backlog of features, lookups and data Woogle could add. Brainstormed 2026-12-01, after 0.12.0;
 the Filtering (25-46), Memory (47-54) and More to look up (55-62) sections added 2026-12-12.
 Only what is still open is here; what has been built is in `FEATURES.md` (idea numbers are kept,
-so gaps in the numbering are done ideas: 1-7, 9, 12, 16, 17, 23, 25, 26, 34, 36, 39, 43, 47, 48, 60).
+so gaps in the numbering are done ideas: 1-7, 9, 12, 16, 17, 23, 25, 26, 34, 36, 39, 43, 47, 48, 58, 60).
 
 Effort: **S** = a few hours, **M** = about one session, **L** = several sessions.
 
@@ -26,7 +26,7 @@ add-ons last. Within a phase, top to bottom. Move an idea up when players ask fo
 **Phase 2: memory groundwork** (measure with `/woogle mem` in game before and after each)
 7. Slimmer search indexes (49) and Release indexes when idle (50): the biggest saving, small changes.
 8. Sparse item fields in side tables (52): lowers the figure at login, and gives new item data
-   (stats, sets, reputation requirements) a place that costs only the items that have it.
+   (stats, sets) a place that costs only the items that have it.
 9. Lighter spawn decoding (51) and Fewer short-lived tables (53).
 
 **Phase 3: what can I do, what can I use**
@@ -36,7 +36,7 @@ add-ons last. Within a phase, top to bottom. Move an idea up when players ask fo
     from all open data; needs in-game testing.
 12. Level window (27), Non-gear categories (29), Gives reputation with a faction (35).
 13. Spells: not learned yet, learnable now (44).
-14. Reputation rewards (58): one Classic column plus the vendor data already bundled.
+14. ~~Reputation rewards (58)~~: built 2026-12-12 (`FEATURES.md`).
 
 **Phase 4: new things to look up** (new data, in the side tables of 52)
 15. Hunter pets (55).
@@ -72,7 +72,7 @@ The CMaNGOS classic-db dump that `tools/fetch.mjs` downloads has tables Woogle d
 | `mail_loot_template` | 75 | Items sent by mail (quest/event mail) |
 | `creature_template_spells` | 2,350 | Mob abilities (possible mob detail) |
 
-`item_template` also has `RequiredReputationFaction`, `startquest`, `Material` and `BagFamily`.
+`item_template` also has `startquest`, `Material` and `BagFamily`.
 For the ideas in More to look up (55-62): `page_text`, `npc_text`, `gossip_menu` (texts),
 `creature_template` `Family` / `CreatureTypeFlags` / immunity masks, `creature`
 `spawntimesecsmin` / `spawntimesecsmax`, `item_template` `itemset`, `PageText`, `description`.
@@ -246,10 +246,6 @@ client's tables on wago.tools.
     plus what you need to get in or start it: keys, opening quests and chains, level range,
     entrance. Uses which mobs are inside which instance and what they drop (both in the data).
     Idea 8's Drops tab is the general zone version; this is per boss, plus keys and opening quests.
-58. **Reputation rewards** (S-M). A Rewards tab in the Factions view: what the faction's vendors
-    sell at Friendly, Honored, Revered and Exalted, with prices, and what your standing unlocks.
-    Classic data: `item_template` `RequiredReputationFaction` / `RequiredReputationRank`, with the
-    vendor data already bundled.
 59. **World event calendar** (S-M). An Events page: what is on now, what is next and when, how
     long it lasts, and each event's quests, NPCs, items and vendors. Classic data: `game_event`
     start, `occurence`, `length` (Forever's dates may differ: say they are Classic's). Event

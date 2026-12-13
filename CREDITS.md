@@ -28,8 +28,8 @@ The lookup tables in `Data/` are generated from the projects below by the pipeli
 
 ## World of Warcraft client data (via wago.tools)
 
-- What Woogle uses: item names, quality, item classes, equip slots, class restrictions and vendor
-  prices; map names; recipe
+- What Woogle uses: item names, quality, item classes, equip slots, class restrictions, the
+  reputation an item needs and vendor prices; map names; recipe
   reagents and skill levels; spell names and ranks; zone, subzone, quest category and faction
   names; subzone outlines from the world map's explored-area overlays (WoW: Forever client tables).
 - Source: <https://wago.tools>

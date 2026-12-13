@@ -52,7 +52,35 @@ const recipes = new Map(), professions = new Map();
 
 const quests = new Map();
 for (const f of listed.filter((f) => f.startsWith("Quests_"))) for (const [k, v] of loadTable(f, "Q")) quests.set(k, v);
-const factions = loadTable("Factions.lua", "F");
+// Factions.lua: F[id]=name, then "local RR = WoogleData.repRewards" and RR[id]="itemId:standing;..."
+const factions = new Map(), repRewards = new Map();
+{
+  const lines = fs.readFileSync(path.join(dir, "Factions.lua"), "utf8").split(/\r?\n/);
+  check(lines[0] === "local F = WoogleData.factions", "Factions.lua: bad header");
+  for (const line of lines.slice(1)) {
+    if (!line || line === "local RR = WoogleData.repRewards") continue;
+    const m = /^(F|RR)\[(\d+)\]=(.*)$/.exec(line);
+    if (!m) { failures.push(`Factions.lua: unparsable line: ${line.slice(0, 80)}`); continue; }
+    try { (m[1] === "F" ? factions : repRewards).set(+m[2], parseLua(m[3])); } catch (e) { failures.push(`Factions.lua: ${e.message}`); }
+  }
+}
+{
+  // reputation rewards: named factions, known items, standings 0-7 in order
+  let bad = 0, total = 0;
+  for (const [fid, str] of repRewards) {
+    if (!factions.has(fid)) bad++;
+    let last = -1;
+    for (const tok of String(str).split(";")) {
+      total++;
+      const m = /^(\d+):([0-7])$/.exec(tok);
+      if (!m || !items.has(+m[1]) || +m[2] < last) { bad++; continue; }
+      last = +m[2];
+    }
+  }
+  check(bad === 0 && total > 400 && repRewards.size > 20, `reputation rewards: ${total} items in ${repRewards.size} factions, ${bad} bad`);
+  check(/(^|;)13484:4(;|$)/.test(String(repRewards.get(576) || "")), "Recipe: Transmute Earth to Water (13484) needs Friendly with Timbermaw Hold (576)");
+  check(factions.get(2819) === "The Watchers" && repRewards.has(2819), "a Forever faction's rewards (The Watchers, 2819) come from the client's item data");
+}
 
 // Quests: structure and cross-references
 {

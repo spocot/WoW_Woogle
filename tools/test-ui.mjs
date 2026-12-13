@@ -2240,6 +2240,33 @@ do
   click(qrow)
   if not F.questFilters._shown then fail("a quest opens in Quests") end
   F.back._scripts.OnClick(F.back)
+  -- Rewards: items a standing allows, lowest first; Friendly ones ticked for a Friendly player
+  if not tab("rrewards") or not strip(F.header.info._text):find("%d+ rewards") then fail("a Rewards tab and count in the header") end
+  clickTab("rrewards")
+  local rrows = visibleRows(F.sources)
+  if #rrows < 5 or not strip(F.sourceNote._text):find("open to you") then fail("Rewards rows and note: " .. strip(F.sourceNote._text)) end
+  local friendlyTicked, honoredTicked, honored, sold = false, false, false, false
+  for _, r in ipairs(rrows) do
+    local e, lvl = r.entry, strip(r.lvl._text)
+    if lvl == "Friendly" and e.unlocked then friendlyTicked = true end
+    if lvl == "Honored" then honored = true if e.unlocked then honoredTicked = true end end
+    if strip(r.right._text) ~= "" and strip(r.mid._text) ~= "" then sold = true end
+  end
+  if not friendlyTicked or not honored or honoredTicked or not sold then
+    fail("Friendly rewards open, Honored ones not; a vendor and price: " .. table.concat(rowTexts(), " / "))
+  end
+  local rewardName = strip(rrows[1].left._text)
+  hover(rrows[1])
+  click(rrows[1])
+  if not F.itemFilters._shown or not strip(F.header.info._text):find("needs .- with Timbermaw Hold") then
+    fail("a reward opens in Items, saying the standing it needs: " .. rewardName .. " / " .. strip(F.header.info._text))
+  end
+  F.back._scripts.OnClick(F.back)
+  setSearch("")
+  choose(RF.kind, "With rewards")
+  local rewN = tonumber(strip(RF.count._text):match("^(%d+) factions"))
+  if not rewN or rewN < 20 or rewN >= allN then fail("factions with rewards: " .. tostring(rewN)) end
+  choose(RF.kind, "All factions")
   -- by id, and from chat
   UI.OpenFactions("87")
   if strip(F.header.name._text) ~= "Bloodsail Buccaneers" then fail("a faction by id: " .. strip(F.header.name._text)) end

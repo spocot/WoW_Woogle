@@ -212,11 +212,26 @@ function Recorder.Record(snapshot)
   return recorded
 end
 
+-- A tooltip line saying an item needs a reputation ("Requires Barkskin Burrow - Honored", the
+-- client's ITEM_REQ_REPUTATION) -> faction name, standing (0 Hated .. 7 Exalted), or nil.
+-- `fmt` is that format string, `labels` the standing names 1..8 (FACTION_STANDING_LABEL1..8).
+function Recorder.ParseRepLine(text, fmt, labels)
+  if type(text) ~= "string" or type(fmt) ~= "string" or type(labels) ~= "table" then return nil end
+  local pat = fmt:gsub("([%(%)%.%+%-%*%?%[%]%^%$])", "%%%1"):gsub("%%%d%$s", "(.+)"):gsub("%%s", "(.+)")
+  local faction, standing = text:match("^" .. pat .. "$")
+  if not faction then return nil end
+  for i = 1, 8 do
+    if labels[i] == standing then return faction, i - 1 end
+  end
+  return nil
+end
+
 -- A vendor's inventory as the merchant window showed it.
 -- snap = { npcId =, name =, level =, full = bool (no merchant filter), pos = {uiMap, x, y} | nil,
 --          reaction = your standing with the vendor (UnitReaction: 4 Neutral .. 8 Exalted) | nil, who = "Name-Realm" | nil,
 --          items = { { itemId =, name =, quality =, price = copper paid, stack =, numAvailable = (-1 unlimited),
---                      cost = { { kind = "item"|"currency", id =, n =, name = }, ... } | nil }, ... } }
+--                      cost = { { kind = "item"|"currency", id =, n =, name = }, ... } | nil,
+--                      repFaction = factionId, repRank = 0 Hated .. 7 Exalted (the reputation it needs) | nil }, ... } }
 -- Items accumulate across visits (sold-out limited items vanish from the window); returns new items.
 function Recorder.RecordMerchant(snap)
   if not rec or not rec.enabled or not snap or not snap.npcId then return 0 end
@@ -244,6 +259,14 @@ function Recorder.RecordMerchant(snap)
         cost[#cost + 1] = { c.kind == "currency" and "c" or "i", c.id or 0, c.n or 1, c.name }
       end
       e.c = cost
+      -- the reputation it needs, as the tooltip said (kept from an earlier visit when not said now)
+      if it.repFaction and it.repRank then
+        local q = e.q
+        if not q or q[1] ~= it.repFaction or q[2] ~= it.repRank then
+          e.q = { it.repFaction, it.repRank }
+          if ns.DB and ns.DB.InvalidateFactions then ns.DB.InvalidateFactions() end
+        end
+      end
       local idx = index.vend[id]
       if not idx then idx = {}; index.vend[id] = idx end
       idx[snap.npcId] = true
@@ -307,6 +330,17 @@ function Recorder.GetVendorsOf(itemId)
   return out
 end
 function Recorder.HasVendorsOf(itemId) return rec ~= nil and index.vend[itemId] ~= nil end
+
+-- Reputation needs seen at vendors: { [itemId] = { faction =, rank = 0..7, npc = vendor } }
+function Recorder.RepRequirements()
+  local out = {}
+  for npcId, v in pairs(rec and rec.vend or {}) do
+    for itemId, e in pairs(v.i) do
+      if type(e.q) == "table" and e.q[1] and e.q[2] then out[itemId] = { faction = e.q[1], rank = e.q[2], npc = npcId } end
+    end
+  end
+  return out
+end
 
 -- One vendor's recorded inventory:
 -- { full =, seenAt =, items = { { itemId =, price =, stack =, limited =, cost = }, ... } } | nil
@@ -518,6 +552,27 @@ local function noteUnit(unit)
   Recorder.NoteNpc(id, name, type(level) == "number" and level or nil)
 end
 
+-- The reputation a merchant item needs, from its tooltip ("Requires Barkskin Burrow - Honored"):
+-- factionId, standing (0 Hated .. 7 Exalted), or nil. Forever's own reputation rewards often have
+-- no requirement in the client's item data (the vendor gates them), so the tooltip is the source.
+local repLabels
+local function merchantRep(slot)
+  if not (C_TooltipInfo and C_TooltipInfo.GetMerchantItem and ITEM_REQ_REPUTATION and ns.DB and ns.DB.FactionIdByName) then return nil end
+  if not repLabels then
+    repLabels = {}
+    for i = 1, 8 do repLabels[i] = _G["FACTION_STANDING_LABEL" .. i] end
+  end
+  local ok, data = pcall(C_TooltipInfo.GetMerchantItem, slot)
+  if not ok or type(data) ~= "table" or type(data.lines) ~= "table" then return nil end
+  for _, line in ipairs(data.lines) do
+    local text = plain(line.leftText)
+    local faction, rank = Recorder.ParseRepLine(text, ITEM_REQ_REPUTATION, repLabels)
+    local fid = faction and ns.DB.FactionIdByName(faction)
+    if fid then return fid, rank end
+  end
+  return nil
+end
+
 -- The open merchant window as a RecordMerchant snapshot.
 local function snapshotMerchant(npcId)
   local n = safe(GetMerchantNumItems)
@@ -548,6 +603,7 @@ local function snapshotMerchant(npcId)
         it.name, it.price, it.stack, it.numAvailable, hasCost = name, price, stack, avail, ext
       end
       it.quality = safe(C_Item and C_Item.GetItemQualityByID, id)
+      it.repFaction, it.repRank = merchantRep(i)
       if hasCost then
         local count = safe(GetMerchantItemCostInfo, i)
         for j = 1, (type(count) == "number" and count or 0) do

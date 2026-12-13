@@ -63,6 +63,7 @@ to check every file.
 | `WorldMapOverlay`, `UiMapXMapArt`, `UiMapArtStyleLayer` CSV | wago.tools, `wowf` build | subzone outlines: the explored-map overlays' hit rectangles on each zone map (1002 x 668 art) |
 | `npc_trainer`, `npc_trainer_template`, `creature_template` `TrainerType`/`TrainerClass`/`TrainerTemplateId` | CMaNGOS dump | what each trainer teaches: spell, cost, required level and skill |
 | `creature_onkill_reputation` | CMaNGOS dump | reputation per kill (mob tooltips, the Factions view) |
+| `ItemSparse` MinFactionID / MinReputation, `item_template` `RequiredReputationFaction` / `RequiredReputationRank` | wago.tools `wowf` build, CMaNGOS dump for items the client lacks | reputation rewards: the standing an item needs (the Factions view's Rewards tab) |
 | `Spell` CSV `NameSubtext_lang` | wago.tools, `wowf` build | spell rank text ("Rank 3") for trainer spells |
 
 Set `FOREVER_BUILD=1.60.1.xxxxx` to target another client build; `--force` re-downloads.
@@ -95,7 +96,8 @@ Each `Data/*.lua` file is a list of assignments into `WoogleData.*` (created by
   createdItem, createdCount, "reagent:n;...", teachItem, origin}` (origin 0 Classic, 1 SoD, 2 Forever;
   learnAt 0 = unknown, typically starter or Forever-new recipes).
 - `Objects.lua`: `O[id]={name, spawns, startsQuests, endsQuests}`; `Instances.lua`: `D[areaId]={name, parentUiMap, "uiMap:x,y;..."}`;
-  `UiMaps.lua`: `M[uiMapId]=name`; `Factions.lua`: `F[factionId]=name`; `Meta.lua`: build info and counts.
+  `UiMaps.lua`: `M[uiMapId]=name`; `Factions.lua`: `F[factionId]=name` and `RR[factionId]="itemId:standing;..."` (reputation rewards: items
+  that need that standing, 0 Hated .. 7 Exalted, lowest first); `Meta.lua`: build info and counts.
 - `Quests_NN.lua`: `Q[id]={name, level, reqLevel, side(0 any/1 A/2 H), classes, zoneName, zoneUiMap,
   starts "n:ids;o:ids;i:ids", ends "n:ids;o:ids", objectives "n|o|i|k:id:count;r:faction:value",
   objectiveText, pre "ids", preAll "ids", next, rewards "i|c|r:id:count" (r: QuestieDB reward item of a Forever-new quest, reward or choice not known, count 0), money, rep "faction:value",

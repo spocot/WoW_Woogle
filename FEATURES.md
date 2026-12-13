@@ -11,6 +11,16 @@ On branch `feature/objects-spells` (and the branches merged into it), after 0.13
 
 ### 2026-12-12
 
+- **Reputation rewards** (58): a Rewards tab in the Factions view: every item that needs a
+  standing with the faction (493 items in 25 factions, Forever's own factions included), lowest
+  standing first, with the vendor that sells it and its price; the ones your standing allows are
+  ticked. An item's page says the standing it needs. Data: the client's ItemSparse MinFactionID /
+  MinReputation, CMaNGOS `item_template` for items the client lacks (`Data/Factions.lua` RR;
+  `DB.GetFactionRewards`, `DB.GetItemRep`); a "With rewards" filter in the sidebar.
+  - Requirements from vendor visits: many Forever rewards (Barkskin Burrow's, for one) have no
+    requirement in the client's item data, so the recorder reads "Requires <faction> - <standing>"
+    from merchant tooltips (`Recorder.ParseRepLine`, vendor item `e.q`, `Recorder.RepRequirements`)
+    and sync shares it (`Sync.FORMAT` 2); those rows say "seen" (yours) or "shared".
 - **Phase 1 filters and quick wins** (12, 16, 25, 26, 34, 36, 39, 43, 46 in part, 60):
   - Items: a source filter (dropped, world drop, vendor, quest reward, crafted, chests and nodes,
     fished, container, disenchanting; `DB.ITEM_SOURCES`) and a minimum quality, which also list

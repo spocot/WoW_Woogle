@@ -68,7 +68,7 @@ local function rec() return ns.Recorder and ns.Recorder.IsReady() and ns.Recorde
 --   items[kind][source] = { [item] = true }           vend[item][npc] = newest sighting
 --   names[npc], itemNames[item], pos[npc], opos[object]: first player's
 local peerIdx
-function DB.InvalidatePeers() peerIdx = nil end
+function DB.InvalidatePeers() peerIdx = nil if DB.InvalidateFactions then DB.InvalidateFactions() end end
 local function opt(key) return ns.Options and ns.Options.Get(key) end
 local function useCommunity() return opt("syncUse") ~= false and ns.Sync ~= nil end
 local function peerIndex()
@@ -97,7 +97,7 @@ local function peerIndex()
         if not byNpc then byNpc = {} idx.vend[item] = byNpc end
         local cur = byNpc[npc]
         if not cur or (e.t or 0) > (cur.t or 0) then
-          byNpc[npc] = { p = e.p, s = e.s, l = e.l, t = e.t, r = e.r, who = p.name or origin }
+          byNpc[npc] = { p = e.p, s = e.s, l = e.l, t = e.t, r = e.r, q = e.q, who = p.name or origin }
         end
       end
     end
@@ -2530,7 +2530,7 @@ local function factionIndex()
     local f = idx.byId[fid]
     if not f then
       local name = data.factions[fid] or ("Faction " .. fid)
-      f = { id = fid, name = name, lname = string.lower(name), mobs = {}, quests = {}, gain = 0 }
+      f = { id = fid, name = name, lname = string.lower(name), mobs = {}, quests = {}, rewards = {}, gain = 0 }
       idx.byId[fid] = f
       idx.list[#idx.list + 1] = f
     end
@@ -2551,13 +2551,42 @@ local function factionIndex()
       f.quests[#f.quests + 1] = { id = qid, value = tonumber(v) }
     end
   end
+  -- rewards: items that need a standing (Factions.lua RR, lowest standing first); itemRep[itemId]
+  -- = the reward entry, for item pages. Then what vendor tooltips said (your visits, recorded; other
+  -- players' shared visits, fromPeer) for items the bundled data has no requirement for.
+  idx.itemRep = {}
+  local function addReward(fid, item, rank, how)
+    if idx.itemRep[item] or not fid or not rank then return end
+    local f = get(fid)
+    local e = { id = item, faction = fid, factionName = f.name, rank = rank, rankName = DB.STANDING[rank + 1] or ("standing " .. rank) }
+    if how == "own" then e.recorded = true elseif how == "peer" then e.fromPeer = true end
+    f.rewards[#f.rewards + 1] = e
+    idx.itemRep[item] = e
+  end
+  for fid, str in pairs(data.repRewards or {}) do
+    for item, rank in gmatch(str, "(%d+):(%d+)") do addReward(fid, tonumber(item), tonumber(rank)) end
+  end
+  local r = rec()
+  for item, q in pairs(r and r.RepRequirements and r.RepRequirements() or {}) do addReward(q.faction, item, q.rank, "own") end
+  if useCommunity() then
+    for item, byNpc in pairs(peerIndex().vend) do
+      for _, pv in pairs(byNpc) do
+        if type(pv.q) == "table" then addReward(pv.q[1], item, pv.q[2], "peer") break end
+      end
+    end
+  end
   local function byValue(a, b)
     if a.value ~= b.value then return a.value > b.value end
+    return a.id < b.id
+  end
+  local function byRank(a, b)
+    if a.rank ~= b.rank then return a.rank < b.rank end
     return a.id < b.id
   end
   for _, f in ipairs(idx.list) do
     table.sort(f.mobs, byValue)
     table.sort(f.quests, byValue)
+    table.sort(f.rewards, byRank)
   end
   table.sort(idx.list, function(a, b) if a.name ~= b.name then return a.name < b.name end return a.id < b.id end)
   factionIdx = idx
@@ -2579,6 +2608,28 @@ function DB.RepAppliesTo(r, side) return not r.side or not side or r.side == sid
 
 function DB.GetFactions() return factionIndex().list end
 function DB.GetFaction(id) return id and factionIndex().byId[id] or nil end
+-- The index again after a vendor tooltip told us a new reputation need (Recorder.RecordMerchant)
+-- or other players' data changed (DB.InvalidatePeers)
+function DB.InvalidateFactions() factionIdx = nil end
+-- A faction's id by its name as the client shows it ("Barkskin Burrow"), case ignored, or nil
+local factionByName
+function DB.FactionIdByName(name)
+  if type(name) ~= "string" then return nil end
+  if not factionByName then
+    factionByName = {}
+    for fid, n in pairs(data.factions) do factionByName[string.lower(n)] = fid end
+  end
+  return factionByName[string.lower(name)]
+end
+-- The standing an item needs: { faction, factionName, rank (0 Hated .. 7 Exalted), rankName,
+-- recorded = from your own vendor visit, fromPeer = from another player's }, or nil
+function DB.GetItemRep(itemId) return itemId and factionIndex().itemRep[itemId] or nil end
+-- A faction's reputation rewards: { { id = itemId, rank, rankName, faction, factionName }, ... }
+-- lowest standing first (shared list: don't modify)
+function DB.GetFactionRewards(fid)
+  local f = DB.GetFaction(fid)
+  return f and f.rewards or {}
+end
 
 -- Your standing with a faction (1 Hated .. 8 Exalted) and, when the client says, how far into it
 -- (cur / max), or nil when the client doesn't know the faction (or the values are secret)

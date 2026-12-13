@@ -562,6 +562,17 @@ local payload = Sync.BuildPayload(A.rec, 0)
 Sync.MergePayload(copy, payload)
 Sync.MergePayload(copy, payload)
 check(copy.drops[448].n == 30 and copy.drops[448].i[1931][1] == 9 and copy.sources == 3, "merging is idempotent")
+-- format 2: a vendor item carries the reputation it needs; format 1 items (without it) still parse
+A.rec.vend[66].i[262801] = { p = 326500, t = clock - 300, q = { 2747, 5 } }
+local repPeer = Sync.NewPeer("r")
+Sync.MergePayload(repPeer, Sync.BuildPayload(A.rec, 0))
+local sat = repPeer.vend[66].i[262801]
+check(sat and sat.p == 326500 and sat.q and sat.q[1] == 2747 and sat.q[2] == 5 and repPeer.vend[66].i[2320].q == nil, "vendor items carry their reputation need")
+A.rec.vend[66].i[262801] = nil
+local oldPeer = Sync.NewPeer("o")
+Sync.MergePayload(oldPeer, "v5:100:1:2320=10,1,0,100,4/2321=90,1,1,100,0~e100:1")
+check(oldPeer.vend[5].i[2320].p == 10 and oldPeer.vend[5].i[2320].r == 4 and oldPeer.vend[5].i[2321].l and oldPeer.vend[5].i[2321].q == nil, "format 1 vendor items")
+check(Sync.FORMAT >= 2, "format 2 or later")
 
 -- new loot: Bob asks only for what changed since Alice's last update he has
 A.rec.drops[448] = { n = 40, t = clock, i = { [1931] = { 12, 12 }, [2589] = { 5, 7 } } }
@@ -907,6 +918,22 @@ R.RecordMerchant({ npcId = 843, name = "Gina MacGregor", full = true, reaction =
 local gina
 for _, e in ipairs(DB.GetVendors(2320)) do if e.id == 843 then gina = e end end
 check(gina and gina.price == 9 and gina.priceChanged and gina.fromSeen and not gina.discounted, "Neutral: lower price is a change")
+-- reputation needs from vendor tooltips: Barkskin Satchel (262801) has none in the client's item
+-- data; a visit to the quartermaster records "Requires Barkskin Burrow - Honored"
+local labels = { "Hated", "Hostile", "Unfriendly", "Neutral", "Friendly", "Honored", "Revered", "Exalted" }
+local pf, pr = R.ParseRepLine("Requires Barkskin Burrow - Honored", "Requires %s - %s", labels)
+check(pf == "Barkskin Burrow" and pr == 5, "ParseRepLine: faction and standing")
+check(R.ParseRepLine("Requires Level 20", "Requires %s - %s", labels) == nil and R.ParseRepLine("Requires A - B - Exalted", "Requires %s - %s", labels) == "A - B",
+  "ParseRepLine: other lines, a dash in the faction's name")
+check(DB.FactionIdByName("barkskin burrow") == 2747, "a faction by its name")
+check(DB.GetItemRep(262801) == nil, "no requirement before the visit")
+R.RecordMerchant({ npcId = 999003, name = "Test Quartermaster", full = true, reaction = 6, items = {
+  { itemId = 262801, price = 326500, numAvailable = -1, repFaction = 2747, repRank = 5 } } })
+local satchel = DB.GetItemRep(262801)
+check(satchel and satchel.faction == 2747 and satchel.rankName == "Honored" and satchel.recorded, "the visit links the satchel to Barkskin Burrow")
+local barkskin = DB.GetFactionRewards(2747)
+check(#barkskin >= 1 and barkskin[1].id == 262801, "Barkskin Burrow gets a reward")
+check(DB.GetItemRep(13484).rankName == "Friendly" and not DB.GetItemRep(13484).recorded, "bundled requirements still win")
 -- records from before standing was saved: a ladder match is read as a discount
 R.RecordMerchant({ npcId = 960, name = "Gunder Thornbush", full = true, items = { { itemId = 2321, price = 90, numAvailable = -1 } } })
 local gunder
@@ -1201,6 +1228,12 @@ local linenWhere = DB.ItemSourceLines(2589)
 check(#linenWhere >= 2 and linenWhere[1]:find("^Drops from ") and linenWhere[#linenWhere]:find("^and %d+ more"), "Linen Cloth: drops, and more: " .. table.concat(linenWhere, " / "))
 local threadWhere = DB.ItemSourceLines(2320)
 check(threadWhere[1] and threadWhere[1]:find("^Sold by "), "Coarse Thread is sold: " .. table.concat(threadWhere, " / "))
+-- reputation rewards (Factions.lua RR): items that need a standing, lowest first
+local tmRewards = DB.GetFactionRewards(576)
+local transmute = DB.GetItemRep(13484)
+check(#tmRewards >= 10 and tmRewards[1].rank <= tmRewards[#tmRewards].rank and tmRewards[1].rankName == "Friendly", "Timbermaw Hold rewards, Friendly first")
+check(transmute and transmute.faction == 576 and transmute.rankName == "Friendly" and transmute.factionName == "Timbermaw Hold", "Transmute Earth to Water needs Friendly with Timbermaw Hold")
+check(DB.GetFaction(2819) and #DB.GetFactionRewards(2819) > 0 and DB.GetItemRep(2589) == nil, "a faction with only rewards is listed; Linen Cloth needs none")
 -- reputation: per kill (NPC field 15) and per quest, by faction
 local wf = DB.GetNpcRep(7440)
 check(#wf == 1 and wf[1].faction == 576 and wf[1].name == "Timbermaw Hold" and wf[1].value == 5 and wf[1].max == 6 and wf[1].maxName == "Honored",
@@ -1350,7 +1383,7 @@ for (const q of ["chat quest the defias brotherhood", "recorder", "chat 299999",
   if (q === "recorder" && !out.some((l) => /22 corpses from 2 mobs/.test(l))) failed = true;
   if (q === "chat quest the defias brotherhood" && !out.some((l) => /The Defias Brotherhood \[18\] 1st of \d+/.test(l))) failed = true;
   if (q === "chat quest the defias brotherhood" && !out.some((l) => /The Defias Brotherhood .*\) Dungeon$/.test(l))) { console.error("quest chat: no Dungeon tag"); failed = true; }
-  if (q === "recorder" && !out.some((l) => /7 vendors visited, 11 items on sale/.test(l))) failed = true;
+  if (q === "recorder" && !out.some((l) => /7 vendors visited, 12 items on sale/.test(l))) failed = true; // (12: the test quartermaster's satchel)
   if (q === "recorder" && !out.some((l) => /reputation discounts seen: Honored 10%/.test(l))) failed = true;
   if (q === "chat 2321" && !out.some((l) => /Amy Davenport \(Redridge Mountains\) 1s \(Mainchar paid 90c at Honored \(-10%\)\)/.test(l))) failed = true;
   if (q === "chat 299997" && !out.some((l) => /Amy Davenport .* ~50c \(Mainchar paid 45c at Honored/.test(l))) failed = true;

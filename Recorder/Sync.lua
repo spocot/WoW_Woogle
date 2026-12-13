@@ -23,7 +23,7 @@ Sync.PROTO = 1
 -- What the payload can say. Raise it when a version shares something new (a new record code, or
 -- records it used to leave out), so players fetch everything once instead of only what changed.
 -- Each player's stored data remembers the format both sides understood when it was fetched.
-Sync.FORMAT = 1
+Sync.FORMAT = 2 -- 2: vendor items carry the reputation they need
 -- The shape of WoogleDB.sync; Sync.Prepare migrates older shapes on load.
 Sync.STORE_FORMAT = 1
 -- Data from Woogle versions older than this is dropped on load and not asked for (fetched again
@@ -153,7 +153,9 @@ function Sync.BuildPayload(rec, since, maxChars)
     if t >= since then
       local parts, items = {}, {}
       for item, x in pairs(v.i or {}) do
-        parts[#parts + 1] = item .. "=" .. (x.p or 0) .. "," .. (x.s or 1) .. "," .. (x.l and 1 or 0) .. "," .. (x.t or 0) .. "," .. (x.r or 0)
+        -- (format 2: the reputation it needs, ",factionId,standing", when a tooltip said so)
+        local q = type(x.q) == "table" and x.q[1] and x.q[2] and ("," .. x.q[1] .. "," .. x.q[2]) or ""
+        parts[#parts + 1] = item .. "=" .. (x.p or 0) .. "," .. (x.s or 1) .. "," .. (x.l and 1 or 0) .. "," .. (x.t or 0) .. "," .. (x.r or 0) .. q
         items[#items + 1] = item
       end
       entries[#entries + 1] = { t = t, npc = npc, items = items,
@@ -282,11 +284,18 @@ function Sync.MergePayload(peer, payload)
         if not v then v = { t = 0, i = {} } peer.vend[npc] = v end
         if t >= v.t then v.full = full == "1" end
         v.t = max(v.t, t)
-        for item, p, st, l, it, rr in items:gmatch("(%d+)=(%d+),(%d+),(%d),(%d+),(%d+)") do
-          item = tonumber(item)
-          local e = v.i[item]
-          if not e or num(it) >= (e.t or 0) then
-            v.i[item] = { p = num(p), s = num(st) > 1 and num(st) or nil, l = l == "1" or nil, t = num(it), r = num(rr) > 0 and num(rr) or nil }
+        -- "item=price,stack,limited,seen,reaction[,factionId,standing]" ("/" between items; the
+        -- reputation part is format 2, older versions skip it)
+        for tok in items:gmatch("[^/]+") do
+          local item, p, st, l, it, rr, rest = tok:match("^(%d+)=(%d+),(%d+),(%d),(%d+),(%d+)(.*)$")
+          if item then
+            item = tonumber(item)
+            local e = v.i[item]
+            if not e or num(it) >= (e.t or 0) then
+              local qf, qr = rest:match("^,(%d+),([0-7])$")
+              v.i[item] = { p = num(p), s = num(st) > 1 and num(st) or nil, l = l == "1" or nil, t = num(it), r = num(rr) > 0 and num(rr) or nil,
+                            q = qf and { tonumber(qf), tonumber(qr) } or nil }
+            end
           end
         end
       end

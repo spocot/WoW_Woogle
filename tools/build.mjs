@@ -324,11 +324,13 @@ const classMask = (v) => {
   const h = itemSparse.header;
   const iId = csvIndex(h, "ID"), iName = csvIndex(h, "Display_lang"), iQ = csvIndex(h, "OverallQualityID"), iIlvl = csvIndex(h, "ItemLevel"), iRlvl = csvIndex(h, "RequiredLevel");
   const iInv = csvIndex(h, "InventoryType"), iCls = csvIndex(h, "AllowableClass");
+  const iRepF = csvIndex(h, "MinFactionID"), iRepR = csvIndex(h, "MinReputation");
   for (const r of itemSparse.rows) {
     const id = Number(r[iId]);
     if (!r[iName]) continue; // hidden item: no name yet
     items.set(id, { name: r[iName], q: Number(r[iQ]), cls: 0, sub: 0, ilvl: Number(r[iIlvl]), rlvl: Number(r[iRlvl]), forever: true,
-                    inv: Number(r[iInv]) || 0, classes: classMask(r[iCls]) });
+                    inv: Number(r[iInv]) || 0, classes: classMask(r[iCls]),
+                    repFaction: Number(r[iRepF]) || 0, repRank: Number(r[iRepR]) || 0 });
   }
   const h2 = itemDb2.header;
   const jId = csvIndex(h2, "ID"), jCls = csvIndex(h2, "ClassID"), jSub = csvIndex(h2, "SubclassID");
@@ -343,7 +345,8 @@ for (const r of itemTemplate.rows) {
   const id = c("entry");
   if (items.has(id)) continue;
   items.set(id, { name: c("name"), q: c("Quality"), cls: c("class"), sub: c("subclass"), ilvl: c("ItemLevel"), rlvl: c("RequiredLevel"), forever: false,
-                  inv: c("InventoryType") || 0, classes: classMask(c("AllowableClass")) });
+                  inv: c("InventoryType") || 0, classes: classMask(c("AllowableClass")),
+                  repFaction: c("RequiredReputationFaction") || 0, repRank: c("RequiredReputationRank") || 0 });
   classicOnlyItems++;
 }
 
@@ -485,6 +488,7 @@ const npcQuests = new Map();  // npcId -> { starts: Set, ends: Set }
 const objQuests = new Map();  // objectId -> { starts: Set, ends: Set }
 const factionNames = new Map();
 const npcKillRep = new Map(); // npcId -> "factionId:value:maxStanding[:a|h];..." (NPC field 15)
+const repRewards = new Map(); // factionId -> [{ id: itemId, rank: standing needed }] (Factions.lua RR[])
 let questStats = {};
 {
   const csv = (k) => { const c = parseCsv(fs.readFileSync(inputPath(k), "utf8")); return { rows: c.rows, ix: (n) => csvIndex(c.header, n) }; };
@@ -630,6 +634,18 @@ let questStats = {};
     if (parts.length) npcKillRep.set(ok.col(r, "creature_id"), parts.join(";"));
   }
   questStats.npcsWithKillRep = npcKillRep.size;
+
+  // Reputation rewards: items that need a standing with a faction (client ItemSparse MinFactionID /
+  // MinReputation, CMaNGOS RequiredReputationFaction / Rank for items the client lacks; standing 0
+  // Hated .. 7 Exalted). Per faction, lowest standing first, then by item id.
+  for (const [id, it] of items) {
+    if (!it.repFaction || !allFactions.has(it.repFaction)) continue;
+    factionNames.set(it.repFaction, allFactions.get(it.repFaction));
+    (repRewards.get(it.repFaction) || repRewards.set(it.repFaction, []).get(it.repFaction)).push({ id, rank: it.repRank });
+  }
+  for (const list of repRewards.values()) list.sort((a, b) => a.rank - b.rank || a.id - b.id);
+  questStats.repRewardItems = [...repRewards.values()].reduce((n, l) => n + l.length, 0);
+  questStats.repRewardFactions = repRewards.size;
 }
 
 // ---------------------------------------------------------------- world events
@@ -1294,6 +1310,9 @@ const orphanItems = [...itemSources.keys()].filter((id) => !items.has(id));
   writeData("VendorConds", vc.join("\n") + "\n");
   const lines = ["local F = WoogleData.factions"];
   for (const [id, name] of [...factionNames].sort((a, b) => a[0] - b[0])) lines.push(`F[${id}]=${luaString(name)}`);
+  // RR[factionId]="itemId:standing;..." items that need that standing (0 Hated .. 7 Exalted)
+  lines.push("local RR = WoogleData.repRewards");
+  for (const [fid, list] of [...repRewards].sort((a, b) => a[0] - b[0])) lines.push(`RR[${fid}]=${luaString(list.map((x) => `${x.id}:${x.rank}`).join(";"))}`);
   writeData("Factions", lines.join("\n") + "\n");
 }
 {

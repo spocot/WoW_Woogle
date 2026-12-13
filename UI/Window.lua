@@ -47,9 +47,11 @@ local KINDS = { -- `npcLabel`: the NPCs view
   { key = "ospawns", objLabel = "Spawns" },
   { key = "strainers", spellLabel = "Trainers" },
   { key = "srecipe", spellLabel = "Recipe" },
-  -- the Factions view (`repLabel`): mobs that give reputation per kill, quests that reward it
+  -- the Factions view (`repLabel`): mobs that give reputation per kill, quests that reward it,
+  -- the items a standing with it lets you buy or use (rewards)
   { key = "rmobs", repLabel = "Mobs" },
   { key = "rquests", repLabel = "Quests" },
+  { key = "rrewards", repLabel = "Rewards" },
   { key = "quests", label = "Quests", npcLabel = "Quests", objLabel = "Quests", spellLabel = "Quests" },
   -- the Zones view (`zoneLabel`): a zone's quests, mobs, NPCs with a role, herbs/veins/chests, fish
   { key = "zquests", zoneLabel = "Quests" },
@@ -123,6 +125,7 @@ local COLUMN_LABELS = {
   srecipe = { name = "Item", level = "Count", zone = "Role", chance = "" },
   rmobs = { name = "Mob", level = "Lvl", zone = "Zone", dist = "Dist", chance = "Per kill" },
   rquests = { name = "Quest", level = "Lvl", zone = "Zone", chance = "Rep" },
+  rrewards = { name = "Item", level = "Standing", zone = "Vendor", chance = "Price" },
   -- quest Details: no column header bar (each section row labels its own columns); Req column shown
   qdetail = { name = "", level = "", req = "", zone = "", chance = "" },
 }
@@ -202,7 +205,8 @@ local state = {
             lobjects = { key = "order", desc = false }, lspells = { key = "order", desc = false },
             oloot = { key = "chance", desc = true }, ospawns = { key = "dist", desc = false },
             strainers = { key = "dist", desc = false }, srecipe = { key = "order", desc = false },
-            rmobs = { key = "chance", desc = true }, rquests = { key = "chance", desc = true } },
+            rmobs = { key = "chance", desc = true }, rquests = { key = "chance", desc = true },
+            rrewards = { key = "level", desc = false } },
   filter = { zone = nil, text = "", hideFriendly = false, hideSoD = false, hideOtherFaction = false, hideDone = false, nextOnly = false },
   loot = { kind = "all", within = 0, sort = "recent" }, -- My Loot sidebar filters (saved)
   lootTotal = 0,             -- My Loot sources before filters
@@ -1723,8 +1727,10 @@ local function selectItem(id, restoring)
   frame.header:Show()
   frame.header.icon:SetTexture(itemIcon(id))
   frame.header.name:SetText(qcolor(item.name, item.quality) .. originTag(item, true))
+  local rep = DB.GetItemRep(id) -- a reputation reward: the standing it needs
   frame.header.info:SetText(string.format("ilvl %d  |cff888888id %d|r", item.itemLevel or 0, id)
-    .. (item.eventName and ("  ·  |cff" .. EVENT_HEX .. item.eventName .. " only|r") or ""))
+    .. (item.eventName and ("  ·  |cff" .. EVENT_HEX .. item.eventName .. " only|r") or "")
+    .. (rep and ("  ·  needs |cff" .. (Rep.HEX[rep.rank + 1] or "ffffff") .. rep.rankName .. "|r with " .. rep.factionName) or ""))
   selectKind(layoutTabs(function(k) return kindHasData(item, k) end, state.kind))
   refreshResults()
 end
@@ -5106,7 +5112,7 @@ end
 
 ---- Factions: where to gain (or lose) reputation (DB.GetFactions: kills and quest rewards)
 Rep.LABEL, Rep.PREF, Rep.FRAME, Rep.filter = "repLabel", "repFilter", "repFilters", "all"
-Rep.FILTERS = { { "all", "All factions" }, { "kills", "Gained by killing" } }
+Rep.FILTERS = { { "all", "All factions" }, { "kills", "Gained by killing" }, { "rewards", "With rewards" } }
 Rep.ICON = "Interface\\Icons\\INV_Shirt_GuildTabard_01"
 -- standing colours, Hated .. Exalted
 Rep.HEX = { "cc2222", "ff3333", "ee6622", "ffff00", "33ff33", "33ff99", "33ffcc", "33ccff" }
@@ -5145,7 +5151,8 @@ function Rep.search(text)
   end
   local list = {}
   for _, f in ipairs(DB.GetFactions()) do
-    if Rep.filter ~= "kills" or f.gain > 0 then list[#list + 1] = { id = f.id, name = f.name, entry = f } end
+    local ok = (Rep.filter ~= "kills" or f.gain > 0) and (Rep.filter ~= "rewards" or #f.rewards > 0)
+    if ok then list[#list + 1] = { id = f.id, name = f.name, entry = f } end
   end
   return Search.Rank(list, q, 200)
 end
@@ -5168,6 +5175,7 @@ function Rep.tooltip(id, hint)
   for _, m in ipairs(f.mobs) do if m.value > 0 then gain = gain + 1 end end
   if gain > 0 then GameTooltip:AddLine(gain .. (gain == 1 and " mob gives" or " mobs give") .. " reputation per kill, up to +" .. f.gain, 1, 0.82, 0) end
   if #f.quests > 0 then GameTooltip:AddLine(#f.quests .. (#f.quests == 1 and " quest changes" or " quests change") .. " it", 1, 0.82, 0) end
+  if #f.rewards > 0 then GameTooltip:AddLine(#f.rewards .. (#f.rewards == 1 and " item needs" or " items need") .. " a standing with it", 1, 0.82, 0) end
   if hint then GameTooltip:AddLine(hint, 0.5, 0.8, 1) end
 end
 
@@ -5182,6 +5190,7 @@ function Rep.context(id)
   if st ~= "" then parts[#parts + 1] = st end
   if f.gain > 0 then parts[#parts + 1] = "up to +" .. f.gain .. " a kill" end
   if #f.quests > 0 then parts[#parts + 1] = #f.quests .. (#f.quests == 1 and " quest" or " quests") end
+  if #f.rewards > 0 then parts[#parts + 1] = #f.rewards .. (#f.rewards == 1 and " reward" or " rewards") end
   return table.concat(parts, " · ")
 end
 
@@ -5197,6 +5206,7 @@ function Rep.hasKind(kind)
   if not d then return false end
   if kind == "rmobs" then return #d.mobs > 0 end
   if kind == "rquests" then return #d.f.quests > 0 end
+  if kind == "rrewards" then return #d.f.rewards > 0 end
   return false
 end
 
@@ -5224,6 +5234,8 @@ function Rep.select(id, restoring)
   local nm, nq = #Rep.data.mobs, #f.quests
   if nm > 0 then parts[#parts + 1] = nm .. (nm == 1 and " mob" or " mobs") end
   if nq > 0 then parts[#parts + 1] = nq .. (nq == 1 and " quest" or " quests") end
+  local nr = #f.rewards
+  if nr > 0 then parts[#parts + 1] = nr .. (nr == 1 and " reward" or " rewards") end
   frame.header.info:SetText(table.concat(parts, "  ·  ") .. "  |cff888888click: your reputation|r")
   selectKind(layoutTabs(Rep.hasKind, state.kind))
   refreshResults()
@@ -5249,7 +5261,33 @@ function Rep.rows(kind)
       e.chance, e.rightText = q.value, Rep.valueText(q.value)
       state.all[#state.all + 1] = e
     end
+  elseif kind == "rrewards" then
+    for i, r in ipairs(d.f.rewards) do state.all[#state.all + 1] = Rep.rewardRow(r, i, standing) end
   end
+end
+
+-- A reputation reward as a row: the item (a tick when your standing allows it), the standing it
+-- needs in its colour, the vendor that sells it (your faction's first; "+2" more), its price.
+function Rep.rewardRow(r, order, standing)
+  local e = enrichItemRef({ id = r.id })
+  local unlocked = standing ~= nil and standing >= r.rank + 1
+  if unlocked then e.name = STATUS_ICON.done .. e.name end
+  -- a requirement a vendor's tooltip told us (your visit: blue; another player's: teal)
+  if r.recorded then e.name = e.name .. " |cff33ccffseen|r" elseif r.fromPeer then e.name = e.name .. " |cff40e0d0shared|r" end
+  e.order, e.repReward, e.unlocked = order, r, unlocked
+  e.level, e.levelText = r.rank, "|cff" .. (Rep.HEX[r.rank + 1] or "ffffff") .. r.rankName .. "|r"
+  local vendors = e.item and e.item.hasVendors and DB.SortVendors(DB.GetVendors(r.id)) or {}
+  local v = vendors[1]
+  if v then
+    local n = DB.GetNpc(v.id)
+    e.zone = (n and n.name or ("NPC " .. v.id)) .. (#vendors > 1 and (" |cff888888+" .. (#vendors - 1) .. "|r") or "")
+    e.zoneSort = n and n.name or ""
+    e.chance = v.price or 0
+    e.rightText = (v.price or 0) > 0 and DB.FormatVendorPrice(v) or ""
+  else
+    e.chance, e.rightText = -1, "" -- not sold: the zone column keeps where it comes from (itemTag)
+  end
+  return e
 end
 
 function Rep.note(filtered)
@@ -5257,6 +5295,12 @@ function Rep.note(filtered)
   if n == 0 then return "Nothing known of this kind." end
   if k == "rmobs" then
     return string.format("%d mobs%s and the reputation one kill gives (Classic data); a kill stops counting past the standing shown. Click one to open it in NPCs; right-click for the map.", n, filtered)
+  end
+  if k == "rrewards" then
+    local open = 0
+    for _, e in ipairs(state.all) do if e.unlocked then open = open + 1 end end
+    return string.format("%d items%s that need a standing with it%s, with the vendor that sells each (your faction's first) and its price. \"seen\": a vendor's tooltip told you (shared: another player's). Click an item to look it up.",
+      n, filtered, open > 0 and (" (" .. open .. " open to you: ticked)") or "")
   end
   return string.format("%d quests%s whose reward changes it. Click a quest to open it.", n, filtered)
 end
