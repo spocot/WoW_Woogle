@@ -1,5 +1,5 @@
--- Your lists: named sets of items, quests and NPCs to keep track of (a farming run, mats for a
--- recipe, rares to find). Stored account-wide in WoogleDB.lists, so every character sees them;
+-- Your lists: named sets of items, quests, NPCs, objects and spells to keep track of (a farming
+-- run, mats for a recipe, rares to find, herbs to gather, spells to train). Stored account-wide in WoogleDB.lists, so every character sees them;
 -- what each entry shows (how many you have, a quest's status) is worked out for whoever is
 -- logged in. Pure: the window (UI/Window.lua), the tooltip and /woogle add use it, and the tests
 -- call it headless.
@@ -10,7 +10,7 @@ local _, ns = ...
 local Lists = {}
 ns.Lists = Lists
 
-Lists.KINDS = { item = true, quest = true, npc = true }
+Lists.KINDS = { item = true, quest = true, npc = true, object = true, spell = true }
 Lists.MAX_NAME = 40
 Lists.MAX_GOAL = 9999
 
@@ -178,6 +178,180 @@ function Lists.Containing(kind, id)
   return out
 end
 
+---------------------------------------------------------------- tracking (UI/Tracker.lua)
+-- Tracked lists show in the tracker frame while you play; a collapsed one shows its name only.
+function Lists.SetTracked(listId, on)
+  local l = Lists.Get(listId)
+  if not l then return false end
+  l.tracked = on and true or nil
+  if not on then l.collapsed = nil end
+  changed("lists")
+  return true
+end
+
+function Lists.SetCollapsed(listId, on)
+  local l = Lists.Get(listId)
+  if not l then return false end
+  l.collapsed = on and true or nil
+  changed("lists")
+  return true
+end
+
+-- The tracked lists, in your order
+function Lists.Tracked()
+  local out = {}
+  for _, l in ipairs(Lists.All()) do if l.tracked then out[#out + 1] = l end end
+  return out
+end
+
+---------------------------------------------------------------- sharing: a list as text
+-- "WOOGLE:1:i2589*20,q176,n448,o1731,s143:Westfall run" (entries, then the name, which may hold
+-- anything but a line break). No "|": the chat box escapes it. Another player pastes it into
+-- Import in the Lists view.
+Lists.SHARE_VERSION = 1
+Lists.SHARE_CODE = { item = "i", quest = "q", npc = "n", object = "o", spell = "s" }
+local SHARE_KIND = { i = "item", q = "quest", n = "npc", o = "object", s = "spell" }
+
+function Lists.Export(listId)
+  local l = Lists.Get(listId)
+  if not l then return nil end
+  local parts = {}
+  for _, e in ipairs(l.entries) do
+    local code = Lists.SHARE_CODE[e.kind]
+    if code then parts[#parts + 1] = code .. e.id .. (e.goal and ("*" .. e.goal) or "") end
+  end
+  return "WOOGLE:" .. Lists.SHARE_VERSION .. ":" .. table.concat(parts, ",") .. ":" .. l.name:gsub("[\r\n|]", " ")
+end
+
+-- A pasted share string -> a new list with its entries (named like the original, made unique).
+-- Returns the list and how many entries it got, or nil and why not.
+function Lists.Import(text)
+  local version, body, name = tostring(text or ""):match("WOOGLE:(%d+):([^:]*):([^\r\n]*)")
+  if not version then return nil, "that is not a shared Woogle list" end
+  if tonumber(version) > Lists.SHARE_VERSION then return nil, "that list comes from a newer Woogle: update to import it" end
+  local entries = {}
+  for token in body:gmatch("[^,]+") do
+    local code, id, goal = token:match("^(%a)(%d+)%*?(%d*)$")
+    local kind = code and SHARE_KIND[code]
+    if kind then entries[#entries + 1] = { kind = kind, id = tonumber(id), goal = tonumber(goal) } end
+  end
+  local l = Lists.Create(name)
+  if not l then return nil, "lists are not available yet" end
+  for _, x in ipairs(entries) do
+    local e = Lists.Add(l.id, x.kind, x.id)
+    if e and x.kind == "item" and x.goal and x.goal > 0 then e.goal = math.min(x.goal, Lists.MAX_GOAL) end
+  end
+  changed("entries")
+  return l, #l.entries
+end
+
+---------------------------------------------------------------- the map: where to go for a list
+-- The spawns to pin for a list's entries: an NPC or object itself, a quest's giver (its turn-in
+-- once it is in your log), an item's best mob (else its first vendor, else an object that holds
+-- it), a spell's nearest trainer of your side. `opts`: status(questId) -> "done"|"ready"|"active"|nil
+-- (done quests are left out), from (DB.PlayerPosition()), faction ("Alliance"|"Horde").
+-- Returns { { kind = "npc"|"object", id, why = { "Linen Cloth", ... } }, ... }, one per spawn.
+function Lists.MapTargets(listId, opts)
+  local l = Lists.Get(listId)
+  return Lists.MapTargetsOf(l and l.entries or {}, opts)
+end
+
+-- The same for any entries ({ { kind, id }, ... }: one entry, for the tracker)
+function Lists.MapTargetsOf(entries, opts)
+  local DB = ns.DB
+  opts = opts or {}
+  local out, byKey = {}, {}
+  local function add(kind, id, why)
+    if not id then return end
+    local key = kind .. ":" .. id
+    local t = byKey[key]
+    if not t then
+      t = { kind = kind, id = id, why = {} }
+      byKey[key] = t
+      out[#out + 1] = t
+    end
+    if why then t.why[#t.why + 1] = why end
+  end
+  for _, e in ipairs(entries) do
+    if e.kind == "npc" or e.kind == "object" then
+      add(e.kind, e.id, nil)
+    elseif e.kind == "quest" then
+      local q = DB.GetQuest(e.id)
+      local st = q and opts.status and opts.status(e.id)
+      if q and st ~= "done" then
+        local at = (st == "ready" or st == "active") and q.ends or q.starts
+        local why = q.name .. ((st == "ready" or st == "active") and " (turn in)" or "")
+        if at.npcs and at.npcs[1] then add("npc", at.npcs[1], why)
+        elseif at.objects and at.objects[1] then add("object", at.objects[1], why) end
+      end
+    elseif e.kind == "item" then
+      local it = DB.GetItem(e.id)
+      local name = it and it.name or ("item " .. e.id)
+      local drops = it and it.hasDrops and DB.GetSources(e.id, "drops")
+      local best = drops and drops[1] and DB.SortSources(drops)[1]
+      if best then add("npc", best.id, name)
+      else
+        local vendors = it and it.hasVendors and DB.GetVendors(e.id)
+        local v = vendors and vendors[1] and DB.SortVendors(vendors)[1]
+        if v then add("npc", v.id, name)
+        else
+          local objs = it and it.hasObjects and DB.GetSources(e.id, "objs")
+          if objs and objs[1] then add("object", objs[1].id, name) end
+        end
+      end
+    elseif e.kind == "spell" then
+      local s = DB.GetSpell(e.id)
+      local bestId, bestDist, bestOwn
+      for _, t in ipairs(DB.TrainersOf(e.id)) do
+        local n = DB.GetNpc(t)
+        local own = not (n and opts.faction and DB.IsOtherFaction(n))
+        local d = n and opts.from and DB.DistanceTo(n, opts.from) or nil
+        local better = not bestId or (own and not bestOwn) or (own == bestOwn and d and (not bestDist or d < bestDist))
+        if n and better then bestId, bestDist, bestOwn = t, d, own end
+      end
+      add("npc", bestId, s and (s.name .. (s.rank and (" (" .. s.rank .. ")") or "")) or nil)
+    end
+  end
+  return out
+end
+
+-- Everything a quest needs on the map (Map.ShowMany): where it starts, its objectives (the mobs
+-- and objects it asks for; for an item, its best source as a list pins it) and where it is turned
+-- in, each with why ("start", "objective", the item's name, "turn in").
+function Lists.QuestTargets(questId)
+  local q = ns.DB.GetQuest(questId)
+  if not q then return {} end
+  local out, byKey = {}, {}
+  local function add(kind, id, why)
+    if not id then return end
+    local key = kind .. ":" .. id
+    local t = byKey[key]
+    if not t then
+      t = { kind = kind, id = id, why = {} }
+      byKey[key] = t
+      out[#out + 1] = t
+    end
+    if why then
+      for _, w in ipairs(t.why) do if w == why then return end end
+      t.why[#t.why + 1] = why
+    end
+  end
+  local function givers(g, why)
+    for _, id in ipairs(g.npcs or {}) do add("npc", id, why) end
+    for _, id in ipairs(g.objects or {}) do add("object", id, why) end
+  end
+  givers(q.starts, "start")
+  for _, o in ipairs(q.objectives) do
+    if o.kind == "npc" then add("npc", o.id, "objective")
+    elseif o.kind == "object" then add("object", o.id, "objective")
+    elseif o.kind == "item" then
+      for _, t in ipairs(Lists.MapTargetsOf({ { kind = "item", id = o.id } })) do add(t.kind, t.id, t.why[1]) end
+    end
+  end
+  givers(q.ends, "turn in")
+  return out
+end
+
 -- Entries of one kind, in the order they were added.
 function Lists.Entries(listId, kind)
   local out = {}
@@ -188,9 +362,9 @@ function Lists.Entries(listId, kind)
   return out
 end
 
--- { item = 2, quest = 3, npc = 1 } for a list
+-- { item = 2, quest = 3, npc = 1, object = 0, spell = 0 } for a list
 function Lists.Counts(listId)
-  local c = { item = 0, quest = 0, npc = 0 }
+  local c = { item = 0, quest = 0, npc = 0, object = 0, spell = 0 }
   local l = Lists.Get(listId)
   for _, e in ipairs(l and l.entries or {}) do c[e.kind] = (c[e.kind] or 0) + 1 end
   return c

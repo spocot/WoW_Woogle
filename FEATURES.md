@@ -1,0 +1,175 @@
+# Features done
+
+What has been built, newest first, by the date it was committed. Numbers in parentheses are idea
+numbers from `IMPROVEMENTS.md` (kept there, so the two files can be read side by side); entries
+without one were built outside the backlog. Open ideas, and what is still open on partly done ones,
+stay in `IMPROVEMENTS.md`.
+
+## 0.14.0 (prepared 2026-12-13, not tagged yet)
+
+Built on branch `feature/objects-spells` (and the branches merged into it) after 0.13.0; the
+player-facing summary is `RELEASE_NOTES.md`.
+
+### 2026-12-12
+
+- **Reputation rewards** (58): a Rewards tab in the Factions view: every item that needs a
+  standing with the faction (493 items in 25 factions, Forever's own factions included), lowest
+  standing first, with the vendor that sells it and its price; the ones your standing allows are
+  ticked. An item's page says the standing it needs. Data: the client's ItemSparse MinFactionID /
+  MinReputation, CMaNGOS `item_template` for items the client lacks (`Data/Factions.lua` RR;
+  `DB.GetFactionRewards`, `DB.GetItemRep`); a "With rewards" filter in the sidebar.
+  - Requirements from vendor visits: many Forever rewards (Barkskin Burrow's, for one) have no
+    requirement in the client's item data, so the recorder reads "Requires <faction> - <standing>"
+    from merchant tooltips (`Recorder.ParseRepLine`, vendor item `e.q`, `Recorder.RepRequirements`)
+    and sync shares it (`Sync.FORMAT` 2); those rows say "seen" (yours) or "shared".
+- **Phase 1 filters and quick wins** (12, 16, 25, 26, 34, 36, 39, 43, 46 in part, 60):
+  - Items: a source filter (dropped, world drop, vendor, quest reward, crafted, chests and nodes,
+    fished, container, disenchanting; `DB.ITEM_SOURCES`) and a minimum quality, which also list
+    with no text; a Clear button whose tooltip names the filters that are on (`ItemFilter.active`).
+  - NPCs: Trainers as a submenu by kind (`DB.TrainerKinds`, `DB.TrainerKindInfo`, filter
+    `trainer:<code>`), Elites and Rares apart (`DB.IsElite`, `DB.IsRare`), Mobs at my level
+    (`DB.IsMobForLevel`), Hide other faction.
+  - Quests: a Kind filter for All quests (My class quests from the class mask, dungeon, raid,
+    group, repeatable; `DB.QuestIsKind`, `DB.QuestsOfKind`), listing with no text; an exact name or
+    id always shows.
+  - The quest header pins the whole quest: start, objectives (an item's best source) and turn-in
+    (`Lists.QuestTargets`).
+  - Recipe tooltips say where to get the recipe item (`DB.ItemSourceLines`).
+  - My Loot: minimum corpses (any, 5, 10, 25, 50).
+- **`/woogle help`**: one command per line in groups (Search, Open a view, Lists, Settings and
+  info), from the `HELP` table in `Core/Slash.lua`, instead of one long line.
+- **Memory report and cache emptying** (47, 48): `/woogle mem [clear]` shows Woogle's memory
+  before and after a full garbage collection, the decode caches and the indexes built
+  (`DB.MemoryStats`, `Search.MemoryStats`); the decode caches (`DB.ClearCaches`) are emptied a
+  minute after the window closes and every ten minutes while it stays closed.
+- **Item filters**: the Items sidebar filters by slot or weapon type, armor type, My level and My
+  class (item fields 27 slot, 28 class mask; `DB.ItemMatches`, `DB.ItemUsableBy`); a slot with no
+  text lists every item of it with a known source, highest required level first (`DB.FilterItems`).
+- **Forever trainers**: about 100 trainers new in Forever (Shen'dar Village and others) that have
+  no known spell list count as trainers (Trainers filter, header label, book icon); their Trains
+  tab says so and links to their class's or profession's spells in Spells (`trainer.noList`).
+
+### 2026-12-10
+
+- **Everyday mobs first**: in Dropped by, World drop and tooltips a rare or a mob with one or two
+  spawn points sorts as a tenth of its chance (`DB.SortChance`), and one-spawn mobs say
+  "(1 spawn)"; option `everydayFirst`.
+- **Reputation grinding** (9): kill reputation from CMaNGOS `creature_onkill_reputation` (NPC
+  field 15): "+5 Timbermaw Hold, up to Honored" on mob tooltips (option `tipRep`) and NPC pages,
+  and the Factions view (`/woogle rep`): every faction with your standing, the mobs that give
+  reputation per kill and the quests that reward it.
+- **Quest faction markers**: the Quests sidebar's blue A / red H before the zone in every quest
+  list (item, NPC, object, spell and faction Quests tabs, lists, the Chain panel).
+- **Quest log grouping**: group your log by the game's headers, by turn-in zone or by objective
+  zone (`DB.QuestZones`, `QuestLog.groups`).
+
+### 2026-12-09
+
+- **Subzones** (8, in part): outlined subzones (from the world map's explored-area overlays) are
+  pages of their own in the Zones view, with a Subzones tab on each zone, a sidebar filter, and
+  search in Zones and All; smaller spots open the page they lie in.
+- **Map pins**: drawn above quest markers, a coloured ring on a dark disc, and a ripple when
+  Woogle pins them; a subzone gets a star pin.
+- **Lists, phases 2 and 3** (24):
+  - The list tracker frame (`UI/Tracker.lua`, "Track while playing", `/woogle tracker`) and "Show
+    on map" per list (`Lists.MapTargets`, `Map.ShowMany`).
+  - "Share..." shows a list as a text string, Import makes it again (`Lists.Export` /
+    `Lists.Import`).
+  - Objects and spells on lists.
+- **Objects view**: every chest, herb, mining vein and quest object, browsable by kind, with its
+  contents, spawns and quests.
+- **Spells view**: trainer spells and recipes, by class or profession, with trainers, what a
+  recipe makes and the quests that teach a spell.
+- **New and SoD marks**: names new in Forever or from Season of Discovery are marked everywhere,
+  with Hide SoD on the Items and Spells sidebars and in Created By.
+
+### 2026-12-08
+
+- **Themes**: presets and a custom theme, fonts, opacity, classic or flat controls
+  (`UI/Theme.lua`); flat boxes, checkboxes, dropdowns, back and close buttons, scroll bars.
+- **All search**: one box across items, quests, NPCs, spells, objects, zones, factions and lists
+  (`Search.All`, `UI/SearchPage.lua`), and "I'm Feeling Lucky" (`/woogle lucky`).
+- **NPC view, kill quests** (6): an NPC's Quests tab lists the quests that have you kill it.
+- **Quest graph**: every quest linked to the selected one in one browsable graph
+  (`UI/QuestGraph.lua`), with faction, class and Hide completed filters.
+
+## 0.13.0 (released 2026-12-07)
+
+Betas 1-4 on 2026-12-04 and 2026-12-05.
+
+### 2026-12-07
+
+- **Lists, phase 1** (24): your own lists of items, quests and NPCs (`Core/Lists.lua`, the Lists
+  view): "+ List" and "Add to list" in right-click menus, item goals with counts, quest status, a
+  tooltip line, `/woogle add`.
+- **Click to look up** (17): `UI/Lookup.lua`: the chosen key (Alt by default) with the left button
+  opens an item or quest from bags, bank, character sheet, loot, merchant, chat links, the quest
+  log and the tracker.
+- **Only next in chain** (`DB.QuestUnlocked`): quest lists hide completed quests and ones whose
+  earlier steps you haven't done.
+
+### 2026-12-05
+
+- **Zone guide, phase 1** (8): the Zones view: quests, mobs, NPCs with a role, gathering and
+  fishing per zone or instance, lowest level first with your zone on top.
+- **Forever item sources** from QuestieDB (who drops, sells or rewards Forever items; "?" chances
+  until your loot gives a rate).
+
+### 2026-12-04
+
+- **Quest log in the Quests view**: quest markers (Dungeon, Raid, Group, Repeatable) and a
+  filterable quest log scope.
+- **Loot pools for world drops** (23): shared world-drop tables (CMaNGOS reference tables 10+ mobs
+  roll on, 308 pools) are stored once in `Data/Pools.lua` instead of on every mob, so no source
+  list is pruned any more.
+  - The World drop tab lists every mob of an item's pools (distance, zone filter, rates); the
+    NPCs view shows "Also rolls on: ..." pool rows that list the pool's items.
+  - A mob's chance is worked out at runtime: `gate * (1 - (1 - chanceInPool) ^ rolls)`, which
+    `build.mjs` checks against the full expansion.
+  - Rates per pool without new recording or sync changes: `Core/DB.lua` sums the per-mob counts
+    over an item's pool mobs and scales the World drop rows by seen / expected
+    (`DB.POOL_PRIOR`, `DB.POOL_MIN_EXPECTED`).
+  - Why: expanding the reference tables gave 1,170,000 item-mob pairs against 132,000 direct
+    ones; as pools they are 55,550 rows. Without pruning the data is 9.6 MB (8.9 MB pruned before).
+- **Shared drop rates, in-game sync** (21): `Recorder/Sync.lua` shares recorder data between
+  players over hidden addon messages, with a version check (design in `SYNC_DESIGN.md`). Other
+  players' rates show in teal. The export to merge rates into the bundled data is open.
+
+### 2026-12-02
+
+- **Options page**: Options > AddOns, tooltip, window and recorder settings.
+- **NPC view** (6): search any NPC: what it drops, sells, trains and offers as quests, and where
+  it stands.
+- **Trainers** (7): which trainer teaches a recipe or spell, and where; "Learned from a trainer"
+  in Created By lists them.
+- **Fished in** (1): a tab listing the zones and subzones where an item is fished, with chances.
+  The recorder logs your own catches per zone (My Loot "Fishing: <zone>").
+- **Contained in items / Contents** (2): what is inside a clam, lockbox or sack, and in reverse
+  which containers an item comes from.
+- **Disenchants into / Disenchanted from** (3): the materials each item gives, and which items
+  give a material (as groups: quality, weapon or armor, item level).
+- **World event items** (4): items, vendors, NPCs and quests that only exist during an event are
+  marked ("Hallow's End only").
+- **My Loot filters**: by type and by time, and a sort.
+
+### 2026-12-01
+
+- **Sort by distance** (5): a Dist column from your position to every spawn, nearest sources
+  first.
+
+## 0.12.0 and earlier (2026-11-15 to 2026-12-01)
+
+Before the backlog in `IMPROVEMENTS.md` existed. 0.12.0 was the first CurseForge release
+(2026-12-01).
+
+- 2026-12-01: required level and your progress in quest chains; quest details as a grid of panels;
+  a minimap button and the Woogle icon.
+- 2026-11-29: vendors (Sold by tab, tooltip lines, the merchant recorder, reputation discounts
+  told apart from price changes); search and results in a resizable left sidebar; words matched
+  anywhere in a name; quest items tagged in results; the Full Chain tab; CurseForge and GitHub
+  release setup.
+- 2026-11-22: renamed from Dropper to Woogle; the Quests view; Forever-new NPCs and objects.
+- 2026-11-19 to 2026-11-20: the Used In and Created By tabs, back-button history; the loot
+  recorder, merged into lookups; the My Loot view.
+- 2026-11-15: the data pipeline, bundled loot data and the search window, resizable, with
+  sortable columns and zone, name and friendly filters.

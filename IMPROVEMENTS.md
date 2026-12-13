@@ -1,59 +1,96 @@
 # Improvement ideas
 
-A backlog of features, lookups and data Woogle could add. Brainstormed 2026-12-01, after 0.12.0.
-Done: 1-7 (for 0.13.0), marked **Done** below.
+A backlog of features, lookups and data Woogle could add. Brainstormed 2026-12-01, after 0.12.0;
+the Filtering (25-46), Memory (47-54) and More to look up (55-62) sections added 2026-12-12.
+Only what is still open is here; what has been built is in `FEATURES.md` (idea numbers are kept,
+so gaps in the numbering are done ideas: 1-7, 9, 12, 16, 17, 23, 25, 26, 34, 36, 39, 43, 47, 48, 58, 60).
 
 Effort: **S** = a few hours, **M** = about one session, **L** = several sessions.
 
+## Suggested order of implementation
+
+Every open idea, in the order to build them (2026-12-12). The reasoning: cheap wins on data
+already bundled first; memory work before anything that adds data (each new field or table adds to
+the 70-90 MB); then what a player asks most ("what can I do now", "what can I use"); new data
+sources after the side tables of 52 are there to hold them; recorder work, big changes and
+add-ons last. Within a phase, top to bottom. Move an idea up when players ask for it.
+
+**Phase 1: quick wins** (all S, data already bundled): built 2026-12-12 (`FEATURES.md`).
+1. ~~How to get it (25) and Minimum quality (26).~~
+2. ~~Trainers by class or profession (36), Kind (34), Friendly to me, level range, rank (39).~~
+3. ~~Filters at a glance, the "Clear filters" button on the Items sidebar (46, first part).~~
+4. ~~Class quests (60): the Quests sidebar's "My class quests" kind.~~
+5. ~~Pin a whole quest (12) and Recipe sources in tooltips (16).~~
+6. ~~Minimum corpses (43).~~
+
+**Phase 2: memory groundwork** (measure with `/woogle mem` in game before and after each)
+7. Slimmer search indexes (49) and Release indexes when idle (50): the biggest saving, small changes.
+8. Sparse item fields in side tables (52): lowers the figure at login, and gives new item data
+   (stats, sets) a place that costs only the items that have it.
+9. Lighter spawn decoding (51) and Fewer short-lived tables (53).
+
+**Phase 3: what can I do, what can I use**
+10. Available to me (11), then Rewards usable by me (33): together, "quests for me with an
+    upgrade for me".
+11. Record rewards and givers for Forever-new quests (13): the only fix for Forever quests missing
+    from all open data; needs in-game testing.
+12. Level window (27), Non-gear categories (29), Gives reputation with a faction (35).
+13. Spells: not learned yet, learnable now (44).
+14. ~~Reputation rewards (58)~~: built 2026-12-12 (`FEATURES.md`).
+
+**Phase 4: new things to look up** (new data, in the side tables of 52)
+15. Hunter pets (55).
+16. Dungeon and raid loot by boss (57), with Zone guide, the rest (8): the same loot data, per boss
+    and per zone.
+17. Item sets (56).
+18. Mob details (62): creature type, abilities, immunities, respawn times.
+19. World event calendar (59).
+20. Services (37) and Flight masters (10): "nearest repair", "nearest flight point".
+
+**Phase 5: gear and professions in depth**
+21. Stats (28), then Sort the browse list (31) and Near me (32).
+22. Recipes I can learn (30) and Objects: gatherable at my skill (45).
+23. Shopping list (14), then What a vendor sells (38).
+24. Leveling path (15).
+
+**Phase 6: My Loot and sharing**
+25. Zone (40), Contains an item (41), Rate differs from Classic (42).
+26. Shared drop rates, the export (21), and Lists, sharing over sync (24).
+
+**Phase 7: big changes and extras**
+27. Load rarely used data on demand (54), then Full-text search (61) on top of it.
+28. Filters at a glance, the rest (46): filter words in the search box, saved presets.
+29. Farm tracker (18), TomTom waypoints (19), Minimap pins (20).
+30. Localization (22).
+
 ## Data already available
 
-The CMaNGOS classic-db dump that `tools/fetch.mjs` downloads has tables Woogle does not use yet
-(fishing, item, disenchant loot and the `game_event` tables are now used: ideas 1-4):
+The CMaNGOS classic-db dump that `tools/fetch.mjs` downloads has tables Woogle does not use yet:
 
 | Table | Rows (approx.) | Used for |
 | --- | --- | --- |
 | `mail_loot_template` | 75 | Items sent by mail (quest/event mail) |
-| `npc_trainer` | 27,000 | Trainers and what they teach (7) |
-| `creature_onkill_reputation` | 470 | Reputation per kill (9) |
 | `creature_template_spells` | 2,350 | Mob abilities (possible mob detail) |
 
-`item_template` also has `RequiredReputationFaction`, `startquest`, `Material` and `BagFamily`. Flight paths would come from wago.tools (`TaxiNodes`, `TaxiPath`) for the
-Forever build.
-
-## New ways to get items
-
-1. **Done: Fished in** (S–M). A tab listing the zones where an item can be fished, with chances.
-   The recorder logs your own catches per zone (My Loot "Fishing: <zone>").
-2. **Done: Contained in items / Contents** (S). What is inside a Thick-shelled Clam, a lockbox or a
-   sack, and in reverse, which containers an item comes from (pearls from clams).
-3. **Done: Disenchants into / Disenchanted from** (S). The enchanting materials each item gives, and
-   which items give a given material (as item groups: quality, weapon/armor, item level).
-4. **Done: World event items** (S). Mark items, vendors and NPCs that only appear during an event,
-   e.g. "Hallow's End only".
+`item_template` also has `startquest`, `Material` and `BagFamily`.
+For the ideas in More to look up (55-62): `page_text`, `npc_text`, `gossip_menu` (texts),
+`creature_template` `Family` / `CreatureTypeFlags` / immunity masks, `creature`
+`spawntimesecsmin` / `spawntimesecsmax`, `item_template` `itemset`, `PageText`, `description`.
+Flight paths would come from wago.tools (`TaxiNodes`, `TaxiPath`) for the Forever build.
 
 ## Places and NPCs
 
-5. **Done: Sort by distance** (S, high value). We know the player's position and every spawn. "Dropped
-   by" and "Sold by" could put the closest sources first, with a "300 yd" column (same uiMap
-   only).
-6. **Done: NPC view** (M). Search any of the ~15,000 NPCs, not just ones you have looted: what they
-   drop, sell, train and offer as quests, and where they stand. Most of the data is loaded;
-   only the reverse indexes are missing.
-7. **Done: Trainers** (M). Which trainer teaches a recipe, and where. "Learned from a trainer" in
-   Created By would pin the trainers on the map.
-8. **Zone guide** (M–L). **Phase 1 done** (branch `feature/zones`): a Zones view with quests, mobs, NPCs, gathering and fishing per zone or instance; still open: a Drops tab (notable drops and world-drop pools of the zone's mobs) and level suggestions. For a zone: mobs by level, rares, vendors, trainers, quests and
-   herb/ore nodes.
-9. **Reputation grinding** (S). "+5 Timbermaw" on mob tooltips, and a "where to grind this
-   faction" lookup.
+8. **Zone guide, the rest** (M). The Zones view and subzones are built (`FEATURES.md`). Still
+   open: a Drops tab (notable drops and world-drop pools of the zone's mobs), rares, and level
+   suggestions (which zones suit your level).
 10. **Flight masters** (M). Flight points per zone and the nearest one to a source.
 
 ## Quests
 
 11. **Available to me** (M, high value). Quests you can pick up now, filtered by level, faction
-    and completed prerequisites (the completion check from 0.12.0), sorted by your zone.
-    Partly there: "Only next in chain" on quest lists (`DB.QuestUnlocked`) hides completed quests
-    and ones whose prerequisites you haven't done; no level or class check yet.
-12. **Pin a whole quest** (S). One click pins the start, every objective and the turn-in.
+    and completed prerequisites, sorted by your zone. Partly there: "Only next in chain" on quest
+    lists (`DB.QuestUnlocked`) hides completed quests and ones whose prerequisites you haven't
+    done; no level or class check yet.
 13. **Record rewards and givers for Forever-new quests** (M). These are missing from all open
     data; the recorder would capture them on QUEST_DETAIL / QUEST_COMPLETE. The only fix for
     the "not in any open data" note.
@@ -61,119 +98,166 @@ Forever build.
 ## Professions
 
 14. **Shopping list** (M). Pick a recipe and get every reagent, intermediates broken down, with
-    where to get each, vendor cost, and how many you already have (`GetItemCount`).
+    where to get each, vendor cost, and how many you already have (`GetItemCount`). Could be a
+    list (idea 24): a recipe's reagents with goals.
 15. **Leveling path** (L). The cheapest recipes to craft from skill X to Y, using the
     yellow/grey skill ranges already in the recipe data.
-16. **Recipe sources in tooltips** (S). Where to get the pattern itself (vendors with limited
-    stock, drops) in the Created By tab and tooltip.
 
 ## Convenience
 
-17. **Done: Alt-click lookup** (S). Alt-click an item in bags or a chat link to open it in Woogle.
-    Built as `UI/Lookup.lua`: left button only (right-click uses, buys or loots), items anywhere the
-    game hands modified clicks to `HandleModifiedItemClick` (bags, bank, character sheet, loot,
-    merchant), chat links of items and quests, quest log titles and tracker blocks. The key is an
-    option (Alt, Ctrl, Shift or off).
 18. **Farm tracker** (M). Star an item and see a live "3 in 41 kills (7%)" counter while
-    farming, plus a tooltip reminder in zones where it drops.
+    farming, plus a tooltip reminder in zones where it drops. Could build on the list tracker
+    (`UI/Tracker.lua`).
 19. **TomTom waypoints** (S). If TomTom is installed, an arrow to the nearest source. TomTom is
     already in the TOC's `OptionalDeps` but unused.
 20. **Minimap pins** (M). Show pinned sources on the minimap as well as the world map.
-21. **Done (in-game sync): Shared drop rates** (L). Export recorded rates as a text string so a future build can
-    merge many players' Forever-specific rates into the bundled data. Or sync the recorder
-    between players in-game over hidden addon messages, with a version check on the same
-    channel: built as `Recorder/Sync.lua` (design and what changed in `SYNC_DESIGN.md`). The export to
-    merge players' rates into the bundled data is still open.
+21. **Shared drop rates, the export** (M). In-game sync is built (`FEATURES.md`). Still open:
+    export recorded rates as a text string so a future build can merge many players'
+    Forever-specific rates into the bundled data.
 22. **Localization** (M). Item, NPC and quest names in other client locales from the
     corresponding wago.tools DB2 columns.
-24. **Lists** (M). **Phase 1 done** (branch `feature/alt-click`): your own lists of items, quests
-    and NPCs (`Core/Lists.lua`, the window's Lists view): "+ List" by a name and "Add to list" in
-    every right-click menu, item goals with counts (bags and bank), quest status, a tooltip line,
-    `/woogle add`. Still open: phase 2, a small movable tracker frame showing pinned lists while you
-    play, and "Show on map" per list (MapPins); phase 3, sharing a list (an export string, or the
-    sync channel). Could also feed #14 (a recipe's reagents as a list) and #18 (a farm tracker).
+24. **Lists, sharing over sync** (S–M). Lists are built (`FEATURES.md`), with sharing as a text
+    string. Still open: sending a list to another player over the sync channel (a new message
+    kind: `Sync.PROTO`).
 
-## Data layout
+## Filtering
 
-23. **Loot pools for world drops** (M–L, two sessions; after the sync beta). Every source of a
-    world drop, without pruning and with less data than now. Designed 2026-12-04.
+The Items sidebar has slot / weapon type, armor type, source, minimum quality, My level, My
+class, Hide SoD and Clear (`ItemFilter` in `UI/Window.lua`, `DB.ItemMatches` / `DB.FilterItems`);
+NPCs filter by trainer kind, elites, rares, mobs at your level and hide the other faction; Quests
+by kind, class quests included; My Loot by minimum corpses (`FEATURES.md`). Ideas to take
+filtering further, per view.
 
-    **Built (branch `feature/loot-pools`)**, with these changes from the design below:
-    - Pools are tables **10+** mobs roll on (308 pools). Below that, shared tables are mostly a few
-      bosses with a 100% roll (Zul'Gurub, Ruins of Ahn'Qiraj), which belong under Dropped by.
-    - Mobs live only in the pool row (`P[id][5]`), not in a new NPC field: the NPC side
-      (`DB.GetNpcPools`) scans the 308 pool strings, which is cheap.
-    - The World drop list is its own **tab** next to Dropped by, listing every mob of the item's pools
-      (with distance, zone filter and your own rates), rather than one row per pool that opens a list.
-      The NPCs view does use pool rows ("Also rolls on: ..."), which list the pool's items.
-    - **Pruning is off.** What is left after pools (146,000 direct pairs; cloth and gems sit in
-      1,700 mobs' own loot) costs about 1 MB, so every source is kept: 9.6 MB of data in all, against
-      8.9 MB with pruning before.
-    - Your loot from a pool's mob shows in the World drop list (not as "recorded only").
-    - **Loot counted per pool** (item 4 below), built without new recording or sync changes: the
-      recorder already counts corpses and items per mob, and sync already shares those per-mob
-      counts (including kills with nothing on them). `Core/DB.lua` sums them over an item's pool
-      mobs when you look it up: seen, corpses, and how many sightings the Classic chances expect.
-      Their ratio, pulled towards 1 by 5 expected sightings (`DB.POOL_PRIOR`), scales every row of
-      the World drop list once 3 sightings were expected (`DB.POOL_MIN_EXPECTED`): your kills
-      first (blue), else with other players' (teal, "players needed" option). Per-mob own rates no
-      longer apply to world drops (1 drop in 10 corpses read as 10%). Loot recorded before pools
-      existed counts too. `DB.GetPoolStats` does the same over all of a pool's items (NPC view pool
-      row tooltip).
+### Items
 
-    *Why the data balloons.* CMaNGOS doesn't give each mob its own random greens: a mob's loot
-    says "5% to roll once on reference table 60193", and that table holds about 300 level 30-35
-    greens. `build.mjs` (`resolve`) expands every such roll into item-mob pairs. Measured on the
-    classic-db dump (scratch script; numbers will drift a little with data updates):
+27. **Level window** (S). Instead of only My level: "up to N levels above me" for the next
+    upgrade, or a min-max required level.
+28. **Stats** (L, high value). Strength, Agility, Stamina, Intellect, Spirit, armor, weapon speed
+    and damage. The Forever client's ItemSparse has the stat columns; a new item field (or a
+    separate stats table to keep item rows small). "Agility leather legs for levels 30-40".
+29. **Non-gear categories** (S). Consumables (potions, food, elixirs, flasks), reagents, recipes per
+    profession, containers, quest items, from item class and subclass (fields 3 and 4). Could
+    share the slot dropdown as another submenu.
+30. **Recipes I can learn** (M). Recipe items for your professions at or below your skill
+    (`GetProfessions` / `GetProfessionInfo`, the recipe's learn-at skill).
+31. **Sort the browse list** (M). Required level, item level, name, best drop chance, or distance
+    to the nearest source (the list now sorts by required level, item level, quality, name).
+32. **Near me** (M). Only items with a source in your current zone (the zones of an item's
+    sources, as `DB.QuestZones` gathers them).
 
-    | | Rows |
-    | --- | --- |
-    | Item-mob pairs listed directly in creature loot | 132,000 |
-    | Item-mob pairs produced by expanding reference tables | 1,170,000 |
-    | The same as pools: reference contents (35,800) + which mob rolls which table (19,760) | 55,550 |
+### Quests
 
-    509 reference tables are used by 3,881 mobs. The largest, 60008, is 796 mobs x 47 items =
-    37,000 pairs; 74 tables used by 50+ mobs give 512,000 pairs. 4,276 items are in a reference
-    table, in a median of 11 tables (at most 17). Only 17 reference rows nest another reference.
-    So about 90% of the drop data is copies, and pruning (>= 0.05%, top 20, 120 max) exists to fight
-    that, which is why lists say "+N more not listed".
+33. **Rewards usable by me** (M, high value). Quests whose reward passes the item filters
+    (`DB.ItemMatches` with your class and level; a choice reward counts if any choice does):
+    "quests rewarding a two-hander my class can use". Pairs with Available to me (11).
+35. **Gives reputation with a faction** (S). Quests rewarding reputation with a chosen faction
+    (the data the Factions view's Quests tab uses).
 
-    *Data.*
-    - New `Data/Pools.lua`: `P[refId] = { label, minLevel, maxLevel, "item:chanceInPool[xMin-Max];..." }`.
-      Generate the label from the contents and the mobs using it, e.g. "Level 30-35 uncommon world
-      drops" (item quality and level range, mob level range).
-    - New item field: pools `"refId:chanceInPool;..."` (about 11 entries per world-drop item).
-    - New NPC field: pools `"refId:gate[xRolls];..."` (the mob's chance to roll the table, and how
-      many rolls). The reverse, pool -> mobs, is built at runtime with a cache (like the NPC
-      indexes) or stored if that is too slow.
-    - Only shared tables become pools: a table used by few mobs (one dungeon's boss tables) is
-      still expanded as now, by a threshold on mobs or expanded pairs. Game objects (chests) use
-      references too; same treatment.
-    - Direct drops are then small enough that pruning can probably go entirely.
-    - New fields mean updating `Core/Namespace.lua`, `Core/DB.lua`, `tools/validate.mjs`, the tests and
-      `tools/README.md`.
+### NPCs
 
-    *Lookup.* A mob's chance for a pooled item is worked out at runtime with the build's own
-    formula: `gate * (1 - (1 - chanceInPool) ^ rolls)`, combined with any direct chance for the
-    same item (`1 - (1 - a)(1 - b)`). `validate.mjs` can check that these match today's numbers for
-    the sources that survive pruning.
+37. **Services** (M). Flight master, innkeeper, repair, banker, stable master, auctioneer. The
+    client's NPC flags say so, but `build.mjs` keeps only "has a function" and the trainer bit;
+    keep more bits in NPC field 8 (or a new field). "Nearest repair".
+38. **What a vendor sells** (M). Recipes, limited stock, reagents, ammo, food and drink: a scan of
+    the vendor's wares (`DB.GetNpcWares`).
 
-    *What you'd see.*
-    1. **Dropped by**: specific sources first (bosses, named mobs, direct drops), never pruned.
-       Under them one row per pool: "World drop: level 30-35 mobs (796 mobs), ~0.02% each". Clicking it
-       lists every mob in the pool, nearest first, with the zone filter; for world drops the
-       closest mob of the right level is what matters.
-    2. **NPCs view, Drops tab**: its own drops, plus "Also rolls on: level 30-35 world drops (300
-       items)". Clicking it lists the pool's items, like a group in Disenchanted from.
-    3. **Tooltips**: "World drop (level 30-35), 0.02% per kill" instead of five random mobs.
-    4. **Recorder (later step)**: also count your loot per pool, across every mob that shares it.
-       For world drops that is the only way to a meaningful own rate (2,000 kills of mobs sharing
-       a pool, not of one mob). Sync could share pool counts too: a new record code and
-       `Sync.FORMAT` 2 (see `SYNC_DESIGN.md` section 10).
+### My Loot
 
-## Suggested order
+40. **Zone** (S). Sources recorded in your zone or a chosen one (recorded positions).
+41. **Contains an item** (M). Type an item name to list where you have looted it.
+42. **Rate differs from Classic** (M). Sort or filter by how far your rate is from Classic
+    data's: surfaces Forever loot changes worth sharing.
 
-1. Sort by distance (5): small, and used on every lookup.
-2. Fishing and containers (1, 2): cheap, data already downloaded, fills obvious gaps.
-3. Available to me (11): the biggest new reason to open the Quests view.
-4. NPC view (6): makes Woogle a lookup for any mob, not only items.
+### Spells and Objects
+
+44. **Spells: not learned yet, learnable now** (S-M). `IsSpellKnown` / `IsPlayerSpell` for what
+    you know; required level and profession skill for what you can learn now.
+45. **Objects: gatherable at my skill** (M). Herbs and veins your Herbalism or Mining skill can
+    gather. Needs each node's required skill (CMaNGOS `gameobject_template` lock, not extracted
+    yet).
+
+### Everywhere
+
+46. **Filters at a glance, the rest** (S-M). The Items sidebar's Clear button is built (its tooltip
+    names what is on). Still open:
+    - Clear on the other sidebars (NPCs, Quests, My Loot) (S).
+    - Filter words in the search box, e.g. `wand lvl:20-30 q:rare src:vendor` (M).
+    - Saved presets such as "Gear for me" (My level + My class + Uncommon or better) (M).
+
+## Memory
+
+In game Woogle uses about as much as TSM or Questie (70-90 MB), climbing to 110+ MB after a
+long session with heavy use. Estimates from the data files and the code (2026-12-12, not
+measured in game; Lua 5.1, 64-bit):
+
+- Bundled data, loaded at login: about 26 MB. Items about 14 MB, NPCs about 5.6 MB. About 6 MB
+  is empty fields inside rows (a row reserves 16 bytes for every field up to its last one; most
+  items fill only a few of their 28). Item fields 27-28 (slot, class mask) made 14,545 rows
+  longer: about 1.8 MB.
+- Search indexes, built on first use and never freed: roughly 20 MB. One table per entry with
+  named fields (about 370 bytes each): items about 11 MB, NPCs about 7 MB, plus objects, spells,
+  quests, factions. The All page builds every one.
+- Decode caches in `Core/DB.lua` that are never emptied (`spawnCache`, `sourceCache`,
+  `countedCache`, `poolSourceCache`, `vendorCache`, the quest-zone and kill-reputation caches):
+  spawns alone keep a table per point, up to 100,000 points (about 10 MB) once zones, vendor
+  lists and World drop have decoded most NPCs; drop sources are about 250,000 entries in the
+  data, about 200 bytes each once decoded. The likely cause of the climb.
+- Short-lived tables: `DB.GetItem`, `DB.GetNpc` and the sort helpers build a fresh table per call
+  (every tooltip hover too); reported memory runs ahead of what is really in use until the
+  garbage collector catches up.
+- Saved variables are small (380 KB with sync data).
+
+The memory report (47) and emptying the caches (48) are built (`FEATURES.md`).
+
+49. **Slimmer search indexes** (S-M, high value). Parallel lists (ids, lowercase names,
+    normalized names, has-source flags) instead of a table per entry; no normalized name when it
+    equals the lowercase one. About 10-15 MB.
+50. **Release indexes when idle** (S). After the window has been closed for a few minutes, drop
+    the search and zone indexes too (`Search.Invalidate`, the lazy indexes in `Core/DB.lua`); they
+    rebuild in a fraction of a second. Could be an option.
+51. **Lighter spawn decoding** (M). Flat point lists (`x1, y1, x2, y2, ...`) instead of a table per
+    point, or distances computed straight from the encoded string without caching.
+52. **Sparse item fields in side tables** (M, build change). Vendor price and stack, fishing,
+    containers, disenchanting, events, pools, slot and class in tables keyed by item id, so only
+    items that have them pay. About 5 MB at login (undoes the 1.8 MB of fields 27-28). Changes
+    field numbers: `Core/DB.lua`, `validate.mjs`, the tests, `Core/Namespace.lua` and
+    `tools/README.md`.
+53. **Fewer short-lived tables** (M). Reuse decoded item, NPC and quest tables in tight loops and
+    tooltip hovers; remember a tooltip's lines per item for a short while.
+54. **Load rarely used data on demand** (L). Loot pools, subzone outlines, disenchanting, trainer
+    lists and quest objective texts in a LoadOnDemand data addon loaded when a view needs it.
+    Changes packaging (`.pkgmeta`, a second folder on CurseForge).
+
+## More to look up
+
+New things to find and read about, for "a search engine for WoW: Forever". "Classic data" is
+the CMaNGOS classic-db dump `tools/fetch.mjs` already downloads; "client data" is the Forever
+client's tables on wago.tools.
+
+55. **Hunter pets** (M, high value). Tameable beasts by family (Cat, Wolf, Raptor, ...), level and
+    zone, nearest first, and the pet abilities each one teaches when tamed ("Bite (Rank 3): tame a
+    Savannah Prowler"). Classic data: `creature_template` `Family`, `CreatureTypeFlags` (tameable),
+    `creature_template_spells` (what a beast knows). Neither the game nor Questie answers this.
+56. **Item sets** (M). A set page: every piece, where each comes from, the set bonuses, which
+    pieces you have (`GetItemCount`): "Dreadmist Raiment: 8 pieces, 3 owned". Classic data:
+    `item_template` `itemset`; set names and bonuses from the client's `ItemSet` table (not fetched
+    yet).
+57. **Dungeon and raid loot by boss** (M). Each boss of an instance with its drops and chances,
+    plus what you need to get in or start it: keys, opening quests and chains, level range,
+    entrance. Uses which mobs are inside which instance and what they drop (both in the data).
+    Idea 8's Drops tab is the general zone version; this is per boss, plus keys and opening quests.
+59. **World event calendar** (S-M). An Events page: what is on now, what is next and when, how
+    long it lasts, and each event's quests, NPCs, items and vendors. Classic data: `game_event`
+    start, `occurence`, `length` (Forever's dates may differ: say they are Classic's). Event
+    membership of NPCs, objects, quests and items is already bundled.
+61. **Full-text search** (M). Search the words inside the game's texts, not just names: quest
+    descriptions and objectives, item descriptions (the italic line), books, letters and plaques
+    (`page_text`, `item_template` `PageText`), NPC dialogue (`npc_text`, `gossip_menu`). "Who
+    mentions Mankrik's wife"; read a book's pages from its item. Item descriptions are also in the
+    client's `ItemSparse` (`Description_lang`). A lot of text: suits load on demand (54).
+62. **Mob details** (S-M). Creature type (Beast, Humanoid, Undead, ...: whether it can be skinned
+    or pickpocketed), the spells it casts, what it is immune to (stuns, fears, fire, ...), and its
+    respawn time ("respawns in 5 min"; a rare: "2-8 h"). Classic data: `creature_template`
+    `CreatureType`, `MechanicImmuneMask`, `SchoolImmuneMask`, `creature_template_spells`;
+    `creature` `spawntimesecsmin` / `spawntimesecsmax`. Respawn windows help rare hunting and
+    farming, and fit Everyday mobs first.

@@ -12,8 +12,7 @@ repo; parts B to D happen on the CurseForge website, under your own account.
      QuestieDB (Forever spawns, quests, NPCs, objects), wago.tools (Forever client tables:
      item names, prices, maps, recipes), each with its licence and a link.
 2. **TOC metadata** (`Woogle.toc`): `## Author:` your name as it should appear, `## Version:`,
-   and `## X-Website:` your project page or source repository. (It still points at the
-   CMaNGOS repository.)
+   and `## X-Website:` your project page or source repository.
 3. **Description text** for the project page: what Woogle does, feature by feature, with the
    data sources credited at the bottom. CurseForge's most common reason for sending a
    project back is a vague description ("adds items" is not enough).
@@ -72,7 +71,8 @@ before publishing removes the doubt.
 ## D. After approval and for updates
 
 The project is **1839442** (`## X-Curse-Project-ID` in `Woogle.toc`). Version 0.11.4 was
-uploaded by hand on 2026-11-29 and is waiting for moderation.
+uploaded by hand on 2026-11-29; since then releases go out through the release workflow below
+(0.12.0 on 2026-12-01, 0.13.0 on 2026-12-07, with betas before it).
 
 ### One-time setup for automatic releases
 

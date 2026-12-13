@@ -52,7 +52,35 @@ const recipes = new Map(), professions = new Map();
 
 const quests = new Map();
 for (const f of listed.filter((f) => f.startsWith("Quests_"))) for (const [k, v] of loadTable(f, "Q")) quests.set(k, v);
-const factions = loadTable("Factions.lua", "F");
+// Factions.lua: F[id]=name, then "local RR = WoogleData.repRewards" and RR[id]="itemId:standing;..."
+const factions = new Map(), repRewards = new Map();
+{
+  const lines = fs.readFileSync(path.join(dir, "Factions.lua"), "utf8").split(/\r?\n/);
+  check(lines[0] === "local F = WoogleData.factions", "Factions.lua: bad header");
+  for (const line of lines.slice(1)) {
+    if (!line || line === "local RR = WoogleData.repRewards") continue;
+    const m = /^(F|RR)\[(\d+)\]=(.*)$/.exec(line);
+    if (!m) { failures.push(`Factions.lua: unparsable line: ${line.slice(0, 80)}`); continue; }
+    try { (m[1] === "F" ? factions : repRewards).set(+m[2], parseLua(m[3])); } catch (e) { failures.push(`Factions.lua: ${e.message}`); }
+  }
+}
+{
+  // reputation rewards: named factions, known items, standings 0-7 in order
+  let bad = 0, total = 0;
+  for (const [fid, str] of repRewards) {
+    if (!factions.has(fid)) bad++;
+    let last = -1;
+    for (const tok of String(str).split(";")) {
+      total++;
+      const m = /^(\d+):([0-7])$/.exec(tok);
+      if (!m || !items.has(+m[1]) || +m[2] < last) { bad++; continue; }
+      last = +m[2];
+    }
+  }
+  check(bad === 0 && total > 400 && repRewards.size > 20, `reputation rewards: ${total} items in ${repRewards.size} factions, ${bad} bad`);
+  check(/(^|;)13484:4(;|$)/.test(String(repRewards.get(576) || "")), "Recipe: Transmute Earth to Water (13484) needs Friendly with Timbermaw Hold (576)");
+  check(factions.get(2819) === "The Watchers" && repRewards.has(2819), "a Forever faction's rewards (The Watchers, 2819) come from the client's item data");
+}
 
 // Quests: structure and cross-references
 {
@@ -153,6 +181,32 @@ for (const [id, row] of items) {
 }
 check(badMade === 0, `${badMade} created-by entries don't match the recipe's created item`);
 check(items.get(4305) && /(^|;)3839(;|$)/.test(items.get(4305)[11] || ""), "Bolt of Silk Cloth (4305) should be created by recipe 3839");
+// origin: item field 26 (index 25), NPC field 14 (13), object field 6 (5): 2 new in Forever, 1 SoD (items)
+check(items.get(226374) && items.get(226374)[25] === 1, "Occult Poison I (226374) is a SoD item");
+check(items.get(2447) && items.get(2447)[25] == null, "Peacebloom (2447) is a Classic item");
+check(npcs.get(242554) && npcs.get(242554)[13] === 2, "Jorn (242554) is an NPC new in Forever");
+check(npcs.get(448) && npcs.get(448)[13] == null, "Hogger (448) is a Classic NPC");
+check(objects.get(1731) && objects.get(1731)[5] == null, "Copper Vein (1731) is a Classic object");
+// kill reputation: NPC field 15 (index 14) "factionId:value:maxStanding[:a|h];..."
+check(npcs.get(7440) && npcs.get(7440)[14] === "576:5:5", "Winterfall Den Watcher (7440): +5 Timbermaw Hold up to Honored");
+check(npcs.get(2552) && npcs.get(2552)[14] === "471:10:7:a", "Witherbark Troll (2552): Wildhammer Clan, Alliance only");
+{
+  let withRep = 0, bad = 0;
+  for (const row of npcs.values()) {
+    if (row[14] == null) continue;
+    withRep++;
+    for (const part of String(row[14]).split(";")) {
+      const m = part.match(/^(\d+):(-?\d+):([0-7])(:[ah])?$/);
+      if (!m || !factions.has(Number(m[1])) || Number(m[2]) === 0) bad++;
+    }
+  }
+  check(withRep > 400 && bad === 0, `kill reputation: ${withRep} NPCs, ${bad} bad entries (format, unnamed faction or zero)`);
+}
+{
+  let bad = 0, newItems = 0;
+  for (const row of items.values()) { const o = row[25]; if (o != null && o !== 1 && o !== 2) bad++; if (o === 2) newItems++; }
+  check(bad === 0 && newItems > 1000, `item origins: ${bad} bad, ${newItems} new in Forever`);
+}
 check(items.get(12640) && items.get(12640)[11], "Lionheart Helm (12640) should have a created-by recipe");
 check(danglingRecipe === 0, `${danglingRecipe} used-in entries reference unknown recipes`);
 check(missingBackref === 0, `${missingBackref} used-in entries not matching the recipe's reagent list`);
@@ -250,6 +304,16 @@ const linen = items.get(2589);
 check(linen && linen[0] === "Linen Cloth" && linen[6] && linen[6].split(";").length > 100, "Linen Cloth should have >100 sources");
 const barb = items.get(5191);
 check(barb && /(^|;)639:20(;|$)/.test(barb[6] || ""), "Cruel Barb should drop from Edwin VanCleef (639) at 20%");
+check(barb && barb[26] === 13 && barb[27] == null, "Cruel Barb: one-hand (InventoryType 13), any class");
+check(items.get(16866)?.[26] === 1 && items.get(16866)?.[27] === 1, "Helm of Might (16866): head, warriors only (AllowableClass 1)");
+{
+  let slots = 0, restricted = 0, badMask = 0;
+  for (const [, row] of items) {
+    if (row[26] != null) slots++;
+    if (row[27] != null) { restricted++; if ((row[27] & ~1535) !== 0 || row[27] === 1535) badMask++; }
+  }
+  check(slots > 9000 && restricted > 1000 && badMask === 0, `item slots: ${slots}, class-restricted: ${restricted}, bad masks: ${badMask}`);
+}
 const vancleef = npcs.get(639);
 check(vancleef && vancleef[0] === "Edwin VanCleef" && /i1581/.test(vancleef[4] || ""), "VanCleef should be flagged inside Deadmines (area 1581)");
 const croc = npcs.get(1152);
@@ -329,6 +393,23 @@ check(instances.get(1581) && instances.get(1581)[0] === "The Deadmines", "Deadmi
   check(des.get(1)?.[0] === "Uncommon armor, item level 5-15" && /^10940:80x1-2;/.test(des.get(1)?.[1] || ""), "disenchant group 1: Strange Dust 80% x1-2");
   check(/(^|;)1:80x1-2(;|$)/.test(items.get(10940)?.[22] || ""), "Strange Dust is disenchanted from group 1");
   check(events.get(12) === "Hallow's End" && !events.has(400) && !events.has(1024), "event names, ambient timers left out");
+  check(instances.get(3456)?.[1] === 1423, "Naxxramas lies in Eastern Plaguelands (the map of its entrance)");
+  // subzones: outlines in map percent on their zone's map; spots without one name their target
+  const subzones = loadTable("Subzones.lua", "S");
+  const gold = subzones.get(87);
+  const [gx1, gy1, gx2, gy2] = (gold?.[2] || "").split(",").map(Number);
+  check(gold?.[0] === "Goldshire" && gold[1] === 1429 && gx1 < 43.8 && gx2 > 43.8 && gy1 < 65.8 && gy2 > 65.8,
+    "Goldshire is outlined on Elwynn's map around Innkeeper Farley (43.8, 65.8)");
+  let outlined = 0, badRect = 0, badTarget = 0;
+  for (const [, s] of subzones) {
+    if (s[2]) {
+      outlined++;
+      for (const r of s[2].split(";")) { const [a, b, c, d] = r.split(",").map(Number); if (!(a < c && b < d && a >= 0 && d <= 100)) badRect++; }
+    } else if (s[3] != null && !subzones.get(s[3])?.[2] && !instances.has(s[3])) badTarget++;
+  }
+  check(outlined > 400 && badRect === 0 && badTarget === 0, `subzones: ${outlined} outlined, ${badRect} bad outlines, ${badTarget} bad targets`);
+  check(subzones.get(54)?.[0] === "Jasperlode Mine" && !subzones.get(54)[2] && subzones.get(1617)?.[1] === 1453,
+    "Jasperlode Mine has no outline; Valley of Heroes belongs to Stormwind City");
   check(items.get(19223)?.[23] != null && events.get(items.get(19223)[23]) === "Darkmoon Faire", "Darkmoon Dog is a Darkmoon Faire item");
   check(items.get(2589)?.[23] == null, "Linen Cloth is no event item");
   console.log("sources:", fishedItems, "fished items,", containerPairs, "container pairs,", deItems, "disenchantable,", events.size, "events");
@@ -345,7 +426,7 @@ check(instances.get(1581) && instances.get(1581)[0] === "The Deadmines", "Deadmi
     if (!m) { failures.push(`Trainers.lua: unparsable line: ${line.slice(0, 80)}`); continue; }
     try { (m[1] === "TL" ? lists : names).set(+m[2], parseLua(m[3])); } catch (e) { failures.push(`Trainers.lua: ${e.message}`); }
   }
-  let badTok = 0, unnamed = 0, trainers = 0, badKind = 0, unknownList = 0;
+  let badTok = 0, unnamed = 0, trainers = 0, badKind = 0, unknownList = 0, unlisted = 0;
   for (const [, list] of lists) {
     for (const tok of list.split(";")) {
       const m = /^(\d+):(\d+):(\d+)(?::(\d+):(\d+))?$/.exec(tok);
@@ -354,11 +435,14 @@ check(instances.get(1581) && instances.get(1581)[0] === "The Deadmines", "Deadmi
     }
   }
   for (const [, row] of npcs) {
-    if (row[11] == null) continue;
+    if (row[11] == null && row[12] == null) continue;
     trainers++;
-    if (!lists.has(row[11])) unknownList++;
+    if (row[11] == null) unlisted++; // a trainer without a known list (new in Forever): its kind only
+    else if (!lists.has(row[11])) unknownList++;
     if (!/^(c\d+|t\d*|m|p|x)$/.test(row[12] || "")) badKind++;
   }
+  check(unlisted > 80 && unlisted < trainers / 4, `trainers without a list: ${unlisted}`);
+  check(npcs.get(251991)?.[11] == null && npcs.get(251991)?.[12] === "t197", "Taleen Shimmerthread (251991): a Tailoring trainer without a list");
   check(badTok === 0 && unnamed === 0, `trainer lists: ${badTok} malformed tokens, ${unnamed} spells without a name`);
   check(unknownList === 0 && badKind === 0, `trainers: ${unknownList} unknown list ids, ${badKind} bad kinds`);
   check(trainers > 450 && lists.size > 80, `coverage: ${trainers} trainers, ${lists.size} lists`);

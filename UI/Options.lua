@@ -11,17 +11,27 @@ Options.DEFAULTS = {
   tooltipModifier = "none",    -- "none" | "shift" | "ctrl" | "alt": only while this key is held
   tipDrops = true,             -- "Dropped by"
   tipDropLines = 3,
+  everydayFirst = true,        -- drop lists and tooltips: rares and one-spawn mobs sort after everyday ones (DB.SortChance)
   tipVendors = true,           -- "Sold by"
   tipVendorLines = 2,
   tipVendorsAtMerchant = false, -- also while a merchant window is open
   tipOther = true,             -- "Fished" / "Found in" when nothing drops or sells the item
   tipEvent = true,             -- "Only during Hallow's End"
   tipLists = true,             -- "On your list: Westfall run (14/20)" (Core/Lists.lua)
+  tipRep = true,               -- mob tooltips: "+5 Timbermaw Hold" per kill
   -- window
-  openView = "last",           -- "last" | "items" | "mobs" | "quests" | "npcs" | "zones" | "lists"
+  openView = "last",           -- "last" | "all" | "items" | "mobs" | "quests" | "npcs" | "zones" | "objects" | "spells" | "factions" | "lists"
   scale = 1,
   escapeCloses = true,
   lookupModifier = "alt",      -- "alt" | "ctrl" | "shift" | "none": key-click an item or quest to open it (UI/Lookup.lua)
+  graphTooltipKey = "shift",   -- "shift" | "ctrl" | "alt": the quest graph's tooltips only with this key held (UI/QuestGraph.lua)
+  trackerShown = true,         -- the list tracker (UI/Tracker.lua) shows the lists you track
+  -- appearance (UI/Theme.lua)
+  theme = "classic",           -- a Theme.PRESETS key, or "custom" (themeCustom: a copied preset, changed)
+  themeFont = "theme",         -- "theme" | "default" | a Theme.FONT_FILES key
+  themeFontScale = 1,          -- 0.8 to 1.3
+  themeOpacity = 1,            -- the window's background, 0.3 to 1
+  themeButtons = "theme",      -- controls: "theme" | "classic" | "flat" (buttons, boxes, checkboxes, scroll bars ...)
   -- recorder
   recordFishing = true,
   recordVendors = true,
@@ -60,10 +70,33 @@ function Options.Set(key, value)
   Options.Apply(key)
 end
 
+-- The options page's settings (UI/Options.lua's controls), by option key; Refresh redraws their
+-- controls when a value changed some other way than through the control itself.
+Options.settings = {}
+Options.APPEARANCE_KEYS = { "theme", "themeCopy", "themeTexture", "themeBorder" }
+function Options.Refresh(keys)
+  if Options.refreshing then return end
+  Options.refreshing = true
+  for _, key in ipairs(keys) do
+    local s = Options.settings[key]
+    if s then
+      if Settings and Settings.NotifyUpdate then pcall(Settings.NotifyUpdate, "WOOGLE_" .. string.upper(key))
+      elseif s.NotifyUpdate then pcall(s.NotifyUpdate, s) end
+    end
+  end
+  Options.refreshing = false
+end
+
 -- Values other modules read as fields (not through Get each time).
 function Options.Apply(key)
   if (key == nil or key == "minSamples") and ns.Recorder then ns.Recorder.MIN_SAMPLES = Options.Get("minSamples") end
   if (key == nil or key == "scale" or key == "escapeCloses") and ns.UI and ns.UI.ApplyOptions then ns.UI.ApplyOptions() end
+  if key == "trackerShown" and ns.Tracker and ns.Tracker.Refresh then ns.Tracker.Refresh() end
+  if (key == nil or key == "graphTooltipKey") and ns.QuestGraph and ns.QuestGraph.UpdateTipCheck then ns.QuestGraph.UpdateTipCheck() end
+  if (key == nil or key:find("^theme")) and ns.Theme and ns.Theme.Apply then
+    ns.Theme.Apply()
+    Options.Refresh(Options.APPEARANCE_KEYS) -- one theme change moves the others (Custom, its base, its border)
+  end
   -- sharing just turned on: introduce yourself now rather than at the next 15-minute hello
   if (key == "syncShare" or key == "syncUse") and Options.Get(key) and ns.Sync and ns.Sync.HelloAll then ns.Sync.HelloAll() end
 end
@@ -93,6 +126,7 @@ local function addControl(kind, key, name, tooltip, extra, get, set)
   local ok, init = pcall(function()
     local setting = Settings.RegisterProxySetting(category, "WOOGLE_" .. string.upper(key), varType, name, default,
       get or function() return Options.Get(key) end, set or function(v) Options.Set(key, v) end)
+    Options.settings[key] = setting
     if kind == "check" then return Settings.CreateCheckbox(category, setting, tooltip) end
     if kind == "slider" then
       local o = Settings.CreateSliderOptions(extra.min, extra.max, extra.step)
@@ -134,6 +168,57 @@ local function addHeader(layout, text)
   end
 end
 
+local function percent(v) return string.format("%d%%", math.floor(v * 100 + 0.5)) end
+
+-- Appearance (UI/Theme.lua): the theme; Custom's colours, pattern and border (changing one on
+-- another theme starts Custom as a copy of it); and buttons, font, size and opacity on any theme.
+function Options.BuildAppearance(layout)
+  local T = ns.Theme
+  if not T then return end
+  addHeader(layout, "Appearance: theme") -- the theme and Custom's own settings
+  local themes, copies = {}, { { "pick", "Pick a theme..." } }
+  for _, k in ipairs(T.ORDER) do
+    themes[#themes + 1] = { k, T.PRESETS[k].label }
+    copies[#copies + 1] = { k, T.PRESETS[k].label }
+  end
+  themes[#themes + 1] = { "custom", "Custom" }
+  addControl("dropdown", "theme", "Theme",
+    "The window's colours, border and buttons. Custom is your own: start it from any theme, then change its colours below.", { choices = themes })
+  -- shows the theme Custom started from; picking one copies it into Custom (never changes it)
+  addControl("dropdown", "themeCopy", "Start Custom from",
+    "Copies a theme into Custom, replacing Custom's colours, and switches to Custom. The theme you copy from is never changed; shows which theme your Custom started from.",
+    { choices = copies, default = "pick" },
+    function()
+      local c = Options.Get("themeCustom")
+      return type(c) == "table" and T.PRESETS[c.base] and c.base or "pick"
+    end,
+    function(v) if v ~= "pick" then T.StartCustom(v, Options.Get, Options.Set) end end)
+  local function cur() return T.current or T.Resolve(Options.Get) end
+  if layout and CreateSettingsButtonInitializer then
+    for _, f in ipairs(T.COLOR_FIELDS) do
+      pcall(function()
+        layout:AddInitializer(CreateSettingsButtonInitializer(f[2] .. " colour", "Change", function() T.PickColor(f[1]) end,
+          "Pick a colour for Custom (on another theme, Custom starts as a copy of it).", true))
+      end)
+    end
+  end
+  addControl("check", "themeTexture", "Background pattern", "The dark dialog pattern over the background colour (Custom).",
+    { default = true }, function() return cur().texture and true or false end,
+    function(v) T.SetCustom("texture", v, Options.Get, Options.Set) end)
+  addControl("dropdown", "themeBorder", "Border", "The window's border (Custom).",
+    { default = "dialog", choices = { { "dialog", "Silver frame" }, { "gold", "Gold frame" }, { "thin", "Thin" }, { "none", "None" } } },
+    function() return cur().border end, function(v) T.SetCustom("border", v, Options.Get, Options.Set) end)
+  addHeader(layout, "Appearance: any theme") -- settings that apply on top of whichever theme
+  addControl("dropdown", "themeButtons", "Controls",
+    "The look of Woogle's buttons, search boxes, checkboxes, dropdown, scroll bars and row highlights, on any theme: the game's own (Classic) or flat in the theme's colours.",
+    { choices = { { "theme", "The theme's" }, { "classic", "Classic (the game's look)" }, { "flat", "Flat (the theme's colours)" } } })
+  addControl("dropdown", "themeFont", "Font", "The font of Woogle's text, on any theme.", { choices = T.FONT_LABELS })
+  addControl("slider", "themeFontScale", "Font size", "The size of Woogle's text.", { min = 0.8, max = 1.3, step = 0.05, fmt = percent })
+  addControl("slider", "themeOpacity", "Background opacity",
+    "How solid the window's background is; lower lets the game show through (the All page stays solid).",
+    { min = 0.3, max = 1, step = 0.05, fmt = percent })
+end
+
 local function minimapShown()
   local m = type(WoogleDB) == "table" and WoogleDB.minimap
   return not (m and m.hide)
@@ -153,6 +238,8 @@ function Options.BuildPanel()
   local drops = addControl("check", "tipDrops", "Dropped by", "List the mobs that drop the item, best farm first.")
   dependsOn(drops, tip, "tooltip")
   dependsOn(addControl("slider", "tipDropLines", "Drop sources shown", "How many mobs to list.", { min = 1, max = 10, step = 1 }), drops, "tipDrops")
+  addControl("check", "everydayFirst", "Everyday mobs first",
+    "In tooltips and Dropped by, a rare or a mob with only one or two spawn points (a named mob) sorts as if its chance were a tenth, so a 100% named mob comes after everyday mobs at 10% or more.")
   local vendors = addControl("check", "tipVendors", "Sold by", "List vendors that sell the item, nearest of your faction first.")
   dependsOn(vendors, tip, "tooltip")
   dependsOn(addControl("slider", "tipVendorLines", "Vendors shown", "How many vendors to list.", { min = 1, max = 10, step = 1 }), vendors, "tipVendors")
@@ -162,19 +249,24 @@ function Options.BuildPanel()
     "When nothing drops or sells an item, say where it is fished or which container holds it."), tip, "tooltip")
   dependsOn(addControl("check", "tipEvent", "World events", "Mark items you can only get during a world event."), tip, "tooltip")
   dependsOn(addControl("check", "tipLists", "Your lists", "Say which of your lists an item is on, with how many you have of how many you want."), tip, "tooltip")
+  dependsOn(addControl("check", "tipRep", "Reputation on mobs", "On a mob's tooltip, the reputation one kill gives or costs, and the standing where it stops."), tip, "tooltip")
 
   addHeader(layout, "Window")
   addControl("check", "minimap", "Minimap button", "Show Woogle's button on the minimap (also /woogle minimap).",
     { default = true }, minimapShown,
     function(v) if ns.MinimapButton and minimapShown() ~= v then ns.MinimapButton.Toggle() end end)
   addControl("dropdown", "openView", "Open on", "Which view the window opens on from the minimap button or /woogle.",
-    { choices = { { "last", "The last one used" }, { "items", "Items" }, { "mobs", "My Loot" }, { "quests", "Quests" }, { "npcs", "NPCs" }, { "zones", "Zones" }, { "lists", "Lists" } } })
+    { choices = { { "last", "The last one used" }, { "all", "All (search everything)" }, { "items", "Items" }, { "mobs", "My Loot" }, { "quests", "Quests" }, { "npcs", "NPCs" }, { "zones", "Zones" }, { "objects", "Objects" }, { "spells", "Spells" }, { "factions", "Factions" }, { "lists", "Lists" } } })
   addControl("slider", "scale", "Window scale", "Size of the Woogle window.",
     { min = 0.7, max = 1.3, step = 0.05, fmt = function(v) return string.format("%d%%", math.floor(v * 100 + 0.5)) end })
   addControl("check", "escapeCloses", "Close with Escape", "Pressing Escape closes the Woogle window.")
+  addControl("check", "trackerShown", "List tracker", "Show the lists you track (Track while playing, in a list's right-click menu) in a small frame while you play (also /woogle tracker).")
   addControl("dropdown", "lookupModifier", "Click to look up",
     "Hold this key and left-click an item (bags, bank, character sheet, loot, merchant, chat links) or a quest (quest log, objective tracker, chat links) to open it in Woogle. Alt is recommended: the game uses Shift and Ctrl for its own clicks (link in chat, split a stack, preview gear), and those still happen with them.",
     { choices = { { "alt", "Alt-click (recommended)" }, { "ctrl", "Ctrl-click" }, { "shift", "Shift-click" }, { "none", "Off" } } })
+  addControl("dropdown", "graphTooltipKey", "Quest graph tooltip key",
+    "In the Quests view's graph, with \"Tooltip with Shift\" (or your key) ticked, a quest's tooltip shows only while you hold this key, so it doesn't cover the links that light up when you hover the quest.",
+    { choices = { { "shift", "Shift" }, { "ctrl", "Ctrl" }, { "alt", "Alt" } } })
   if layout and CreateSettingsButtonInitializer then
     pcall(function()
       layout:AddInitializer(CreateSettingsButtonInitializer("Window size and position", "Reset",
@@ -182,6 +274,8 @@ function Options.BuildPanel()
         "Put the window back to its default size, position and sidebar width (also /woogle reset).", true))
     end)
   end
+
+  Options.BuildAppearance(layout)
 
   addHeader(layout, "Loot recorder")
   local recordOn = addControl("check", "recordLoot", "Record your loot",
@@ -228,6 +322,7 @@ function Options.Open()
   local c = Options.BuildPanel()
   if c and Settings.OpenToCategory then
     Settings.OpenToCategory(c.GetID and c:GetID() or c)
+    if ns.UI and ns.UI.KeepOpenWithOptions then ns.UI.KeepOpenWithOptions() end
     return true
   end
   return false

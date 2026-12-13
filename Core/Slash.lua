@@ -1,9 +1,17 @@
--- /woogle <item name | item link | item id>   prints where an item comes from
+-- /woogle <text>                               searches everything at once (the All page)
+-- /woogle item <item name | link | id>          opens the Items view
+-- /woogle lucky <text>                          opens the top result of /woogle <text>
+-- /woogle chat <item name | link | id>          prints where an item comes from
 -- /woogle npc <name or title>                   opens the NPCs view
 -- /woogle zone [name]                           opens the Zones view (no name: the zone you are in)
+-- /woogle object [name]                         opens the Objects view (chests, herbs, veins)
+-- /woogle spell [name]                          opens the Spells view (trainer spells, recipes)
+-- /woogle rep [faction]                         opens the Factions view (where to gain reputation)
 -- /woogle lists [name]                          opens the Lists view (your lists, Core/Lists.lua)
+-- /woogle tracker                               shows or hides the list tracker (UI/Tracker.lua)
 -- /woogle add <item or quest link, item id or name>  puts it on your active list
 -- /woogle stats                               data counts
+-- /woogle mem [clear]                         memory use, caches and indexes (clear: empty the caches)
 local ADDON, ns = ...
 local DB, Search = ns.DB, ns.Search
 
@@ -281,25 +289,100 @@ local function addCommand(arg)
   local L = ns.Lists
   local kind, id
   if ns.Lookup then kind, id = ns.Lookup.Parse(arg) end
+  if not kind and arg:find("|Hspell:") then kind, id = "spell", tonumber(arg:match("|Hspell:(%d+)")) end
   if not kind and arg:match("^%d+$") then kind, id = "item", tonumber(arg) end
   if not kind and arg ~= "" and ns.Search then
     local found = ns.Search.Find(arg, 1)
     if found[1] then kind, id = "item", found[1].id end
   end
-  local thing = kind == "item" and DB.GetItem(id) or kind == "quest" and DB.GetQuest(id) or nil
-  if not thing then msg("nothing to add: give an item or quest link, an item id or an item name") return end
+  local thing = kind == "item" and DB.GetItem(id) or kind == "quest" and DB.GetQuest(id) or kind == "spell" and DB.GetSpell(id) or nil
+  if not thing then msg("nothing to add: give an item, quest or spell link, an item id or an item name") return end
   local l = L.Active() or L.Create("My list")
   if not l then return end
   local _, added = L.Add(l.id, kind, id)
   msg(string.format(added and "added %s to %s" or "%s is already on %s", thing.name, l.name))
 end
 
+-- /woogle mem [clear]: Woogle's memory now and after a full garbage collection (what is really in
+-- use; the rest was garbage waiting to be collected), the decode caches and indexes built so far;
+-- "clear" empties the caches first (DB.ClearCaches), as closing the window does after a while.
+local function addonMemory()
+  local update = UpdateAddOnMemoryUsage or (C_AddOns and C_AddOns.UpdateAddOnMemoryUsage)
+  local get = GetAddOnMemoryUsage or (C_AddOns and C_AddOns.GetAddOnMemoryUsage)
+  if update and get then
+    local ok = pcall(update)
+    local okGet, kb = pcall(get, ADDON)
+    if ok and okGet and type(kb) == "number" then return kb, "Woogle" end
+  end
+  local ok, kb = pcall(collectgarbage, "count") -- (KB) without the client's per-addon count
+  return ok and kb or nil, "all addons"
+end
+local function fmtMB(kb) return kb and string.format("%.1f MB", kb / 1024) or "unknown" end
+local function statLine(list)
+  local parts = {}
+  for _, s in ipairs(list) do if s[2] and s[2] > 0 then parts[#parts + 1] = s[1] .. " " .. s[2] end end
+  return #parts > 0 and table.concat(parts, ", ") or "none"
+end
+local function memCommand(arg)
+  local before, who = addonMemory()
+  if arg == "clear" then DB.ClearCaches() end
+  pcall(collectgarbage, "collect")
+  local after = addonMemory()
+  msg(string.format("%s memory %s, %s after a full garbage collection%s", who, fmtMB(before), fmtMB(after),
+    arg == "clear" and " (caches emptied first)" or ""))
+  local caches, indexes = DB.MemoryStats()
+  for _, s in ipairs(Search.MemoryStats()) do indexes[#indexes + 1] = s end
+  msg("caches (entries): " .. statLine(caches))
+  msg("indexes built: " .. statLine(indexes))
+  if arg ~= "clear" then msg("/woogle mem clear empties the caches (closing the window does that after a minute)") end
+end
+
+-- /woogle help: one line per command, in groups; the command in gold, what it does in white
+local HELP = {
+  { "Search", {
+    { "/woogle", "open or close the window" },
+    { "/woogle <text>", "search everything: items, quests, NPCs, spells, objects, zones, factions, lists" },
+    { "/woogle lucky <text>", "open the top result" },
+    { "/woogle chat <item>", "print where an item comes from to chat (chat quest <name>: a quest)" },
+  } },
+  { "Open a view", {
+    { "/woogle item <name, link or id>", "Items" },
+    { "/woogle quest <name>", "Quests" },
+    { "/woogle npc <name or title>", "NPCs" },
+    { "/woogle zone [name]", "Zones (no name: the zone you are in)" },
+    { "/woogle object [name]", "Objects: chests, herbs, veins" },
+    { "/woogle spell [name]", "Spells: trainer spells and recipes" },
+    { "/woogle rep [faction]", "Factions: where to gain reputation" },
+    { "/woogle loot [mob]", "My Loot" },
+    { "/woogle lists [name]", "your lists" },
+  } },
+  { "Lists", {
+    { "/woogle add <link or name>", "put an item, quest or spell on your active list" },
+    { "/woogle tracker", "show or hide the list tracker" },
+  } },
+  { "Settings and info", {
+    { "/woogle options", "open the options" },
+    { "/woogle minimap", "show or hide the minimap button" },
+    { "/woogle reset", "restore the window's default size and position" },
+    { "/woogle recorder [on or off]", "loot and vendor recorder status, or turn it on or off" },
+    { "/woogle sync", "what other players shared (sync forget <name>: remove one)" },
+    { "/woogle stats", "data counts" },
+    { "/woogle mem [clear]", "memory use (clear: free the caches)" },
+  } },
+}
+local function showHelp()
+  msg("commands (/woo works too):")
+  for _, group in ipairs(HELP) do
+    DEFAULT_CHAT_FRAME:AddMessage("|cff33ccff" .. group[1] .. "|r")
+    for _, c in ipairs(group[2]) do
+      DEFAULT_CHAT_FRAME:AddMessage("  |cffffd100" .. c[1] .. "|r  " .. c[2])
+    end
+  end
+end
+
 local function handler(input)
   input = (input or ""):gsub("^%s+", ""):gsub("%s+$", "")
-  if input == "help" then
-    msg("usage: /woogle [item name|link|id] opens the window  |  /woogle loot [mob] opens My Loot  |  /woogle quest <name> opens Quests  |  /woogle npc <name> opens NPCs  |  /woogle zone [name] opens Zones (your zone without a name)  |  /woogle lists opens your lists  |  /woogle add <link> puts an item or quest on your active list  |  /woogle chat <query> or chat quest <name> prints to chat  |  /woogle stats  |  /woogle recorder  |  /woogle minimap shows or hides the minimap button  |  /woogle reset restores the window's default size and position  |  /woogle options opens the options  |  /woogle sync shows what other players shared")
-    return
-  end
+  if input == "help" then showHelp() return end
   local syncArgs = input:match("^sync%s*(.*)$")
   if syncArgs then
     local S, O = ns.Sync, ns.Options
@@ -351,6 +434,14 @@ local function handler(input)
     msg("window size, position and sidebar width reset")
     return
   end
+  if input == "tracker" then
+    if not ns.Tracker then msg("the list tracker is not available") return end
+    local on = ns.Tracker.Toggle()
+    local n = #ns.Lists.Tracked()
+    msg(on and (n > 0 and "list tracker shown" or "list tracker on: track a list from its right-click menu in the Lists view")
+      or "list tracker hidden (/woogle tracker shows it again)")
+    return
+  end
   if input == "minimap" then
     if not ns.MinimapButton then msg("the minimap button is not available") return end
     local shown = ns.MinimapButton.Toggle()
@@ -360,6 +451,22 @@ local function handler(input)
   local zoneQuery = input == "zone" and "" or input:match("^zone%s+(.+)$")
   if zoneQuery then
     if ns.UI and ns.UI.OpenZones then ns.UI.OpenZones(zoneQuery) else msg("the window is not available") end
+    return
+  end
+  local objectQuery = (input == "object" or input == "objects") and "" or input:match("^objects?%s+(.+)$")
+  if objectQuery then
+    if ns.UI and ns.UI.OpenObjects then ns.UI.OpenObjects(objectQuery) else msg("the window is not available") end
+    return
+  end
+  local spellQuery = (input == "spell" or input == "spells") and "" or input:match("^spells?%s+(.+)$")
+  if spellQuery then
+    if ns.UI and ns.UI.OpenSpells then ns.UI.OpenSpells(spellQuery) else msg("the window is not available") end
+    return
+  end
+  local repQuery = (input == "rep" or input == "faction" or input == "factions") and ""
+    or input:match("^rep%s+(.+)$") or input:match("^factions?%s+(.+)$")
+  if repQuery then
+    if ns.UI and ns.UI.OpenFactions then ns.UI.OpenFactions(repQuery) else msg("the window is not available") end
     return
   end
   local addArg = input:match("^add%s+(.+)$")
@@ -387,6 +494,8 @@ local function handler(input)
     elseif questQuery ~= "" then questCommand(questQuery) end
     return
   end
+  local memArg = input:match("^mem%s*(.*)$")
+  if memArg and (memArg == "" or memArg == "clear") then memCommand(memArg) return end
   local recArgs = input:match("^recorder%s*(.*)$")
   if recArgs then
     recorderCommand((recArgs:gsub("%s+$", "")))
@@ -397,8 +506,12 @@ local function handler(input)
     return
   end
   local chatQuery = input:match("^chat%s+(.+)$")
+  local itemQuery = input:match("^item%s*(.*)$")
+  if ns.UI and itemQuery then ns.UI.Open(itemQuery) return end
+  local luckyQuery = input:match("^lucky%s+(.+)$")
+  if ns.UI and luckyQuery then ns.UI.Lucky(luckyQuery) return end
   if ns.UI and not chatQuery and input ~= "stats" then
-    ns.UI.Open(input)
+    ns.UI.OpenAll(input)
     return
   end
   input = chatQuery or input

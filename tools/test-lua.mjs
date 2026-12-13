@@ -18,18 +18,25 @@ const stub = `
 _G = _G or _ENV
 DEFAULT_CHAT_FRAME = { AddMessage = function(self, text) __chat(text) end }
 SlashCmdList = {}
-Enum = { TooltipDataType = { Item = 0 } }
+Enum = { TooltipDataType = { Item = 0, Unit = 2 } }
 C_Map = { GetMapInfo = function(id) return { name = "map" .. id } end }
 UnitFactionGroup = function() return "Alliance" end
 unpack = unpack or table.unpack
 -- like the client: keeps empty fields and returns every part
 strsplit = function(sep, s) local t = {} for p in string.gmatch(s .. sep, "(.-)" .. sep:gsub("%p", "%%%0")) do t[#t+1] = p end return unpack(t) end
 local tooltipCalls = {}
-TooltipDataProcessor = { AddTooltipPostCall = function(kind, fn) __tooltipFn = fn end }
+TooltipDataProcessor = { AddTooltipPostCall = function(kind, fn) if kind == 2 then __unitTooltipFn = fn else __tooltipFn = fn end end }
 function __runTooltip(itemId)
   local lines = {}
   local tt = { AddLine = function(self, t) lines[#lines+1] = t end, AddDoubleLine = function(self, l, r) lines[#lines+1] = l .. "  " .. r end }
   __tooltipFn(tt, { type = 0, id = itemId })
+  return lines
+end
+-- a mob's tooltip: the lines Woogle adds for this GUID
+function __runUnitTooltip(guid)
+  local lines = {}
+  local tt = { AddLine = function(self, t) lines[#lines+1] = t end, AddDoubleLine = function(self, l, r) lines[#lines+1] = l .. "  " .. r end }
+  __unitTooltipFn(tt, { type = 2, guid = guid })
   return lines
 end
 `;
@@ -156,6 +163,223 @@ O.Set("tooltip", true)
 check(next(WoogleDB.options) == nil, "back to defaults: nothing stored")
 WoogleDB = nil
 `);
+// ---- the quest graph (DB.GetQuestGraph, UI/QuestGraph.lua's layout) on real quest groups
+run(`
+local DB, QG = Woogle.DB, Woogle.QuestGraph
+local function check(cond, msg) if not cond then error("quest graph test: " .. msg, 2) end end
+-- The Staff of the Mountain (Mount Hyjal): 24 linked quests, three branches converge on it
+local g = DB.GetQuestGraph(90647)
+check(#g.nodes == 24 and g.set[96321] and g.set[99670] and not g.truncated, "Hyjal group: " .. #g.nodes)
+local rel = {}
+for _, e in ipairs(g.edges) do rel[e.from .. ">" .. e.to] = e.rel end
+check(rel["92317>90647"] == "all" and rel["92335>90647"] == "all" and rel["90647>92169"] == "req", "links into and out of the quest")
+-- a layout: every quest placed once, links point down and run straight across or down
+local function checkLayout(g, L, what)
+  local count = 0
+  for q in pairs(L.nodes) do count = count + 1 check(g.set[q], what .. ": a placed quest is in the graph") end
+  check(count == #g.nodes, what .. ": every quest placed (" .. count .. " of " .. #g.nodes .. ")")
+  local byLayer = {}
+  for q, n in pairs(L.nodes) do
+    check(n.x - n.w / 2 >= 0 and n.x + n.w / 2 <= L.width and n.y >= 0 and n.y + n.h <= L.height, what .. ": quest inside the canvas")
+    if not n.inBlock then
+      byLayer[n.layer] = byLayer[n.layer] or {}
+      table.insert(byLayer[n.layer], n)
+    end
+  end
+  for _, list in pairs(byLayer) do
+    table.sort(list, function(a, b) return a.x < b.x end)
+    for i = 2, #list do check(list[i].x - list[i].w / 2 >= list[i - 1].x + list[i - 1].w / 2, what .. ": quests in a layer don't overlap") end
+  end
+  -- blocks and stacks reach down over later layers: no quest box may sit inside one
+  for _, b in ipairs(L.blocks) do
+    for q, n in pairs(L.nodes) do
+      if not n.inBlock then
+        local apart = n.x + n.w / 2 <= b.x - b.w / 2 or n.x - n.w / 2 >= b.x + b.w / 2 or n.y + n.h <= b.y or n.y >= b.y + b.h
+        check(apart, what .. ": quest " .. q .. " overlaps a block")
+      end
+    end
+  end
+  for _, e in ipairs(L.edges) do
+    local p = e.pts
+    check(#p >= 4, what .. ": a route")
+    for i = 1, #p - 3, 2 do check(p[i] == p[i + 2] or p[i + 1] == p[i + 3], what .. ": straight segments") end
+    local a, b = L.nodes[e.from], e.toBlock or L.nodes[e.to]
+    if not e.back then check(b.y > a.y, what .. ": links point down") end
+    check(p[#p] == b.y, what .. ": the arrow ends on the quest's top")
+  end
+end
+local L = QG.Layout(g, function(q) local n, lv = DB.QuestBasics(q) return lv, n end)
+checkLayout(g, L, "Hyjal")
+check(L.nodes[90647].layer > L.nodes[92317].layer and L.nodes[90647].layer > L.nodes[92500].layer, "the quest sits below all it needs")
+check(L.nodes[96321].layer == 0 and L.nodes[96131].x == L.nodes[96321].x, "a straight chain runs in a straight column")
+-- Northshire's group (176 quests): Forever's The Great Outdoors unlocks a block of leaf quests
+local t0 = os.clock()
+local big = DB.GetQuestGraph(7)
+local BL = QG.Layout(big, function(q) local n, lv = DB.QuestBasics(q) return lv, n end)
+local took = os.clock() - t0
+check(#big.nodes >= 150, "Northshire group: " .. #big.nodes)
+checkLayout(big, BL, "Northshire")
+local grid, stacks = nil, 0
+for _, b in ipairs(BL.blocks) do
+  if b.titled and #b.ids > QG.FAN_MAX then grid = b end
+  if not b.titled then stacks = stacks + 1 check(b.cols == 1 and #b.ids >= 2 and #b.ids <= QG.FAN_MAX, "a stack: one column of 2 to FAN_MAX leaves") end
+end
+check(grid and stacks > 0, "a fan-out of leaf quests becomes a titled block, smaller groups stacks")
+print(string.format("  quest graph: %d quests, %d layers, %d blocks, %.0fx%.0f px in %.0f ms", #big.nodes, BL.layers, #BL.blocks, BL.width, BL.height, took * 1000))
+-- Naxxramas: Echoes of War unlocks 72 tier quests, one block
+local nx = DB.GetQuestGraph(9033)
+local NL = QG.Layout(nx, function(q) local n, lv = DB.QuestBasics(q) return lv, n end)
+checkLayout(nx, NL, "Naxxramas")
+local biggest = 0
+for _, b in ipairs(NL.blocks) do biggest = math.max(biggest, #b.ids) end
+check(biggest >= 70 and NL.width < 1200, "Naxxramas tier quests in one block, not one wide row: " .. biggest .. ", " .. NL.width .. " px")
+-- hiding completed quests: arrows run on through them; the quest itself always stays
+local hidden = { [92171] = true, [96321] = true, [96131] = true, [90647] = true }
+local hg = QG.HideQuests(g, function(q) return hidden[q] end)
+local hrel = {}
+for _, e in ipairs(hg.edges) do hrel[e.from .. ">" .. e.to] = e.rel end
+check(#hg.nodes == 21 and hg.hidden == 3 and hg.set[90647] and not hg.set[92171], "three hidden, the quest kept: " .. #hg.nodes)
+check(hrel["93773>92500"] == "req" and not hrel["92171>92500"], "The Pact leads on to A Bit of the Sky past the hidden step")
+check(hrel["92500>90647"] == "all", "links into the quest keep their kind")
+checkLayout(hg, QG.Layout(hg), "Hyjal without completed")
+-- quests an NPC or object is an objective of (the NPCs view's Quests tab, source tooltips)
+local function has(list, q) for _, v in ipairs(list) do if v == q then return true end end return false end
+check(has(DB.QuestsForNpc(6).objective, 7), "Kobold Vermin: kill objective of Kobold Camp Cleanup")
+check(has(DB.QuestsForNpc(759).objective, 93429), "kill credit counts: Blood of My Blood")
+check(has(DB.QuestsForObject(1721).objective, 498), "an object to use: The Rescue")
+check(#DB.QuestsForNpc(197).objective == 0 and has(DB.QuestsForNpc(197).starts, 7), "Marshal McBride starts quests, is no objective")
+-- a cycle in the data must not hang the layout: one link turns into a back link
+local cyc = { nodes = { 1, 2, 3 }, set = { true, true, true }, edges = { { from = 1, to = 2, rel = "req" }, { from = 2, to = 3, rel = "req" }, { from = 3, to = 1, rel = "req" } } }
+local CL = QG.Layout(cyc)
+local backs = 0
+for _, e in ipairs(CL.edges) do if e.back then backs = backs + 1 end end
+check(backs == 1 and #CL.edges == 3, "a cycle: one back link")
+-- filters: other faction and other classes are left out (and the walk does not pass through them)
+UnitFactionGroup = function() return "Alliance" end
+UnitClass = function() return "Warrior", "WARRIOR", 1 end
+local fg = QG.Build(7, {})
+local allSides = QG.Build(7, { bothSides = true, allClasses = true })
+check(#fg.nodes < #allSides.nodes, "faction and class filters shrink the group: " .. #fg.nodes .. " of " .. #allSides.nodes)
+for _, q in ipairs(fg.nodes) do
+  local _, _, side, classes = DB.QuestBasics(q)
+  check(side ~= 2 or q == 7, "no Horde quest for an Alliance player")
+  check(classes == 0 or classes % 2 == 1, "no other class's quest for a warrior")
+end
+UnitFactionGroup, UnitClass = nil, nil
+`);
+// ---- the All search (Search.All, UI/SearchPage.lua's rows): everything at once
+run(`
+local S, SP = Woogle.Search, Woogle.SearchPage
+local function check(cond, msg) if not cond then error("all search test: " .. msg, 2) end end
+local r = S.All("hogger", { faction = "Alliance" })
+check(r.top[1] and r.top[1].kind == "npc" and r.top[1].id == 448, "exact NPC name first: " .. tostring(r.top[1] and r.top[1].name))
+check(r.top[2] and r.top[2].kind == "quest" and r.top[2].id == 176, "then the quest that contains it")
+local w = S.All("westfall", { faction = "Alliance" })
+check(w.top[1].kind == "zone" and w.top[1].name == "Westfall", "Westfall: the zone first")
+local kinds = {}
+for i = 1, 4 do kinds[w.top[i].kind] = true end
+check(kinds.item and kinds.quest and kinds.npc, "equal scores mix the kinds in the top results")
+check(#w.sections.item >= 3 and #w.sections.quest >= 3, "sections per kind")
+local link = S.All("|cffffffff|Hitem:2589::::::::1:::::|h[Linen Cloth]|h|r")
+check(#link.sections.item == 1 and link.sections.item[1].id == 2589 and #link.sections.quest == 0 and #link.sections.npc == 0, "an item link finds just the item")
+local ql = S.All("quest:7")
+check(#ql.top == 1 and ql.top[1].kind == "quest" and ql.top[1].id == 7, "quest:<id>")
+check(#S.All("   ").top == 0 and #S.All("zzzqqxx").top == 0, "nothing for blank or unknown text")
+-- the page's rows: top results, then sections without repeats, and Show all links
+local rows = SP.Rows(w)
+check(rows[1].header == "Top results" and rows[2].entry == w.top[1], "Top results first")
+local seen, showAll, headers = {}, 0, 0
+for _, row in ipairs(rows) do
+  if row.entry then
+    local key = row.entry.kind .. ":" .. tostring(row.entry.id)
+    check(not seen[key], "no result twice: " .. key)
+    seen[key] = true
+  end
+  if row.showAll then showAll = showAll + 1 end
+  if row.header then headers = headers + 1 end
+end
+check(headers >= 4 and showAll >= 1, "a header per kind found, Show all where there is more")
+check(SP.Rows(nil)[1].info and SP.Rows(S.All("zzzqqxx"))[1].info:find("Nothing found"), "hints when there is nothing to show")
+`);
+// ---- objects and spells (the Objects and Spells views): kinds, searches, trainers
+run(`
+local S, DB = Woogle.Search, Woogle.DB
+local function check(cond, msg) if not cond then error("objects and spells test: " .. msg, 2) end end
+-- an object's kind comes from what it holds
+check(DB.ObjectKind(1618) == "herb" and DB.ObjectKind(1617) == "herb", "Peacebloom and Silverleaf are herbs")
+check(DB.ObjectKind(1731) == "mining", "Copper Vein is a mining vein")
+check(DB.ObjectKind(2843) == "chest", "Battered Chest is a chest")
+check(DB.ObjectKind(68) == "quest", "Wanted Poster is a quest object: " .. tostring(DB.ObjectKind(68)))
+local herbs = S.FindObjects("", nil, "herb")
+check(#herbs > 20, "every herb, with an empty search: " .. #herbs)
+for _, r in ipairs(herbs) do check(r.entry.kind == "herb", "only herbs: " .. r.name) end
+local cv = S.FindObjects("copper vein", 10)
+check(cv[1] and cv[1].name == "Copper Vein" and cv[1].score == 3, "an object by name")
+check(#S.FindObjects("copper vein", 10, "herb") == 0, "the kind filters a name search")
+check(#S.FindObjects("1731") == 1 and S.FindObjects("1731")[1].name == "Copper Vein", "an object by id")
+local loot = DB.GetNpcLoot(1731, "objs")
+local ore = false
+for _, x in ipairs(loot) do if x.id == 2770 then ore = true end end
+check(ore, "Copper Vein gives Copper Ore")
+-- spells: trainer spells by class, recipes by profession
+local fb = DB.GetSpell(143)
+check(fb and fb.name == "Fireball" and fb.rank == "Rank 2" and fb.kind == "class" and fb.classId == 8 and fb.level == 6, "Fireball (Rank 2): mage, level 6")
+check(DB.SpellCategory(fb) == "Mage" and (fb.cost or 0) > 0 and fb.trained, "a trainer spell's class and cost")
+local silk = DB.GetSpell(3839)
+check(silk and silk.recipe and silk.kind == "profession" and DB.SpellCategory(silk) == "Tailoring", "Bolt of Silk Cloth is a tailoring recipe")
+local trainers = DB.SpellTrainers(3839)
+check(#trainers >= 3, "tailoring trainers teach it: " .. #trainers)
+for _, t in ipairs(trainers) do check(DB.GetTrainer(t.id).label == "Tailoring trainer" and t.cost >= 0, "a tailoring trainer") end
+local ranks = S.FindSpells("fireball", 50)
+check(#ranks >= 5 and ranks[1].name == "Fireball", "Fireball's ranks: " .. #ranks)
+local last = 0
+for _, r in ipairs(ranks) do
+  if r.name == "Fireball" then
+    check((r.entry.level or 0) >= last, "ranks in level order")
+    last = r.entry.level or 0
+  end
+end
+local mage = S.FindSpells("", nil, function(s) return s.kind == "class" and s.classId == 8 end)
+check(#mage > 50, "every mage spell: " .. #mage)
+check(S.FindSpells("|cff71d5ff|Hspell:143:0|h[Fireball]|h|r")[1].id == 143, "a spell link")
+-- the All search has spells and objects
+local a = S.All("peacebloom")
+check(#a.sections.object >= 1 and a.sections.object[1].name == "Peacebloom" and #a.sections.item >= 1, "Peacebloom: the herb and the item")
+local f = S.All("fireball")
+check(#f.sections.spell >= 5, "Fireball: its ranks")
+`);
+// ---- themes (UI/Theme.lua): presets, Custom as a copy, options on top of any theme
+run(`
+local T = Woogle.Theme
+local function check(cond, msg) if not cond then error("theme test: " .. msg, 2) end end
+local store = {}
+local defaults = { theme = "classic", themeFont = "theme", themeFontScale = 1, themeOpacity = 1, themeButtons = "theme" }
+local function get(k) if store[k] ~= nil then return store[k] end return defaults[k] end
+local function set(k, v) store[k] = v end
+for _, k in ipairs(T.ORDER) do
+  local p = T.PRESETS[k]
+  check(p.label and #p.bg == 3 and #p.accent == 3 and #p.text == 3 and #p.panel == 3 and #p.borderColor == 3 and #p.buttonColor == 3
+    and (p.border == "dialog" or p.border == "gold" or p.border == "thin" or p.border == "none") and (p.buttons == "classic" or p.buttons == "flat"), "preset " .. k .. " complete")
+end
+local t = T.Resolve(get)
+check(t.border == "dialog" and t.buttons == "classic" and t.opacity == 1 and t.fontScale == 1 and t.font == "default", "Classic by default")
+store.theme = "arcane"
+check(T.Resolve(get).accent[1] == T.PRESETS.arcane.accent[1], "a preset")
+store.themeButtons, store.themeOpacity, store.themeFont = "classic", 0.6, "morpheus"
+t = T.Resolve(get)
+check(t.buttons == "classic" and t.opacity == 0.6 and t.font == "morpheus" and t.border == "thin", "button look, opacity and font on top of a theme")
+-- Custom: a copy of a preset, changed; the preset itself stays as it was
+T.SetCustom("accent", { 0.1, 0.2, 0.3 }, get, set)
+check(store.theme == "custom" and store.themeCustom.accent[2] == 0.2 and store.themeCustom.bg[1] == T.PRESETS.arcane.bg[1], "changing a colour on a preset starts Custom from it")
+check(T.PRESETS.arcane.accent[2] ~= 0.2, "the preset is not changed")
+T.SetCustom("border", "none", get, set)
+check(store.themeCustom.border == "none" and store.themeCustom.accent[3] == 0.3, "Custom keeps its earlier changes")
+T.StartCustom("horde", get, set)
+check(store.themeCustom.bg[1] == T.PRESETS.horde.bg[1] and store.themeCustom.border == "dialog", "Start Custom from Horde replaces Custom")
+store.themeCustom = { bg = { 0, 0, 0 } }
+t = T.Resolve(get)
+check(t.accent and t.panel and t.border == "dialog", "missing Custom fields come from Classic")
+`);
 // ---- your lists (Core/Lists.lua): create, add, goals, order, the tooltip line and /woogle add
 run(`
 local L, O = Woogle.Lists, Woogle.Options
@@ -173,7 +397,9 @@ local c = L.Create("")
 check(c.name == "List 3", "an empty name: " .. c.name)
 check(L.Add(a.id, "item", 2589) and select(2, L.Add(a.id, "item", 2589)) == false, "added once")
 L.Add(a.id, "quest", 176) L.Add(a.id, "npc", 448) L.Add(b.id, "item", 2589)
-check(not L.Add(a.id, "spell", 1) and not L.Add(999, "item", 1), "only items, quests and NPCs, on a list that exists")
+check(not L.Add(a.id, "zone", 1) and not L.Add(999, "item", 1), "only items, quests, NPCs, objects and spells, on a list that exists")
+check(L.Add(b.id, "object", 1731) and L.Add(b.id, "spell", 143) and L.Counts(b.id).object == 1 and L.Counts(b.id).spell == 1, "objects and spells go on lists")
+L.Remove(b.id, "object", 1731) L.Remove(b.id, "spell", 143)
 local cnt = L.Counts(a.id)
 check(cnt.item == 1 and cnt.quest == 1 and cnt.npc == 1 and #L.Entries(a.id, "quest") == 1, "counts")
 check(#L.Containing("item", 2589) == 2, "on two lists")
@@ -213,6 +439,47 @@ check(L.Find(act, "item", 2592) and L.Find(act, "quest", 7) and L.Find(act, "ite
 WoogleDB = {}
 SlashCmdList.WOOGLE("add 2589")
 check(#L.All() == 1 and L.All()[1].name == "My list" and L.Find(L.All()[1], "item", 2589), "a first list for /woogle add")
+SlashCmdList.WOOGLE("add |cff71d5ff|Hspell:143:0|h[Fireball]|h|r")
+check(L.Find(L.All()[1], "spell", 143), "/woogle add <spell link>")
+-- sharing: a list as text, and back
+local src = L.All()[1]
+L.SetGoal(src.id, 2589, 20)
+L.Add(src.id, "quest", 176) L.Add(src.id, "npc", 448) L.Add(src.id, "object", 1731)
+local code = L.Export(src.id)
+check(code == "WOOGLE:1:i2589*20,s143,q176,n448,o1731:My list", "the share text: " .. tostring(code))
+local copy, n = L.Import("some chat text " .. code)
+check(copy and n == 5 and copy.name == "My list 2" and L.Find(copy, "item", 2589).goal == 20 and L.Find(copy, "object", 1731), "Import makes the list again")
+check(L.Import("hello") == nil and select(2, L.Import("hello")):find("not a shared"), "Import: not a list")
+check(L.Import("WOOGLE:9:i1:x") == nil and select(2, L.Import("WOOGLE:9:i1:x")):find("newer"), "Import: a newer format")
+local odd = L.Import("WOOGLE:1:i5,zz,q,n7:Odd: name")
+check(odd and odd.name == "Odd: name" and #odd.entries == 2, "Import skips what it can't read, keeps a name with colons")
+-- tracking (UI/Tracker.lua's lines are pure)
+check(#L.Tracked() == 0 and L.SetTracked(src.id, true) and #L.Tracked() == 1, "track a list")
+local T = Woogle.Tracker
+local opts = { count = function(id) return id == 2589 and 25 or 0 end,
+               status = function(id) return id == 176 and "active" or nil end,
+               known = function(id) return id == 143 end }
+local lines = T.Lines(opts)
+check(lines[1].header and lines[1].list == src and lines[1].total == 5 and lines[1].done == 2, "a header: 2 of 5 done (the goal met, a spell known)")
+local byKind = {}
+for _, line in ipairs(lines) do if line.kind then byKind[line.kind] = line end end
+check(byKind.item.right:find("25/20") and byKind.item.done, "an item: have/goal, done")
+check(byKind.quest.right:find("In log") and not byKind.quest.done, "a quest: its status")
+check(byKind.spell.right:find("Learned") and byKind.npc.text == "Hogger" and byKind.object.text == "Copper Vein", "a spell learned, an NPC and an object")
+opts.hideDone = true
+check(#T.Lines(opts) == 4, "Hide completed leaves the done ones out: " .. #T.Lines(opts))
+L.SetCollapsed(src.id, true)
+check(#T.Lines(opts) == 1, "a folded list: its header only")
+L.SetTracked(src.id, false)
+check(#T.Lines(opts) == 0 and not src.collapsed, "untracked: nothing, and unfolded")
+-- the map: what to pin for a list
+local pins = L.MapTargets(src.id, { status = function(id) return id == 176 and "active" or nil end })
+local kinds = {}
+for _, p in ipairs(pins) do kinds[p.kind .. ":" .. p.id] = p end
+check(kinds["npc:448"] and kinds["object:1731"], "NPCs and objects pin themselves")
+local q = Woogle.DB.GetQuest(176)
+check(kinds["npc:" .. q.ends.npcs[1]] and kinds["npc:" .. q.ends.npcs[1]].why[1]:find("turn in"), "a quest in your log: its turn-in")
+check(#pins >= 5, "an item's best mob and a spell's trainer too: " .. #pins)
 GetItemCount = nil
 WoogleDB = nil
 `);
@@ -295,6 +562,17 @@ local payload = Sync.BuildPayload(A.rec, 0)
 Sync.MergePayload(copy, payload)
 Sync.MergePayload(copy, payload)
 check(copy.drops[448].n == 30 and copy.drops[448].i[1931][1] == 9 and copy.sources == 3, "merging is idempotent")
+-- format 2: a vendor item carries the reputation it needs; format 1 items (without it) still parse
+A.rec.vend[66].i[262801] = { p = 326500, t = clock - 300, q = { 2747, 5 } }
+local repPeer = Sync.NewPeer("r")
+Sync.MergePayload(repPeer, Sync.BuildPayload(A.rec, 0))
+local sat = repPeer.vend[66].i[262801]
+check(sat and sat.p == 326500 and sat.q and sat.q[1] == 2747 and sat.q[2] == 5 and repPeer.vend[66].i[2320].q == nil, "vendor items carry their reputation need")
+A.rec.vend[66].i[262801] = nil
+local oldPeer = Sync.NewPeer("o")
+Sync.MergePayload(oldPeer, "v5:100:1:2320=10,1,0,100,4/2321=90,1,1,100,0~e100:1")
+check(oldPeer.vend[5].i[2320].p == 10 and oldPeer.vend[5].i[2320].r == 4 and oldPeer.vend[5].i[2321].l and oldPeer.vend[5].i[2321].q == nil, "format 1 vendor items")
+check(Sync.FORMAT >= 2, "format 2 or later")
 
 -- new loot: Bob asks only for what changed since Alice's last update he has
 A.rec.drops[448] = { n = 40, t = clock, i = { [1931] = { 12, 12 }, [2589] = { 5, 7 } } }
@@ -640,6 +918,22 @@ R.RecordMerchant({ npcId = 843, name = "Gina MacGregor", full = true, reaction =
 local gina
 for _, e in ipairs(DB.GetVendors(2320)) do if e.id == 843 then gina = e end end
 check(gina and gina.price == 9 and gina.priceChanged and gina.fromSeen and not gina.discounted, "Neutral: lower price is a change")
+-- reputation needs from vendor tooltips: Barkskin Satchel (262801) has none in the client's item
+-- data; a visit to the quartermaster records "Requires Barkskin Burrow - Honored"
+local labels = { "Hated", "Hostile", "Unfriendly", "Neutral", "Friendly", "Honored", "Revered", "Exalted" }
+local pf, pr = R.ParseRepLine("Requires Barkskin Burrow - Honored", "Requires %s - %s", labels)
+check(pf == "Barkskin Burrow" and pr == 5, "ParseRepLine: faction and standing")
+check(R.ParseRepLine("Requires Level 20", "Requires %s - %s", labels) == nil and R.ParseRepLine("Requires A - B - Exalted", "Requires %s - %s", labels) == "A - B",
+  "ParseRepLine: other lines, a dash in the faction's name")
+check(DB.FactionIdByName("barkskin burrow") == 2747, "a faction by its name")
+check(DB.GetItemRep(262801) == nil, "no requirement before the visit")
+R.RecordMerchant({ npcId = 999003, name = "Test Quartermaster", full = true, reaction = 6, items = {
+  { itemId = 262801, price = 326500, numAvailable = -1, repFaction = 2747, repRank = 5 } } })
+local satchel = DB.GetItemRep(262801)
+check(satchel and satchel.faction == 2747 and satchel.rankName == "Honored" and satchel.recorded, "the visit links the satchel to Barkskin Burrow")
+local barkskin = DB.GetFactionRewards(2747)
+check(#barkskin >= 1 and barkskin[1].id == 262801, "Barkskin Burrow gets a reward")
+check(DB.GetItemRep(13484).rankName == "Friendly" and not DB.GetItemRep(13484).recorded, "bundled requirements still win")
 -- records from before standing was saved: a ladder match is read as a discount
 R.RecordMerchant({ npcId = 960, name = "Gunder Thornbush", full = true, items = { { itemId = 2321, price = 90, numAvailable = -1 } } })
 local gunder
@@ -711,6 +1005,16 @@ local silkSpell
 for _, s in ipairs(tailor.spells) do if s.id == 3839 then silkSpell = s end end
 check(silkSpell and silkSpell.recipe and silkSpell.recipe.createdItem == 4305 and silkSpell.skillName == "Tailoring" and silkSpell.skillValue == 125, "trainer recipe links to the recipe and needs Tailoring 125")
 check(#DB.TrainersOf(3839) >= 3 and DB.GetTrainer(66) == nil and DB.IsTrainer(198) and not DB.IsTrainer(66), "several tailoring trainers; vendors are not trainers")
+-- trainers new in Forever have no spell list, only their kind (from their title)
+local taleen = DB.GetTrainer(251991)
+check(DB.IsTrainer(251991) and taleen and taleen.noList and #taleen.spells == 0 and taleen.label == "Tailoring trainer",
+  "Taleen Shimmerthread (Forever): a Tailoring trainer without a list")
+local xyton = DB.GetTrainer(251373)
+check(xyton and xyton.kind == "class" and xyton.classId == 11 and xyton.label == "Druid trainer", "Xyton Silverwind: a druid trainer")
+check(not DB.GetTrainer(198).noList, "a Classic trainer has its list")
+local listed = {}
+for _, id in ipairs(DB.TrainersOf(3839)) do listed[id] = true end
+check(not listed[251991], "a trainer without a list teaches nothing known")
 local barbFrom
 for _, x in ipairs(DB.GetNpcLoot(639, "drops")) do if x.id == 5191 then barbFrom = x end end
 check(barbFrom and barbFrom.classicChance == 20 and barbFrom.fromRecord, "Edwin VanCleef drops Cruel Barb (Classic 20%, your own rate)")
@@ -768,6 +1072,200 @@ for _, id in ipairs(DB.ZoneObjects(1429)) do local o = DB.GetObject(id) if o and
 check(copper and DB.ObjectHasLoot(copper), "objects: Copper Vein in Elwynn, with loot")
 local fish = DB.ZoneFishing(1429)
 check(#fish > 3 and fish[1].areaName and fish[1].chance >= fish[#fish].chance and #DB.ZoneFishing(-1581) == 0, "fishing in Elwynn, none in an instance")
+-- subzones: outlined ones are pages of their own (spawns inside the outline), smaller spots open
+-- the page they lie in
+local goldshire = DB.GetZone(DB.SUBZONE_KEY + 87)
+check(goldshire and goldshire.kind == "subzone" and goldshire.name == "Goldshire" and goldshire.parent == 1429
+  and goldshire.within == "Elwynn Forest" and goldshire.uiMap == 1429 and not goldshire.alias, "Goldshire: a subzone of Elwynn Forest")
+local gx, gy = DB.SubzoneCenter(goldshire)
+check(gx and gx > 36 and gx < 46 and gy > 59 and gy < 70, "Goldshire's centre on the map: " .. tostring(gx) .. "," .. tostring(gy))
+local nsv = DB.GetZone(DB.SUBZONE_KEY + 9)
+check(nsv and has(DB.ZoneQuests(nsv.key), 783) and has(DB.ZoneNpcs(nsv.key), 197) and not has(DB.ZoneNpcs(nsv.key), 448)
+  and nsv.minLevel and nsv.minLevel <= 3 and nsv.maxLevel <= 7,
+  "Northshire Valley: its quests and NPCs (Marshal McBride, not Hogger), levels " .. tostring(nsv and nsv.minLevel) .. "-" .. tostring(nsv and nsv.maxLevel))
+check(has(DB.ZoneNpcs(goldshire.key), 295) and not has(DB.ZoneNpcs(goldshire.key), 197), "Goldshire: Innkeeper Farley, not Marshal McBride")
+local subs = DB.ZoneSubzones(1429)
+local subNames = {}
+for _, z in ipairs(subs) do subNames[z.name] = true end
+check(#subs >= 8 and subNames["Goldshire"] and subNames["Northshire Valley"] and subNames["Fargodeep Mine"]
+  and not subNames["Stormwind City"] and (subs[1].minLevel or 99) <= (subs[#subs].minLevel or 99), "Elwynn's subzones, lowest level first: " .. #subs)
+local jasper = DB.GetZone(DB.SUBZONE_KEY + 54)
+check(jasper and jasper.alias == 1429 and jasper.within == "Elwynn Forest" and jasper.quests == elwynn.quests, "Jasperlode Mine: no outline, opens Elwynn Forest")
+local xroads = DB.GetZone(DB.SUBZONE_KEY + 380)
+check(xroads and xroads.parent == 1413 and xroads.quests > 10, "The Crossroads, a subzone of The Barrens with quests: " .. tostring(xroads and xroads.quests))
+local subNamedLikeZone = false
+for _, z in ipairs(zones) do if z.kind == "subzone" and (z.name == "Stormwind City" or z.name == "The Deadmines") then subNamedLikeZone = true end end
+check(not subNamedLikeZone, "no subzone named like a zone or an instance")
+local zsearch = {}
+for _, r in ipairs(S.Rank((function() local l = {} for _, z in ipairs(zones) do l[#l + 1] = { id = z.key, name = z.name } end return l end)(), "goldshire", 5)) do zsearch[#zsearch + 1] = r.id end
+check(zsearch[1] == goldshire.key, "searching zones finds Goldshire")
+-- where a quest takes you (grouping the quest log): turn-in and objective zones
+local function zoneList(l) return table.concat(l, ",") end
+check(zoneList(DB.QuestZones(109, "end")) == "1436" and zoneList(DB.QuestZones(109, "objective")) == "1436",
+  "Report to Gryan Stoutmantle: an Elwynn quest that turns in in Westfall (no objectives: done where it ends)")
+check(zoneList(DB.QuestZones(166, "end")) == "1436" and zoneList(DB.QuestZones(166, "objective")) == "-1581",
+  "The Defias Brotherhood: kill VanCleef in the Deadmines, turn in in Westfall: " .. zoneList(DB.QuestZones(166, "objective")))
+check(has(DB.QuestZones(33, "objective"), 1429) and zoneList(DB.QuestZones(33, "end")) == "1429", "Wolves Across the Border: wolf meat in Elwynn")
+check(zoneList(DB.QuestZones(38, "end")) == "1436" and has(DB.QuestZones(38, "objective"), 1436) and #DB.QuestZones(38, "objective") <= DB.QUEST_ITEM_ZONES,
+  "Westfall Stew: items gathered in Westfall, not everywhere they drop: " .. zoneList(DB.QuestZones(38, "objective")))
+-- everyday mobs first: rares and mobs with one or two spawn points sort as a tenth of their chance
+local sp, spPts = DB.IsSpecialNpc(3237)
+check(sp and spPts == 1 and not DB.IsSpecialNpc(3236) and DB.IsSpecialNpc(10198) and not DB.IsSpecialNpc(7428)
+  and not DB.IsSpecialNpc(657) and DB.IsSpecialNpc(639),
+  "special mobs: Wooly Kodo (1 spawn), Kashoch the Reaver and VanCleef (rare elite); not Barrens Kodo, Frostmaul Giant or a Defias Pirate (inside, spawns not counted)")
+local shards = DB.SortSources(DB.GetSources(12334, "drops"))
+check(shards[1].id == 7428 or shards[1].id == 7429, "Frostmaul Shards: Frostmaul Giants (20%) before Kashoch the Reaver (100%, rare elite): " .. shards[1].id)
+local kashochAt
+for i, s in ipairs(shards) do if s.id == 10198 then kashochAt = i end end
+check(kashochAt == 3 and shards[kashochAt].chance == 100, "Kashoch keeps his 100% and comes right after the giants")
+Woogle.Options.Set("everydayFirst", false)
+check(DB.SortSources(DB.GetSources(12334, "drops"))[1].id == 10198, "with the option off, the highest chance comes first")
+Woogle.Options.Set("everydayFirst", true)
+check(table.concat(__runTooltip(12334), "/"):find("Frostmaul Giant", 1, true) < table.concat(__runTooltip(12334), "/"):find("Kashoch", 1, true),
+  "the tooltip lists the giants first")
+-- item filters (Items sidebar): slot (item field 27), classes (28), level, class skills
+local might = DB.GetItem(16866)
+check(might.slot == 1 and might.classMask == 1, "Helm of Might: head, warriors only")
+check(DB.GetItem(5240).slot ~= nil and DB.GetItem(5240).classMask == nil, "Torchlight Wand: a slot, any class")
+check(DB.ItemMatches(16866, { slot = "head", classId = 1 }) and not DB.ItemMatches(16866, { classId = 2 }), "a warrior's helm is not a paladin's")
+check(DB.ItemMatches(16866, { level = 60 }) and not DB.ItemMatches(16866, { level = 59 }), "required level 60")
+check(DB.ItemUsableBy(2, 19, nil, 8) and not DB.ItemUsableBy(2, 19, nil, 1), "mages use wands, warriors don't")
+check(DB.ItemUsableBy(4, 4, nil, 1) and not DB.ItemUsableBy(4, 4, nil, 1, 39) and DB.ItemUsableBy(4, 4, nil, 1, 40), "plate from level 40")
+check(not DB.ItemUsableBy(4, 3, nil, 3, 30) and DB.ItemUsableBy(4, 3, nil, 3, 40) and not DB.ItemUsableBy(4, 3, nil, 8), "hunters wear mail from 40, mages never")
+check(DB.ItemUsableBy(4, 1, nil, 1) and DB.ItemUsableBy(0, 0, nil, 5), "cloth and consumables: anyone")
+local wands = DB.FilterItems({ slot = "wand" })
+local found, sorted, allWands = false, true, true
+for i, id in ipairs(wands) do
+  local it = DB.GetItem(id)
+  if id == 5240 then found = true end
+  if it.class ~= 2 or it.subclass ~= 19 then allWands = false end
+  if i > 1 and (DB.GetItem(wands[i - 1]).requiredLevel or 0) < (it.requiredLevel or 0) then sorted = false end
+end
+check(#wands > 30 and found and allWands and sorted, "every wand with a source, highest required level first: " .. #wands)
+local low = DB.FilterItems({ slot = "wand", level = 20 })
+check(#low > 3 and #low < #wands, "wands up to level 20: " .. #low)
+for _, id in ipairs(low) do check((DB.GetItem(id).requiredLevel or 0) <= 20, "level filter: " .. id) end
+for _, id in ipairs(DB.FilterItems({ slot = "chest", armor = "plate" })) do
+  local it = DB.GetItem(id)
+  check(it.class == 4 and it.subclass == 4 and (it.slot == 5 or it.slot == 20), "plate chests: " .. id)
+end
+for _, id in ipairs(DB.FilterItems({ slot = "twohand", classId = 5 })) do
+  local it = DB.GetItem(id) -- (two-handed misc. items like quest torches: anyone)
+  check(it.class ~= 2 or it.subclass == 10 or it.subclass == 20, "a priest's two-handed weapons are staves (and fishing poles): " .. id)
+end
+local helms = Woogle.Search.Find("helm", 60, function(id) return DB.ItemMatches(id, { classId = 8, slot = "head" }) end)
+check(#helms > 5, "mage helms: " .. #helms)
+for _, r in ipairs(helms) do local it = DB.GetItem(r.id) check(it.slot == 1 and (it.class ~= 4 or (it.subclass < 2 or it.subclass > 4)), "a mage helm is no leather, mail or plate: " .. r.name) end
+-- memory: the decode caches empty (DB.ClearCaches) and fill again; /woogle mem reports them
+DB.GetNpc(448) DB.GetSources(2589, "drops") DB.GetSources(12334, "drops")
+local function cacheCount(name)
+  local caches = DB.MemoryStats()
+  for _, c in ipairs(caches) do if c[1] == name then return c[2] end end
+end
+check((cacheCount("spawns") or 0) > 0 and (cacheCount("drop sources") or 0) > 0, "lookups fill the caches")
+local linenBefore = #DB.GetSources(2589, "drops")
+DB.ClearCaches()
+check(cacheCount("spawns") == 0 and cacheCount("drop sources") == 0 and cacheCount("NPC sort keys") == 0, "ClearCaches empties them")
+check(#DB.GetSources(2589, "drops") == linenBefore and DB.GetNpc(448).spawns and next(DB.GetNpc(448).spawns), "after clearing, lookups decode again")
+check(DB.SortSources(DB.GetSources(12334, "drops"))[1].id ~= 10198, "sort keys rebuilt: everyday mobs still first")
+do
+  local said, real = {}, DEFAULT_CHAT_FRAME.AddMessage
+  DEFAULT_CHAT_FRAME.AddMessage = function(_, t) said[#said + 1] = t end
+  SlashCmdList.WOOGLE("mem")
+  SlashCmdList.WOOGLE("mem clear")
+  DEFAULT_CHAT_FRAME.AddMessage = real
+  local all = table.concat(said, " / ")
+  check(#said == 7 and all:find("after a full garbage collection", 1, true) and all:find("caches %(entries%): [%a ]+ %d")
+    and all:find("indexes built:", 1, true) and all:find("(caches emptied first)", 1, true), "/woogle mem: " .. all)
+  check(said[6]:find("caches %(entries%): none"), "/woogle mem clear: caches empty: " .. said[6])
+  -- /woogle help: a heading per group and one line per command, not one long line
+  said = {}
+  DEFAULT_CHAT_FRAME.AddMessage = function(_, t) said[#said + 1] = t end
+  SlashCmdList.WOOGLE("help")
+  DEFAULT_CHAT_FRAME.AddMessage = real
+  local commands = 0
+  for _, line in ipairs(said) do
+    check(#line < 160, "a help line stays short: " .. line)
+    if line:find("^  |cffffd100/woogle") then commands = commands + 1 end
+  end
+  check(commands >= 20 and table.concat(said, " / "):find("/woogle mem [clear]", 1, true), "/woogle help lists the commands: " .. commands)
+end
+-- item filters: how to get it, minimum quality
+check(DB.ItemMatches(2589, { source = "drop" }) and not DB.ItemMatches(2589, { source = "vendor" }), "Linen Cloth drops, isn't sold")
+check(not DB.ItemMatches(2589, { minQuality = 2 }) and DB.ItemMatches(16866, { minQuality = 4 }), "quality: Linen Cloth common, Helm of Might epic")
+local soldWands = DB.FilterItems({ slot = "wand", source = "vendor" })
+check(#soldWands > 0, "wands sold by vendors")
+for _, id in ipairs(soldWands) do check(DB.GetItem(id).hasVendors, "a sold wand has vendors: " .. id) end
+-- NPC filters: trainer kinds, elites and rares, mobs for your level
+local _, tailorLabel = DB.TrainerKindInfo("t197")
+check(tailorLabel == "Tailoring trainer" and DB.TrainerKindOf(251991) == "t197", "trainer kinds")
+local kinds = {}
+for _, k in ipairs(DB.TrainerKinds()) do kinds[k[1]] = k[2] end
+check(kinds.t197 == "Tailoring trainer" and kinds.c8 == "Mage trainer" and not kinds.x, "every trainer kind but plain trainers")
+check(DB.IsElite(448) and not DB.IsRare(448) and DB.IsRare(10198) and not DB.IsElite(10198), "Hogger elite; Kashoch rare elite counts as rare")
+check(DB.IsMobForLevel(6, 2) and not DB.IsMobForLevel(6, 20) and not DB.IsMobForLevel(197, 20), "Kobold Vermin for level 2, not 20; a marshal is no mob")
+-- quest kinds: class quests (field 5 class mask), dungeon
+check(DB.QuestIsKind(1713, "class", 1) and not DB.QuestIsKind(1713, "class", 8) and not DB.QuestIsKind(7, "class", 1), "The Summoning: warriors only")
+local warrior = DB.QuestsOfKind("class", 1, 1)
+local hasSummoning, ordered = false, true
+for i, r in ipairs(warrior) do
+  if r.id == 1713 then hasSummoning = true end
+  if i > 1 and warrior[i - 1].level > r.level then ordered = false end
+  local side = DB.GetQuest(r.id).side
+  check(side == 0 or side == 1, "class quests for the Alliance: " .. r.id)
+end
+check(#warrior > 10 and hasSummoning and ordered, "warrior class quests, lowest level first: " .. #warrior)
+for _, r in ipairs(DB.QuestsOfKind("dungeon", nil, 2)) do check(DB.GetQuest(r.id).kind == "dungeon", "dungeon quests: " .. r.id) end
+-- a whole quest on the map: start, objectives, turn-in
+local targets = Woogle.Lists.QuestTargets(7)
+local byId = {}
+for _, t in ipairs(targets) do byId[t.kind .. t.id] = table.concat(t.why, ",") end
+check(byId.npc197 == "start,turn in" and byId.npc6 == "objective", "Kobold Camp Cleanup: McBride starts and ends it, Kobold Vermin to kill")
+local cruel = Woogle.Lists.QuestTargets(166)
+check(#cruel >= 2, "The Defias Brotherhood: giver and VanCleef's head")
+-- where to get an item, in short (recipe tooltips)
+local linenWhere = DB.ItemSourceLines(2589)
+check(#linenWhere >= 2 and linenWhere[1]:find("^Drops from ") and linenWhere[#linenWhere]:find("^and %d+ more"), "Linen Cloth: drops, and more: " .. table.concat(linenWhere, " / "))
+local threadWhere = DB.ItemSourceLines(2320)
+check(threadWhere[1] and threadWhere[1]:find("^Sold by "), "Coarse Thread is sold: " .. table.concat(threadWhere, " / "))
+-- reputation rewards (Factions.lua RR): items that need a standing, lowest first
+local tmRewards = DB.GetFactionRewards(576)
+local transmute = DB.GetItemRep(13484)
+check(#tmRewards >= 10 and tmRewards[1].rank <= tmRewards[#tmRewards].rank and tmRewards[1].rankName == "Friendly", "Timbermaw Hold rewards, Friendly first")
+check(transmute and transmute.faction == 576 and transmute.rankName == "Friendly" and transmute.factionName == "Timbermaw Hold", "Transmute Earth to Water needs Friendly with Timbermaw Hold")
+check(DB.GetFaction(2819) and #DB.GetFactionRewards(2819) > 0 and DB.GetItemRep(2589) == nil, "a faction with only rewards is listed; Linen Cloth needs none")
+-- reputation: per kill (NPC field 15) and per quest, by faction
+local wf = DB.GetNpcRep(7440)
+check(#wf == 1 and wf[1].faction == 576 and wf[1].name == "Timbermaw Hold" and wf[1].value == 5 and wf[1].max == 6 and wf[1].maxName == "Honored",
+  "Winterfall Den Watcher: +5 Timbermaw Hold up to Honored")
+local kebok = DB.GetNpcRep(737)
+check(#kebok == 2 and kebok[1].faction == 87 and kebok[1].value == 5 and kebok[2].faction == 169 and kebok[2].value == -25 and not kebok[2].max,
+  "Kebok: Bloodsail up, Steamwheedle down")
+local wb = DB.GetNpcRep(2552)[1]
+check(wb and wb.faction == 471 and wb.side == 1 and not wb.max and DB.RepAppliesTo(wb, 1) and not DB.RepAppliesTo(wb, 2),
+  "Witherbark Troll: Wildhammer Clan for the Alliance only, up to Exalted")
+check(#DB.GetNpcRep(198) == 0 and #DB.GetNpcRep(99999999) == 0, "no reputation for a plain NPC or an unknown one")
+local l1, r1, c1 = DB.RepText(wf[1], 5)
+local _, r2, c2 = DB.RepText(wf[1], 7)
+check(l1 == "+5 Timbermaw Hold" and r1 == "up to Honored" and not c1 and r2 == "capped (Honored)" and c2, "rep text: up to Honored, capped once Revered")
+local tm = DB.GetFaction(576)
+local tmMob = false
+for _, m in ipairs(tm and tm.mobs or {}) do if m.id == 7440 then tmMob = true end end
+check(tm and tmMob and #tm.quests > 5 and tm.gain >= 5 and tm.mobs[1].value >= tm.mobs[#tm.mobs].value and tm.quests[1].value >= tm.quests[#tm.quests].value,
+  "Timbermaw Hold: its mobs and quests, most reputation first: " .. tostring(tm and #tm.mobs) .. " mobs, " .. tostring(tm and #tm.quests) .. " quests")
+local facs = DB.GetFactions()
+check(#facs > 20 and facs[1].name <= facs[2].name, "factions by name: " .. #facs)
+local allRep = S.All("timbermaw")
+check(allRep.sections.faction[1] and allRep.sections.faction[1].id == 576, "the All page finds factions")
+local tl = table.concat(__runUnitTooltip("Creature-0-1-2-3-7440-00001"), " / ")
+check(tl:find("+5 Timbermaw Hold  up to Honored", 1, true), "mob tooltip: kill reputation: " .. tl)
+check(#__runUnitTooltip("Player-1-00000001") == 0 and #__runUnitTooltip("Creature-0-1-2-3-198-00001") == 0, "no line for players or mobs without reputation")
+check(table.concat(__runUnitTooltip("Creature-0-1-2-3-2552-00001"), "/"):find("Wildhammer", 1, true), "an Alliance-only kill shows for an Alliance player")
+Woogle.Options.Set("tipRep", false)
+check(#__runUnitTooltip("Creature-0-1-2-3-7440-00001") == 0, "the option turns mob reputation off")
+Woogle.Options.Set("tipRep", true)
+check(#DB.QuestZones(99999999, "end") == 0 and #DB.QuestZones(176, "start") == 0 and DB.QuestZones(176, "end") == DB.QuestZones(176, "end"),
+  "unknown quests and groupings give nothing; lists are cached")
 
 -- ---- fishing recorder: catches are filed under the zone map, with or without IsFishingLoot
 local function catch(n, item, fishingFlag)
@@ -885,7 +1383,7 @@ for (const q of ["chat quest the defias brotherhood", "recorder", "chat 299999",
   if (q === "recorder" && !out.some((l) => /22 corpses from 2 mobs/.test(l))) failed = true;
   if (q === "chat quest the defias brotherhood" && !out.some((l) => /The Defias Brotherhood \[18\] 1st of \d+/.test(l))) failed = true;
   if (q === "chat quest the defias brotherhood" && !out.some((l) => /The Defias Brotherhood .*\) Dungeon$/.test(l))) { console.error("quest chat: no Dungeon tag"); failed = true; }
-  if (q === "recorder" && !out.some((l) => /7 vendors visited, 11 items on sale/.test(l))) failed = true;
+  if (q === "recorder" && !out.some((l) => /7 vendors visited, 12 items on sale/.test(l))) failed = true; // (12: the test quartermaster's satchel)
   if (q === "recorder" && !out.some((l) => /reputation discounts seen: Honored 10%/.test(l))) failed = true;
   if (q === "chat 2321" && !out.some((l) => /Amy Davenport \(Redridge Mountains\) 1s \(Mainchar paid 90c at Honored \(-10%\)\)/.test(l))) failed = true;
   if (q === "chat 299997" && !out.some((l) => /Amy Davenport .* ~50c \(Mainchar paid 45c at Honored/.test(l))) failed = true;

@@ -55,10 +55,15 @@ to check every file.
 | `AreaTable`, `QuestSort`, `Faction`, `QuestV2` CSV | wago.tools, `wowf` build | quest zone/category names, reputation faction names, quest id list |
 | `npc_vendor`, `npc_vendor_template`, `conditions` | CMaNGOS dump | vendor inventories (limited stock, restock time) and item requirements (reputation, quest, event) |
 | `ItemSparse` BuyPrice / VendorStackCount | wago.tools, `wowf` build | vendor prices (CMaNGOS `BuyPrice`/`BuyCount` for items missing there) |
+| `ItemSparse` InventoryType / AllowableClass | wago.tools, `wowf` build | equip slot and class restrictions for the Items filters (CMaNGOS `item_template` for items missing there) |
+| `creature_template` `NpcFlags`, QuestieDB `npcFlags` | CMaNGOS dump, QuestieDB | trainers without a known spell list (the trainer flag, 16) |
 | `fishing_loot_template`, `item_loot_template`, `disenchant_loot_template`, `item_template.DisenchantID` | CMaNGOS dump | fishing by area, container contents (clams, lockboxes, sacks), disenchanting results |
 | `game_event`, `game_event_creature`, `game_event_gameobject`, `game_event_quest` | CMaNGOS dump | world events and the NPCs, objects, quests and items that exist only during one |
-| `AreaTable` CSV `ParentAreaID` | wago.tools, `wowf` build | fishing subzone -> zone |
+| `AreaTable` CSV `ParentAreaID` | wago.tools, `wowf` build | fishing subzone -> zone; subzones of each zone |
+| `WorldMapOverlay`, `UiMapXMapArt`, `UiMapArtStyleLayer` CSV | wago.tools, `wowf` build | subzone outlines: the explored-map overlays' hit rectangles on each zone map (1002 x 668 art) |
 | `npc_trainer`, `npc_trainer_template`, `creature_template` `TrainerType`/`TrainerClass`/`TrainerTemplateId` | CMaNGOS dump | what each trainer teaches: spell, cost, required level and skill |
+| `creature_onkill_reputation` | CMaNGOS dump | reputation per kill (mob tooltips, the Factions view) |
+| `ItemSparse` MinFactionID / MinReputation, `item_template` `RequiredReputationFaction` / `RequiredReputationRank` | wago.tools `wowf` build, CMaNGOS dump for items the client lacks | reputation rewards: the standing an item needs (the Factions view's Rewards tab) |
 | `Spell` CSV `NameSubtext_lang` | wago.tools, `wowf` build | spell rank text ("Rank 3") for trainer spells |
 
 Set `FOREVER_BUILD=1.60.1.xxxxx` to target another client build; `--force` re-downloads.
@@ -73,14 +78,26 @@ Each `Data/*.lua` file is a list of assignments into `WoogleData.*` (created by
   (percent, 2 decimals), `q` = quest-only drop, `+N` = pruned rarer sources (only with pruning
   turned on, see below). Drops leave out loot pools (field 25). `npcId:?` is a source QuestieDB
   lists for Forever without a chance (sorted last; your own loot gives it a rate from the first corpse).
-- `Npcs.lua`: `N[id]={name, minLvl, maxLvl, rank, spawns, zoneUiMap, subName}` with spawns
-  `"uiMapId:x,y|x,y;uiMapId:...;i<areaId>"` (`i` = inside that instance area).
+- Item field 26, NPC field 14, object field 6: origin, 2 = new in WoW: Forever (QuestieDB's Forever
+  data creates it and CMaNGOS classic-db doesn't have it), 1 = Season of Discovery (items only: every
+  recipe that makes or teaches it is a SoD recipe), nil = Classic. Shown as New / SoD in the window.
+- Item field 27: equip slot, the client's `InventoryType` (1 head, 2 neck, ... 13 one-hand, 17 two-hand, 26
+  ranged; ItemSparse, else CMaNGOS `item_template`); field 28: the classes allowed, a bit per class id
+  (`AllowableClass` limited to Classic's classes, 1535; nil when every one may). Used by the Items sidebar's
+  filters (`DB.ItemMatches`, `DB.FilterItems`).
+- `Npcs.lua`: `N[id]={name, minLvl, maxLvl, rank, spawns, zoneUiMap, subName, flags}` with spawns
+  `"uiMapId:x,y|x,y;uiMapId:...;i<areaId>"` (`i` = inside that instance area) and flags 1 friendly to
+  the Alliance, 2 friendly to the Horde, 4 has an NPC function (vendor, trainer, ...).
+- NPC field 15: reputation per kill, `"factionId:value:maxStanding[:a|h];..."` (value can be
+  negative; maxStanding 0 Hated .. 7 Exalted, a kill counts while you are at that standing or below;
+  `a` / `h`: CMaNGOS TeamDependent rows, the faction only for the Alliance / the Horde).
 - Item field 11 `usedIn`: `"recipeSpellId:reagentCount;..."`; field 12 `createdBy`: `"recipeSpellId;..."`.
 - `Recipes.lua`: `P[skillLineId]=name` and `R[spellId]={name, skillLine, learnAt, yellow, grey,
   createdItem, createdCount, "reagent:n;...", teachItem, origin}` (origin 0 Classic, 1 SoD, 2 Forever;
   learnAt 0 = unknown, typically starter or Forever-new recipes).
 - `Objects.lua`: `O[id]={name, spawns, startsQuests, endsQuests}`; `Instances.lua`: `D[areaId]={name, parentUiMap, "uiMap:x,y;..."}`;
-  `UiMaps.lua`: `M[uiMapId]=name`; `Factions.lua`: `F[factionId]=name`; `Meta.lua`: build info and counts.
+  `UiMaps.lua`: `M[uiMapId]=name`; `Factions.lua`: `F[factionId]=name` and `RR[factionId]="itemId:standing;..."` (reputation rewards: items
+  that need that standing, 0 Hated .. 7 Exalted, lowest first); `Meta.lua`: build info and counts.
 - `Quests_NN.lua`: `Q[id]={name, level, reqLevel, side(0 any/1 A/2 H), classes, zoneName, zoneUiMap,
   starts "n:ids;o:ids;i:ids", ends "n:ids;o:ids", objectives "n|o|i|k:id:count;r:faction:value",
   objectiveText, pre "ids", preAll "ids", next, rewards "i|c|r:id:count" (r: QuestieDB reward item of a Forever-new quest, reward or choice not known, count 0), money, rep "faction:value",
@@ -93,6 +110,9 @@ Each `Data/*.lua` file is a list of assignments into `WoogleData.*` (created by
   price in copper, 18 vendor stack size (when > 1). `VendorConds.lua`: `VC[conditionId]=text`.
   GM/test vendors ("TEST ...", "McWeaksauce") are skipped.
 - Fishing: item field 19 `"areaId:chance[q];...;+N"`; `Areas.lua`: `A[areaId]={name, zoneName (subzones), uiMap}`.
+- `Subzones.lua`: `S[areaId]={name, uiMap, "x1,y1,x2,y2;..." | nil, targetArea | nil}`: every named area under a zone.
+  Outlined ones have rectangles in map percent (an NPC, object or quest giver inside one is in the subzone); the
+  others name the outlined subzone or dungeon they lie in (nil: the zone itself). Names with UNUSED, TEST etc. are skipped.
 - Containers: item field 20 foundIn (containers that hold it) and 21 contents (what it holds), both
   `"itemId:chance[q][xMin[-Max]];...;+N"` (`x2-8` = stack of 2 to 8).
 - Disenchanting: item field 22 disenchantId; 23 disenchantedFrom `"disenchantId:chance[xMin[-Max]];..."`;
@@ -101,7 +121,9 @@ Each `Data/*.lua` file is a list of assignments into `WoogleData.*` (created by
   `p` pet skills, `x` other). `Trainers.lua`: `TL[listId]="spellId:cost:reqLevel[:skillLine:skillValue];..."`
   (identical lists stored once; the teach spells CMaNGOS lists are resolved to the spell they teach, and
   spells missing from the Forever client are left out) and `SN[spellId]={name, rank}`. Trainers without a
-  type or class count as profession trainers when they teach recipes.
+  type or class count as profession trainers when they teach recipes. NPCs with the trainer flag
+  (`npcFlags` 16, QuestieDB's value first) that CMaNGOS has no list for (mostly new in Forever) get field 13
+  only, read from their title ("Tailor" `t197`, "Druid Trainer" `c11`): what they teach is server data.
 - World events: `Events.lua`: `E[eventId]=name` (ambient timers such as day/night and fishing
   seasons are left out); item field 24, NPC field 11, object field 5 and quest field 24 hold the
   event id. An NPC or object is an event one when every CMaNGOS spawn of it belongs to the event;
@@ -124,7 +146,7 @@ Stack sizes (`mincountOrRef`..`maxcount`) are carried through for the container 
 
 Loot pools: a reference table that at least `POOL_MIN_MOBS` (10) creatures roll on directly becomes
 a pool instead of being expanded onto each of them. Expanded, the shared world-drop tables produce
-1.3M item-mob pairs; as 308 pools they are about 49,000 rows, and 146,000 direct pairs remain.
+1.3M item-mob pairs; as 308 pools they are about 49,000 rows, and 164,000 direct pairs remain.
 Smaller shared tables (a few dungeon bosses sharing one, gate 100%) are still expanded, so they show
 under Dropped by. `build.mjs` checks itself: rebuilding every mob's chance from its direct drop and
 its pools, with the rounded numbers and the addon's formula, must match the full expansion

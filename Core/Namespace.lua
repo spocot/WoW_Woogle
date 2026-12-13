@@ -5,7 +5,7 @@ WoogleData = WoogleData or {}
 WoogleData.items = WoogleData.items or {}         -- [itemId] = {name, quality, class, subclass, ilvl, reqLvl, drops, objs, skin, pick, usedIn, createdBy}
 WoogleData.recipes = WoogleData.recipes or {}     -- [spellId] = {name, skillLine, learnAt, yellow, grey, createdItem, createdCount, reagents, teachItem, origin(0 Classic,1 SoD,2 Forever)}
 WoogleData.professions = WoogleData.professions or {} -- [skillLineId] = name
-WoogleData.npcs = WoogleData.npcs or {}           -- [npcId]  = {name, minLvl, maxLvl, rank, spawns, zoneUiMap, subName}
+WoogleData.npcs = WoogleData.npcs or {}           -- [npcId]  = {name, minLvl, maxLvl, rank, spawns, zoneUiMap, subName, flags(1 friendly A, 2 friendly H, 4 NPC function)}
 WoogleData.objects = WoogleData.objects or {}     -- [objId]  = {name, spawns}
 WoogleData.instances = WoogleData.instances or {} -- [areaId] = {name, parentUiMap, entrances}
 WoogleData.uiMapNames = WoogleData.uiMapNames or {} -- [uiMapId] = name
@@ -14,6 +14,7 @@ WoogleData.uiMapNames = WoogleData.uiMapNames or {} -- [uiMapId] = name
 --              sourceItem, skill, breadcrumbFor, spell}
 WoogleData.quests = WoogleData.quests or {}
 WoogleData.factions = WoogleData.factions or {}     -- [factionId] = name
+WoogleData.repRewards = WoogleData.repRewards or {} -- [factionId] = "itemId:standing;..." items needing that standing (0 Hated .. 7 Exalted)
 WoogleData.vendorConds = WoogleData.vendorConds or {} -- [conditionId] = requirement text for a vendor item
 -- items gain fields 13 rewardedBy, 14 neededFor, 15 startsQuest; npcs 9 startsQuests, 10 endsQuests;
 -- objects 3 startsQuests, 4 endsQuests (all "id;id;...")
@@ -21,16 +22,22 @@ WoogleData.vendorConds = WoogleData.vendorConds or {} -- [conditionId] = require
 -- items 19 fished "areaId:chance[q];...", 20 foundIn (containers) and 21 contents "itemId:chance[q][xmin[-max]];...",
 --       22 disenchantId (-> disenchant), 23 disenchantedFrom "disenchantId:chance[xmin[-max]];...", 24 eventId
 -- npcs 11 and objects 5 eventId (every spawn belongs to that world event); quests 24 eventId
--- npcs 12 trainer list id (-> trainerLists), 13 trainer kind: "c<classId>" | "t<skillLine>" | "m" (mounts) | "p" (pet skills)
+-- npcs 12 trainer list id (-> trainerLists), 13 trainer kind: "c<classId>" | "t<skillLine>" | "m" (mounts) | "p" (pet skills) | "x"
+--      (13 without 12: a trainer whose spells aren't known, mostly new in Forever)
 WoogleData.trainerLists = WoogleData.trainerLists or {} -- [listId] = "spellId:cost:reqLevel[:skillLine:skillValue];..."
 WoogleData.spellNames = WoogleData.spellNames or {}     -- [spellId] = {name, rank} (spells trainers teach)
 WoogleData.events = WoogleData.events or {}         -- [eventId] = name
 WoogleData.areas = WoogleData.areas or {}           -- [areaId] = {name, zoneName, uiMap} (fishing areas)
+WoogleData.subzones = WoogleData.subzones or {}     -- [areaId] = {name, uiMap, "x1,y1,x2,y2;..." (outline, map %), targetArea}
 WoogleData.disenchant = WoogleData.disenchant or {} -- [disenchantId] = {description, "itemId:chance[xmin[-max]];..."}
 -- Loot pools: shared loot tables many mobs roll on (world drops), stored once instead of on every mob.
 -- [poolId] = {label, minMobLevel, maxMobLevel, "itemId:chance[q][xmin[-max]];...", "npcId:gate[xRolls][q];..."}
 -- (chance per roll and gate in percent; a mob's chance = gate * (1 - (1 - chance)^rolls)).
 -- items 25 pools "poolId:chance[q];..." (the pools an item is in; item field 7 drops leaves pools out)
+-- npcs 15 kill reputation "factionId:value:maxStanding[:a|h];..." (maxStanding 0 Hated .. 7 Exalted)
+-- items 26, npcs 14, objects 6 origin: 2 new in WoW: Forever (not in Classic), 1 Season of Discovery (items
+-- only: made or taught only by SoD recipes), nil Classic
+-- items 27 equip slot (InventoryType), 28 classes allowed (a bit per class id; nil: any class)
 WoogleData.pools = WoogleData.pools or {}
 
 ns.name = ADDON

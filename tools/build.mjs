@@ -207,7 +207,7 @@ for (const r of creatureTemplate.rows) {
   const c = (n) => creatureTemplate.col(r, n);
   const id = c("Entry");
   // flags: 1 friendly to Alliance, 2 friendly to Horde, 4 has an NPC function (vendor/trainer/...)
-  npcs.set(id, { name: c("Name"), sub: c("SubName") || "", min: c("MinLevel"), max: c("MaxLevel"), rank: c("Rank"), spawns: {}, inst: new Set(), zone: 0, type: c("CreatureType"), flags: c("NpcFlags") ? 4 : 0 });
+  npcs.set(id, { name: c("Name"), sub: c("SubName") || "", min: c("MinLevel"), max: c("MaxLevel"), rank: c("Rank"), spawns: {}, inst: new Set(), zone: 0, type: c("CreatureType"), flags: c("NpcFlags") ? 4 : 0, npcFlags: c("NpcFlags") || 0 });
   const lootId = c("LootId");
   if (lootId) {
     sharedLoot.set(lootId, (sharedLoot.get(lootId) || 0) + 1);
@@ -254,7 +254,7 @@ for (const [idStr, r] of Object.entries(corrected.npc.rows)) {
   if (!r.name) continue;
   let n = npcs.get(id);
   if (!n) { // NPC known to QuestieDB but not CMaNGOS (mostly Forever-new)
-    n = { name: r.name, sub: r.subName || "", min: r.minLevel || 0, max: r.maxLevel || 0, rank: r.rank || 0, spawns: {}, inst: new Set(), zone: 0, type: 0, flags: r.npcFlags ? 4 : 0 };
+    n = { name: r.name, sub: r.subName || "", min: r.minLevel || 0, max: r.maxLevel || 0, rank: r.rank || 0, spawns: {}, inst: new Set(), zone: 0, type: 0, flags: r.npcFlags ? 4 : 0, npcFlags: r.npcFlags || 0 };
     npcs.set(id, n); npcQuestieOnly++;
     if (corrected.npc.origin[idStr] === 2) npcForeverNew++;
   } else {
@@ -262,6 +262,7 @@ for (const [idStr, r] of Object.entries(corrected.npc.rows)) {
     if (r.minLevel) n.min = r.minLevel;
     if (r.maxLevel) n.max = r.maxLevel;
     if (r.subName) n.sub = r.subName;
+    if (r.npcFlags != null) n.npcFlags = r.npcFlags;
   }
   applySpawns(n, spawnsOf(r.spawns));
   if (r.zoneID) n.zone = r.zoneID;
@@ -309,14 +310,27 @@ for (const r of creatureSpawns.rows) {
 }
 
 // ---------------------------------------------------------------- items
-const items = new Map(); // id -> { name, q, cls, sub, ilvl, rlvl }
+const items = new Map(); // id -> { name, q, cls, sub, ilvl, rlvl, inv, classes }
+// AllowableClass: a bit per class id (1 << (classId - 1)); only Classic's classes (1-9, 11) count, and a
+// mask that allows all of them (-1, 32767, 1535) is no restriction (null).
+const CLASSIC_CLASSES = 1535;
+const classMask = (v) => {
+  const m = Number(v);
+  if (!Number.isFinite(m) || m <= 0) return null;
+  const c = m & CLASSIC_CLASSES;
+  return c === 0 || c === CLASSIC_CLASSES ? null : c;
+};
 {
   const h = itemSparse.header;
   const iId = csvIndex(h, "ID"), iName = csvIndex(h, "Display_lang"), iQ = csvIndex(h, "OverallQualityID"), iIlvl = csvIndex(h, "ItemLevel"), iRlvl = csvIndex(h, "RequiredLevel");
+  const iInv = csvIndex(h, "InventoryType"), iCls = csvIndex(h, "AllowableClass");
+  const iRepF = csvIndex(h, "MinFactionID"), iRepR = csvIndex(h, "MinReputation");
   for (const r of itemSparse.rows) {
     const id = Number(r[iId]);
     if (!r[iName]) continue; // hidden item: no name yet
-    items.set(id, { name: r[iName], q: Number(r[iQ]), cls: 0, sub: 0, ilvl: Number(r[iIlvl]), rlvl: Number(r[iRlvl]), forever: true });
+    items.set(id, { name: r[iName], q: Number(r[iQ]), cls: 0, sub: 0, ilvl: Number(r[iIlvl]), rlvl: Number(r[iRlvl]), forever: true,
+                    inv: Number(r[iInv]) || 0, classes: classMask(r[iCls]),
+                    repFaction: Number(r[iRepF]) || 0, repRank: Number(r[iRepR]) || 0 });
   }
   const h2 = itemDb2.header;
   const jId = csvIndex(h2, "ID"), jCls = csvIndex(h2, "ClassID"), jSub = csvIndex(h2, "SubclassID");
@@ -330,7 +344,9 @@ for (const r of itemTemplate.rows) {
   const c = (n) => itemTemplate.col(r, n);
   const id = c("entry");
   if (items.has(id)) continue;
-  items.set(id, { name: c("name"), q: c("Quality"), cls: c("class"), sub: c("subclass"), ilvl: c("ItemLevel"), rlvl: c("RequiredLevel"), forever: false });
+  items.set(id, { name: c("name"), q: c("Quality"), cls: c("class"), sub: c("subclass"), ilvl: c("ItemLevel"), rlvl: c("RequiredLevel"), forever: false,
+                  inv: c("InventoryType") || 0, classes: classMask(c("AllowableClass")),
+                  repFaction: c("RequiredReputationFaction") || 0, repRank: c("RequiredReputationRank") || 0 });
   classicOnlyItems++;
 }
 
@@ -471,6 +487,8 @@ const itemQuests = new Map(); // itemId -> { reward: Set, needed: Set, starts: S
 const npcQuests = new Map();  // npcId -> { starts: Set, ends: Set }
 const objQuests = new Map();  // objectId -> { starts: Set, ends: Set }
 const factionNames = new Map();
+const npcKillRep = new Map(); // npcId -> "factionId:value:maxStanding[:a|h];..." (NPC field 15)
+const repRewards = new Map(); // factionId -> [{ id: itemId, rank: standing needed }] (Factions.lua RR[])
 let questStats = {};
 {
   const csv = (k) => { const c = parseCsv(fs.readFileSync(inputPath(k), "utf8")); return { rows: c.rows, ix: (n) => csvIndex(c.header, n) }; };
@@ -599,6 +617,35 @@ let questStats = {};
     });
   }
   questStats = { quests: quests.size, questsForeverNew: foreverNew, questsWithObjectives: withObjectives, questsWithRewards: withRewards, questKinds: kindStats };
+
+  // Reputation per kill (CMaNGOS creature_onkill_reputation): NPC field 15
+  // "factionId:value:maxStanding[:a|h];..." (maxStanding 0 Hated .. 7 Exalted: no gain once you
+  // reach it; a / h: TeamDependent rows, faction 1 for the Alliance, faction 2 for the Horde).
+  const ok = table("creature_onkill_reputation");
+  for (const r of ok.rows) {
+    const team = ok.col(r, "TeamDependent") ? ["a", "h"] : [null, null];
+    const parts = [];
+    for (const i of [1, 2]) {
+      const f = ok.col(r, "RewOnKillRepFaction" + i), v = ok.col(r, "RewOnKillRepValue" + i);
+      if (!f || !v || !allFactions.has(f)) continue;
+      factionNames.set(f, allFactions.get(f));
+      parts.push(`${f}:${v}:${ok.col(r, "MaxStanding" + i) || 0}` + (team[i - 1] ? ":" + team[i - 1] : ""));
+    }
+    if (parts.length) npcKillRep.set(ok.col(r, "creature_id"), parts.join(";"));
+  }
+  questStats.npcsWithKillRep = npcKillRep.size;
+
+  // Reputation rewards: items that need a standing with a faction (client ItemSparse MinFactionID /
+  // MinReputation, CMaNGOS RequiredReputationFaction / Rank for items the client lacks; standing 0
+  // Hated .. 7 Exalted). Per faction, lowest standing first, then by item id.
+  for (const [id, it] of items) {
+    if (!it.repFaction || !allFactions.has(it.repFaction)) continue;
+    factionNames.set(it.repFaction, allFactions.get(it.repFaction));
+    (repRewards.get(it.repFaction) || repRewards.set(it.repFaction, []).get(it.repFaction)).push({ id, rank: it.repRank });
+  }
+  for (const list of repRewards.values()) list.sort((a, b) => a.rank - b.rank || a.id - b.id);
+  questStats.repRewardItems = [...repRewards.values()].reduce((n, l) => n + l.length, 0);
+  questStats.repRewardFactions = repRewards.size;
 }
 
 // ---------------------------------------------------------------- world events
@@ -818,8 +865,25 @@ function encodeVendors(itemId) {
 // CMaNGOS npc_trainer rows (per NPC) plus shared npc_trainer_template lists (creature_template.
 // TrainerTemplateId). Rows name the teach spell; spellTeaches gives the spell it teaches. Identical
 // lists are stored once (class trainers of a class share theirs): trainer -> list id.
+// A trainer's kind code from its title ("Tailor", "Druid Trainer", "Expert Engineer"): pets, riding,
+// a class, a profession, else "x" (a plain trainer).
+const TITLE_CLASSES = { warrior: 1, paladin: 2, hunter: 3, rogue: 4, priest: 5, shaman: 7, mage: 8, warlock: 9, druid: 11 };
+const TITLE_PROFESSIONS = [
+  [171, /alchem/], [164, /blacksmith|armorsmith|weaponsmith/], [333, /enchant/], [202, /engineer/],
+  [182, /herbalis/], [165, /leatherwork/], [197, /tailor/], [393, /skinn/], [186, /\bmin(er|ing)\b/],
+  [185, /\bcook|\bchef\b/], [356, /\bfish/], [129, /first aid|\bmedic\b|physician|\bdoctor\b/],
+];
+function trainerKindFromTitle(title) {
+  const t = title.toLowerCase();
+  if (/\bpet trainer\b/.test(t)) return "p";
+  if (/\briding\b/.test(t)) return "m";
+  const cls = /\b(warrior|paladin|hunter|rogue|priest|shaman|mage|warlock|druid)\b/.exec(t);
+  if (cls) return "c" + TITLE_CLASSES[cls[1]];
+  for (const [skill, re] of TITLE_PROFESSIONS) if (re.test(t)) return "t" + skill;
+  return "x";
+}
 const trainerLists = [];          // list id - 1 -> "spell:cost:reqLevel[:skillLine:skillValue];..."
-const npcTrainer = new Map();     // npcId -> { list, kind: "c<classId>" | "t<skillLine>" | "m" | "p" }
+const npcTrainer = new Map();     // npcId -> { list (null: no known list), kind: "c<classId>" | "t<skillLine>" | "m" | "p" | "x" }
 const trainedSpells = new Map();  // spellId -> { name, rank }
 let trainerStats = {};
 {
@@ -877,7 +941,16 @@ let trainerStats = {};
     }
     npcTrainer.set(id, { list, kind });
   }
-  trainerStats = { trainers: npcTrainer.size, trainerLists: trainerLists.length, trainedSpells: trainedSpells.size, trainersSkipped: skippedJunk, trainerSpellsNotInClient: unnamed };
+  // Trainers without a list: NPCs with the trainer flag (npcFlags 16; QuestieDB's value wins, so
+  // Forever-new trainers count) that CMaNGOS teaches nothing for. What they teach lives on the
+  // server, not in the client's tables, so only their kind is kept, read from their title.
+  let unlisted = 0;
+  for (const [id, n] of npcs) {
+    if (npcTrainer.has(id) || !((n.npcFlags || 0) & 16) || /^\[|\(TEMP\)|\bUNUSED\b|\bDNT\b/.test(n.name)) continue;
+    npcTrainer.set(id, { list: null, kind: trainerKindFromTitle(n.sub || "") });
+    unlisted++;
+  }
+  trainerStats = { trainers: npcTrainer.size, trainersWithoutList: unlisted, trainerLists: trainerLists.length, trainedSpells: trainedSpells.size, trainersSkipped: skippedJunk, trainerSpellsNotInClient: unnamed };
 }
 
 // ---------------------------------------------------------------- fishing, containers, disenchanting
@@ -1120,6 +1193,34 @@ const encodePools = (list) => list && list.length
   if (off || missing) console.warn(`pool self-check: ${off} chances off, ${missing} mobs missing`, worst);
 }
 
+// Where an item, NPC or object comes from (item field 26, NPC field 14, object field 6): 2 = new in
+// WoW: Forever (QuestieDB's Forever data creates it and CMaNGOS classic-db doesn't have it), 1 =
+// Season of Discovery (items only: every recipe that makes or teaches it is a SoD recipe, so it is
+// likely not in Forever either), nil = Classic.
+const itemOrigin = new Map(), npcOrigin = new Map(), objOrigin = new Map();
+let originStats = {};
+{
+  const classicItems = new Set(itemTemplate.rows.map((r) => itemTemplate.col(r, "entry")));
+  const classicNpcs = new Set(creatureTemplate.rows.map((r) => creatureTemplate.col(r, "Entry")));
+  const classicObjs = new Set(gameobjectTemplate.rows.map((r) => gameobjectTemplate.col(r, "entry")));
+  const sodOnly = new Map(); // item -> true while every recipe making or teaching it is SoD
+  for (const r of recipes.values()) {
+    for (const id of [r.item, r.teachItem]) if (id) sodOnly.set(id, (sodOnly.has(id) ? sodOnly.get(id) : true) && r.origin === 1);
+  }
+  for (const [id, sod] of sodOnly) if (sod && !classicItems.has(id) && items.has(id)) itemOrigin.set(id, 1);
+  const forever = (origins, classic, into, known) => {
+    for (const [idStr, o] of Object.entries(origins)) {
+      const id = Number(idStr);
+      if (o === 2 && !classic.has(id) && known(id) && !into.has(id)) into.set(id, 2);
+    }
+  };
+  forever(corrected.item.origin, classicItems, itemOrigin, (id) => items.has(id));
+  forever(corrected.npc.origin, classicNpcs, npcOrigin, (id) => npcs.has(id));
+  forever(corrected.object.origin, classicObjs, objOrigin, () => true);
+  const count = (m, v) => [...m.values()].filter((x) => x === v).length;
+  originStats = { itemsNew: count(itemOrigin, 2), itemsSoD: count(itemOrigin, 1), npcsNew: npcOrigin.size, objectsNew: objOrigin.size };
+}
+
 // Items in buckets of 10,000 ids so a file stays a few hundred KB.
 const bucketed = new Map();
 for (const id of [...items.keys()].sort((a, b) => a - b)) {
@@ -1153,7 +1254,7 @@ for (const [b, ids] of bucketed) {
     lines.push(`I[${id}]=${luaRow([it.name, it.q, it.cls, it.sub, it.ilvl, it.rlvl, drops, objs, skin, pick, used, made,
       iq && qlist(iq.reward), iq && qlist(iq.needed), iq && qlist(iq.starts), sold, price ? price.price : null, price && price.stack > 1 ? price.stack : null,
       fished, encodeCounted(itemFromItems.get(id)), encodeCounted(itemContents.get(id)), itemDeId.get(id) || null,
-      de ? encodeCounted(de) : null, itemEvent.get(id) || null, pools])}`);
+      de ? encodeCounted(de) : null, itemEvent.get(id) || null, pools, itemOrigin.get(id) || null, it.inv || null, it.classes || null])}`);
   }
   writeData(`Items_${String(b).padStart(2, "0")}`, lines.join("\n") + "\n");
 }
@@ -1169,19 +1270,20 @@ const orphanItems = [...itemSources.keys()].filter((id) => !items.has(id));
     const qlist = (set) => (set && set.size ? [...set].sort((a, b) => a - b).join(";") : null);
     lines.push(`N[${id}]=${luaRow([n.name, n.min, n.max, n.rank, encodeSpawns(n), zoneUi, n.sub || null, n.flags || null,
       nq && qlist(nq.starts), nq && qlist(nq.ends), npcEvent.get(id) || null,
-      npcTrainer.has(id) ? npcTrainer.get(id).list : null, npcTrainer.has(id) ? npcTrainer.get(id).kind : null])}`);
+      npcTrainer.has(id) ? npcTrainer.get(id).list : null, npcTrainer.has(id) ? npcTrainer.get(id).kind : null, npcOrigin.get(id) || null,
+      npcKillRep.get(id) || null])}`);
   }
   writeData("Npcs", lines.join("\n") + "\n");
 }
 {
-  // O[id]={name, spawns, startsQuests, endsQuests, event}; objects with neither loot nor quests carry a name only
+  // O[id]={name, spawns, startsQuests, endsQuests, event, origin}; objects with neither loot nor quests carry a name only
   const lines = ["local O = WoogleData.objects"];
   const qlist = (set) => (set && set.size ? [...set].sort((a, b) => a - b).join(";") : null);
   const allIds = new Set([...objects.keys(), ...objectNames.keys()]);
   for (const id of [...allIds].sort((a, b) => a - b)) {
     const o = objects.get(id);
     const oq = objQuests.get(id);
-    lines.push(`O[${id}]=${luaRow([o ? o.name : objectNames.get(id), o ? encodeSpawns(o) : null, oq && qlist(oq.starts), oq && qlist(oq.ends), objEvent.get(id) || null])}`);
+    lines.push(`O[${id}]=${luaRow([o ? o.name : objectNames.get(id), o ? encodeSpawns(o) : null, oq && qlist(oq.starts), oq && qlist(oq.ends), objEvent.get(id) || null, objOrigin.get(id) || null])}`);
   }
   writeData("Objects", lines.join("\n") + "\n");
 }
@@ -1208,6 +1310,9 @@ const orphanItems = [...itemSources.keys()].filter((id) => !items.has(id));
   writeData("VendorConds", vc.join("\n") + "\n");
   const lines = ["local F = WoogleData.factions"];
   for (const [id, name] of [...factionNames].sort((a, b) => a[0] - b[0])) lines.push(`F[${id}]=${luaString(name)}`);
+  // RR[factionId]="itemId:standing;..." items that need that standing (0 Hated .. 7 Exalted)
+  lines.push("local RR = WoogleData.repRewards");
+  for (const [fid, list] of [...repRewards].sort((a, b) => a[0] - b[0])) lines.push(`RR[${fid}]=${luaString(list.map((x) => `${x.id}:${x.rank}`).join(";"))}`);
   writeData("Factions", lines.join("\n") + "\n");
 }
 {
@@ -1235,9 +1340,73 @@ const orphanItems = [...itemSources.keys()].filter((id) => !items.has(id));
     if (seen.has(d)) { lines.push(`D[${area}]=D[${[...Object.entries(dungeons)].find(([, v]) => v === d)[0]}]`); continue; }
     seen.add(d);
     const ent = d.entrances.map((e) => `${areaToUiMap[e[0]] || 0}:${luaNumber(e[1])},${luaNumber(e[2])}`).join(";");
-    lines.push(`D[${area}]=${luaRow([d.name, areaToUiMap[d.parentArea] || null, ent || null])}`);
+    // parent zone: QuestieDB's, else the map of its first entrance (Naxxramas has none in Forever)
+    const entMap = d.entrances.map((e) => areaToUiMap[e[0]]).find((m) => m);
+    lines.push(`D[${area}]=${luaRow([d.name, areaToUiMap[d.parentArea] || entMap || null, ent || null])}`);
   }
   writeData("Instances", lines.join("\n") + "\n");
+}
+let subzoneStats = {};
+{
+  // Subzones: S[areaId]={name, uiMap, "x1,y1,x2,y2;..." | nil, targetArea | nil}. Areas under a zone
+  // (AreaTable ParentAreaID). Outlined ones have rectangles on their zone's map, in percent: the
+  // hit rects of the explored-map overlays (WorldMapOverlay on the map art, UiMapXMapArt; zone
+  // maps are 1002 x 668, UiMapArtStyleLayer), so a subzone's bounds are approximate. The others
+  // (inns, small spots, rooms of a dungeon) name a target: the nearest outlined subzone or the
+  // dungeon above them (an area of Instances.lua); nil = the zone itself.
+  const rd = (k) => { const c = parseCsv(fs.readFileSync(inputPath(k), "utf8")); return { rows: c.rows, ix: (n) => csvIndex(c.header, n) }; };
+  const at = rd("areaTable"), ov = rd("worldMapOverlay"), xa = rd("uiMapXMapArt"), st = rd("uiMapArtStyleLayer");
+  const layer = st.rows.find((r) => r[st.ix("UiMapArtStyleID")] === "1" && r[st.ix("LayerIndex")] === "0");
+  const W = layer ? Number(layer[st.ix("LayerWidth")]) : 1002, H = layer ? Number(layer[st.ix("LayerHeight")]) : 668;
+  const areas = new Map(at.rows.map((r) => [Number(r[at.ix("ID")]), { name: r[at.ix("AreaName_lang")], parent: Number(r[at.ix("ParentAreaID")]) || 0 }]));
+  const artToMap = new Map(xa.rows.map((r) => [Number(r[xa.ix("UiMapArtID")]), Number(r[xa.ix("UiMapID")])]));
+  const chain = (id) => { const out = []; const seen = new Set(); for (let a = id; a && !seen.has(a); a = areas.get(a)?.parent) { seen.add(a); out.push(a); } return out; };
+  const rootOf = (id) => { const c = chain(id); return c[c.length - 1]; };
+  const rects = new Map(); // areaId -> [[x1,y1,x2,y2], ...] on its zone's map
+  for (const r of ov.rows) {
+    const uiMap = artToMap.get(Number(r[ov.ix("UiMapArtID")]));
+    if (!uiMap) continue;
+    let x1 = Number(r[ov.ix("HitRectLeft")]), y1 = Number(r[ov.ix("HitRectTop")]), x2 = Number(r[ov.ix("HitRectRight")]), y2 = Number(r[ov.ix("HitRectBottom")]);
+    if (!(x2 > x1 && y2 > y1)) {
+      x1 = Number(r[ov.ix("OffsetX")]); y1 = Number(r[ov.ix("OffsetY")]);
+      x2 = x1 + Number(r[ov.ix("TextureWidth")]); y2 = y1 + Number(r[ov.ix("TextureHeight")]);
+    }
+    const pct = (v, d) => Math.round(Math.min(100, Math.max(0, v / d * 100)) * 10) / 10;
+    for (let i = 0; i < 4; i++) {
+      const a = Number(r[ov.ix("AreaID_" + i)]);
+      const info = a && areas.get(a);
+      // only an area of the zone this map shows (Valley of Heroes is drawn on Elwynn's map, but
+      // belongs to Stormwind City)
+      if (!info || !info.parent || dungeons[a] || Number(areaToUiMap[rootOf(a)]) !== uiMap) continue;
+      if (!rects.has(a)) rects.set(a, { uiMap, list: [] });
+      rects.get(a).list.push([pct(x1, W), pct(y1, H), pct(x2, W), pct(y2, H)]);
+    }
+  }
+  const JUNK = /unused|\btest\b|deprecated|\bzz|^\[|\(old\)|\bdnd\b|placeholder/i;
+  const lines = ["local S = WoogleData.subzones"];
+  let outlined = 0, aliases = 0;
+  for (const [id, a] of [...areas].sort((x, y) => x[0] - y[0])) {
+    if (!a.parent || dungeons[id] || !a.name || JUNK.test(a.name)) continue;
+    const c = chain(id);
+    const root = c[c.length - 1];
+    const own = rects.get(id);
+    if (own) {
+      outlined++;
+      lines.push(`S[${id}]=${luaRow([a.name, own.uiMap, own.list.map((q) => q.map(luaNumber).join(",")).join(";")])}`);
+      continue;
+    }
+    // the nearest outlined subzone or dungeon above it
+    let target = null, uiMap = Number(areaToUiMap[root]) || null;
+    for (const p of c.slice(1)) {
+      if (rects.has(p)) { target = p; uiMap = rects.get(p).uiMap; break; }
+      if (dungeons[p]) { target = p; uiMap = Number(areaToUiMap[dungeons[p].parentArea]) || null; break; }
+    }
+    if (!uiMap && !target) continue;
+    aliases++;
+    lines.push(`S[${id}]=${luaRow([a.name, uiMap, null, target])}`);
+  }
+  writeData("Subzones", lines.join("\n") + "\n");
+  subzoneStats = { subzonesOutlined: outlined, subzonesOther: aliases };
 }
 {
   // R[spellId]={name, skillLineId, learnAt, yellow, grey, createdItem, createdCount, "reagent:n;...", teachItem, origin}
@@ -1260,9 +1429,9 @@ const orphanItems = [...itemSources.keys()].filter((id) => !items.has(id));
 const meta = {
   generated: new Date().toISOString(),
   foreverBuild: FOREVER_BUILD,
-  sources: ["cmangos/classic-db (GPLv3)", "Questie/QuestieDB data/Forever (GPLv3)", "wago.tools ItemSparse/Item/UiMap/Spell*/SkillLine* " + FOREVER_BUILD],
+  sources: ["cmangos/classic-db (GPLv3)", "Questie/QuestieDB data/Forever (GPLv3)", "wago.tools ItemSparse/Item/UiMap/Spell*/SkillLine*/AreaTable/WorldMapOverlay " + FOREVER_BUILD],
   pruning: { minChance: MIN_CHANCE, keepTop: KEEP_TOP, maxSources: Number.isFinite(MAX_SOURCES) ? MAX_SOURCES : 0, prunedPairs, longestContainerList: countedMax }, // maxSources 0 = no cap
-  counts: { items: items.size, itemsWithAnySource, dropPairs, directPairs, ...poolStats, npcs: npcs.size, npcWithSpawns, npcQuestieOnly, objects: objects.size, classicOnlyItems, orphanLootItems: orphanItems.length, itemsUsedInRecipes, itemsCrafted, npcForeverNew, objectNames: objectNames.size, ...recipeStats, ...questStats, ...vendorStats, ...questieStats, itemsSoldEmitted: itemsSold, ...sourceStats, ...eventStats, ...trainerStats },
+  counts: { items: items.size, itemsWithAnySource, dropPairs, directPairs, ...poolStats, npcs: npcs.size, npcWithSpawns, npcQuestieOnly, objects: objects.size, classicOnlyItems, orphanLootItems: orphanItems.length, itemsUsedInRecipes, itemsCrafted, npcForeverNew, objectNames: objectNames.size, ...recipeStats, ...questStats, ...vendorStats, ...questieStats, itemsSoldEmitted: itemsSold, ...sourceStats, ...eventStats, ...trainerStats, ...originStats, ...subzoneStats },
 };
 writeData("Meta", `WoogleData.meta=${JSON.stringify(meta).replace(/"(\w+)":/g, "$1=").replace(/\[/g, "{").replace(/\]/g, "}")}\n`);
 

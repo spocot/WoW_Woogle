@@ -1,5 +1,11 @@
 # Woogle — implementation plan
 
+> **Historical.** This is the original design and build log, kept as written up to v0.11.4
+> (2026-11-29). Some of it was never built the way it is planned here (the `Providers/` layout,
+> runtime ATT/FDJ providers). For the current state see `CLAUDE.md` (architecture),
+> `FEATURES.md` (what is built) and `IMPROVEMENTS.md` (what is open); releases are in git tags
+> and `RELEASE_NOTES.md`.
+
 An addon for **World of Warcraft: Forever** with a search-bar interface: type any item
 name (or shift-click a link) and see every mob that drops it, the drop chance, and
 where those mobs spawn on the map. Coverage must include ordinary items (cloth, ores,

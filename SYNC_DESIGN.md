@@ -1,7 +1,7 @@
 # Recorder sync between players (design)
 
 Status: built (all three phases) in `Recorder/Sync.lua`, pooled into lookups by `Core/DB.lua`,
-settings in Options > Sharing, `/woogle sync`. Written 2026-12-02. Idea 21 in `IMPROVEMENTS.md`.
+settings in Options > Sharing, `/woogle sync`. Written 2026-12-02. Idea 21 (built: `FEATURES.md`; the export into the bundled data is still open in `IMPROVEMENTS.md`).
 
 What the build does differently from the design below:
 
@@ -175,4 +175,16 @@ are counted per pool: all of an item's pool mobs together (`Core/DB.lua`, `poolL
 `DB.GetPoolStats`). Sync needed no change for that. It already shares every mob's corpse count,
 including mobs whose corpses held nothing worth recording (a source with an empty item list),
 and the per-pool sums are made from those per-mob counts when someone looks an item up. So
-`Sync.FORMAT` stays 1, and beta1/beta2 players' data counts in the pools as it is.
+`Sync.FORMAT` stayed 1, and beta1/beta2 players' data counts in the pools as it is.
+
+## 12. Format 2: reputation needs on vendor items
+
+Forever's own reputation rewards often have no requirement in the client's item data (the vendor
+gates them), so the recorder reads it from the merchant tooltip ("Requires Barkskin Burrow -
+Honored", the client's `ITEM_REQ_REPUTATION`; `Recorder.ParseRepLine`) and keeps it with the
+vendor item (`e.q = { factionId, standing }`, standing 0 Hated .. 7 Exalted). Sync shares it as
+two more numbers at the end of a vendor item: `<item>=<price>,<stack>,<limited>,<t>,<reaction>,<factionId>,<standing>`.
+Older versions match the first five numbers and skip the rest, so this was a "new field at the
+end": `Sync.FORMAT` went to 2, and each pair of players fetches everything once. The bundled
+requirement (`Data/Factions.lua` RR) wins over recorded ones; yours win over other players'
+(`Core/DB.lua`, the faction index).

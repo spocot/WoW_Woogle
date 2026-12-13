@@ -72,13 +72,18 @@ end
 
 function Search.Invalidate() index, byName, npcIndex = nil, nil, nil end
 
+-- For /woogle mem: { { name, entries }, ... } (entries nil: not built yet)
+function Search.MemoryStats()
+  return { { "item search", index and #index }, { "NPC search", npcIndex and #npcIndex } }
+end
+
 local function nameOf(id)
   local item = ns.DB.GetItem(id)
   return item and item.name
 end
 
 -- Accepts an item link, an item id, or free text. Returns an array of { id=, name=, score= }.
-function Search.Find(query, limit)
+function Search.Find(query, limit, pred) -- pred(id): keep only those (before the limit; not ids or links)
   if not index then build() end
   limit = limit or 20
   local results = {}
@@ -106,11 +111,12 @@ function Search.Find(query, limit)
   local q, nq, words = queryOf(query)
   if q == "" then return results end
   local exact = byName[q]
+  if exact and pred and not pred(exact) then exact = nil end
   if exact then results[#results + 1] = { id = exact, name = nameOf(exact), score = 3 } end
   local groups = { [3] = {}, [2] = {}, [1] = {}, [0.5] = {} }
   for i = 1, #index do
     local e = index[i]
-    if e.id ~= exact then
+    if e.id ~= exact and (not pred or pred(e.id)) then
       local sc = score(e.lname, e.pname, q, nq, words)
       if sc then local g = groups[sc] g[#g + 1] = e end
     end
@@ -275,7 +281,109 @@ function Search.FindNpcs(query, limit, pred)
   return results
 end
 
+-- A Rank over one of DB's shared lists ({ id, name, lname }), as fresh { id, name, score, entry }
+-- rows; `pred(entry)` filters, an id finds just that entry. An empty query lists all that pass.
+local function rankEntries(entries, query, limit, pred, better)
+  local id = tonumber((query or ""):match("^%s*(%d+)%s*$"))
+  local rows = {}
+  for _, e in ipairs(entries) do
+    if not pred or pred(e) then
+      if id then
+        if e.id == id then return { { id = e.id, name = e.name, score = 3, entry = e } } end
+      else
+        e.pname = e.pname or (" " .. norm(e.name)) -- cached on the shared entry: the name never changes
+        rows[#rows + 1] = { id = e.id, name = e.name, lname = e.lname, pname = e.pname, entry = e }
+      end
+    end
+  end
+  if id then return {} end
+  return Search.Rank(rows, query, limit, better)
+end
+
+-- Objects: chests, herbs, veins and quest objects (DB.GetObjects). `kind` filters ("chest", "herb",
+-- "mining", "quest"; nil or "all" for every kind).
+function Search.FindObjects(query, limit, kind)
+  local pred = kind and kind ~= "all" and function(e) return e.kind == kind end or nil
+  return rankEntries(ns.DB.GetObjects(), query, limit, pred)
+end
+
+-- Spells: trainer spells and recipes (DB.GetSpells); a spell link or id finds that spell. Ranks of
+-- one spell in level order. `pred(spell)` filters.
+function Search.FindSpells(query, limit, pred)
+  local q = query or ""
+  q = q:match("|Hspell:(%d+)") or q
+  return rankEntries(ns.DB.GetSpells(), q, limit, pred, function(a, b)
+    if a.lname ~= b.lname then return false end
+    return (a.entry.level or a.entry.learnAt or 0) < (b.entry.level or b.entry.learnAt or 0)
+  end)
+end
+
 function Search.Count()
   if not index then build() end
   return #index
+end
+
+-- Everything at once (the window's All page, /woogle <text>): items, quests, NPCs, spells, objects,
+-- zones, factions and your lists matching a query, each section ranked by its own search, plus a short
+-- mixed top list. An item, quest or spell link (or "quest:<id>") finds just that. Returns
+-- { query, sections = { item = {...}, quest = {...}, npc = {...}, spell = {...}, object = {...},
+--   zone = {...}, faction = {...}, list = {...} }, more = { [kind] = true when the section hit ALL_LIMIT }, top = {...} }
+-- with entries { kind = "item"|"quest"|"npc"|"spell"|"object"|"zone"|"faction"|"list", id = (a zone's key), name, score }.
+-- opts.faction ("Alliance"/"Horde") puts your side's quests first.
+Search.ALL_LIMIT, Search.ALL_TOP = 100, 6
+Search.ALL_KINDS = { "item", "quest", "npc", "spell", "object", "zone", "faction", "list" } -- section order; ties in the top list
+function Search.All(query, opts)
+  opts = opts or {}
+  local out = { query = query, sections = {}, more = {}, top = {} }
+  for _, k in ipairs(Search.ALL_KINDS) do out.sections[k] = {} end
+  local q = (query or ""):match("^%s*(.-)%s*$")
+  if q == "" then return out end
+  local LIM = Search.ALL_LIMIT
+  local function put(kind, list)
+    local s = out.sections[kind]
+    for _, r in ipairs(list) do
+      s[#s + 1] = { kind = kind, id = r.id, name = r.name, score = r.score or 0 }
+    end
+    out.more[kind] = #s >= LIM
+  end
+  local questLink = q:match("|Hquest:(%d+)") or q:match("^quest:(%d+)$")
+  if questLink then
+    local id = tonumber(questLink)
+    if data.quests[id] then put("quest", { { id = id, name = data.quests[id][1], score = 3 } }) end
+  elseif q:find("|Hitem:") then
+    put("item", Search.Find(q, 1))
+  elseif q:find("|Hspell:") then
+    put("spell", Search.FindSpells(q, 1))
+  else
+    put("item", Search.Find(q, LIM))
+    put("quest", Search.FindQuests(q, LIM, opts.faction))
+    put("npc", Search.FindNpcs(q, LIM))
+    put("spell", Search.FindSpells(q, LIM))
+    put("object", Search.FindObjects(q, LIM))
+    local zones = {}
+    for _, z in ipairs(ns.DB.GetZones and ns.DB.GetZones() or {}) do zones[#zones + 1] = { id = z.key, name = z.name } end
+    put("zone", Search.Rank(zones, q, LIM))
+    local factions = {}
+    for _, f in ipairs(ns.DB.GetFactions and ns.DB.GetFactions() or {}) do factions[#factions + 1] = { id = f.id, name = f.name } end
+    put("faction", Search.Rank(factions, q, LIM))
+    local lists = {}
+    for _, l in ipairs(ns.Lists and ns.Lists.All() or {}) do lists[#lists + 1] = { id = l.id, name = l.name } end
+    put("list", Search.Rank(lists, q, LIM))
+  end
+  -- top: the best few across sections. Higher scores first; among equals, each section's best
+  -- before any section's second (so the list mixes kinds), sections in ALL_KINDS order.
+  local cand = {}
+  for ki, k in ipairs(Search.ALL_KINDS) do
+    for i, e in ipairs(out.sections[k]) do
+      if i > Search.ALL_TOP then break end
+      cand[#cand + 1] = { e = e, rank = i, kind = ki }
+    end
+  end
+  table.sort(cand, function(a, b)
+    if a.e.score ~= b.e.score then return a.e.score > b.e.score end
+    if a.rank ~= b.rank then return a.rank < b.rank end
+    return a.kind < b.kind
+  end)
+  for i = 1, math.min(Search.ALL_TOP, #cand) do out.top[i] = cand[i].e end
+  return out
 end

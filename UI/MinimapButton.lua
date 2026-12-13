@@ -1,4 +1,4 @@
--- Minimap button: left-click opens or closes the window, right-click opens My Loot, drag to
+-- Minimap button: left-click opens or closes the window, right-click opens Woogle's options, drag to
 -- move it around the minimap edge. Position and visibility are saved in WoogleDB.minimap.
 -- Written without LibDBIcon so the addon needs no extra libraries.
 local _, ns = ...
@@ -84,7 +84,7 @@ function MB.Create()
 
   button:SetScript("OnClick", function(_, mouse)
     if not ns.UI then return end
-    if mouse == "RightButton" then ns.UI.OpenLoot() else ns.UI.Toggle() end
+    if mouse == "RightButton" and ns.Options then ns.Options.Open() else ns.UI.Toggle() end
   end)
   button:SetScript("OnDragStart", function(self)
     self:LockHighlight()
@@ -98,7 +98,7 @@ function MB.Create()
     GameTooltip:SetOwner(self, "ANCHOR_LEFT")
     GameTooltip:SetText("Woogle", 1, 0.82, 0)
     GameTooltip:AddLine("Left-click: open or close the search window", 1, 1, 1)
-    GameTooltip:AddLine("Right-click: My Loot", 1, 1, 1)
+    GameTooltip:AddLine("Right-click: options", 1, 1, 1)
     GameTooltip:AddLine("Drag: move this button", 0.6, 0.6, 0.6)
     GameTooltip:AddLine("/woogle minimap hides it", 0.6, 0.6, 0.6)
     GameTooltip:Show()
