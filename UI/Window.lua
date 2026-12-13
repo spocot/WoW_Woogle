@@ -3264,17 +3264,17 @@ function QuestLog.buildFilters()
   qf.group:HookScript("OnLeave", GameTooltip_Hide)
   qf.zone = makeChoiceDropdown(qf, QuestLog.zones, function() return f.zone end, function(v) f.zone = v apply() end)
   qf.zone:SetPoint("TOPRIGHT", qf.status, "BOTTOMRIGHT", 0, -4)
-  -- All quests: "Only next in chain" where the log's status dropdown is
-  qf.next = QuestLog.buildNextCheck(qf)
-  qf.next:SetPoint("LEFT", qf.scope, "RIGHT", 4, 0)
-  qf.next.label:SetPoint("RIGHT", qf, "RIGHT", 0, 0)
-  qf.next.label:SetJustifyH("LEFT")
-  if qf.next.label.SetWordWrap then qf.next.label:SetWordWrap(false) end
+  -- All quests: the kind (class quests, dungeon, raid, group, repeatable) where the log's status
+  -- dropdown is, and "Only next in chain" by the count
+  qf.kind = makeChoiceDropdown(qf, QuestLog.KINDS, function() return f.kind end, function(v) f.kind = v apply() end)
+  qf.kind:SetPoint("TOPRIGHT", qf, "TOPRIGHT", 0, 0)
   qf.count = qf:CreateFontString(nil, "ARTWORK", "WoogleFontDisableSmall")
   qf.count:SetPoint("BOTTOMLEFT", qf, "BOTTOMLEFT", 4, 6)
-  -- All quests: the kind (class quests, dungeon, raid, group, repeatable) by the count
-  qf.kind = makeChoiceDropdown(qf, QuestLog.KINDS, function() return f.kind end, function(v) f.kind = v apply() end)
-  qf.kind:SetPoint("BOTTOMRIGHT", qf, "BOTTOMRIGHT", 0, 0)
+  qf.next = QuestLog.buildNextCheck(qf)
+  qf.next.label:ClearAllPoints()
+  qf.next.label:SetPoint("BOTTOMRIGHT", qf, "BOTTOMRIGHT", -4, 6)
+  qf.next:SetPoint("RIGHT", qf.next.label, "LEFT", -1, 0)
+  if qf.next.label.SetWordWrap then qf.next.label:SetWordWrap(false) end
   qf.kind:HookScript("OnEnter", QuestLog.kindTooltip)
   qf.kind:HookScript("OnLeave", GameTooltip_Hide)
   function frame.layoutQuestFilters(w)
