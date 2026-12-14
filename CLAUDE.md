@@ -66,7 +66,7 @@ There is no linter. Tests are single scripts with inline assertions (Lua `check(
 
 ## Releases
 
-`.github/workflows/release.yml` runs on `v*` tags. The tag must equal `## Version:` in `Woogle.toc` (`v0.12.0` ↔ `0.12.0`). The workflow runs `npm test` and `validate.mjs`, then the BigWigs packager uploads to CurseForge (`CF_API_KEY` repo secret) and creates a GitHub release. `.pkgmeta` names the folder `Woogle` and excludes `tools/`, `art/` and docs. `RELEASE_NOTES.md` is the per-release changelog. Never re-upload an already published version. Steps are in `PUBLISHING.md`.
+`.github/workflows/release.yml` runs on `v*` tags. The tag must equal `## Version:` in `Woogle.toc` (`v0.12.0` ↔ `0.12.0`). The workflow runs `npm test` and `validate.mjs`, then the BigWigs packager uploads to CurseForge (`CF_API_KEY` repo secret) and creates a GitHub release. `.pkgmeta` names the folder `Woogle` and excludes `tools/`, `art/` and docs. `RELEASE_NOTES.md` is the per-release changelog. Every doc change that marks the version released (`FEATURES.md`'s heading "released <date>", `PUBLISHING.md`'s release history, anything saying "not released yet") goes into the commit that gets tagged, before tagging, so nothing is left to commit after the release. Never re-upload an already published version. Steps are in `PUBLISHING.md`.
 
 ## Licensing
 

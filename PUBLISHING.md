@@ -72,7 +72,7 @@ before publishing removes the doubt.
 
 The project is **1839442** (`## X-Curse-Project-ID` in `Woogle.toc`). Version 0.11.4 was
 uploaded by hand on 2026-11-29; since then releases go out through the release workflow below
-(0.12.0 on 2026-12-01, 0.13.0 on 2026-12-07, with betas before it).
+(0.12.0 on 2026-12-01, 0.13.0 on 2026-12-07 with betas before it, 0.14.0 on 2026-12-13).
 
 ### One-time setup for automatic releases
 
@@ -87,13 +87,18 @@ uploaded by hand on 2026-11-29; since then releases go out through the release w
 2. Bump `## Version:` in `Woogle.toc` (for example `0.12.0`).
 3. Replace `RELEASE_NOTES.md` with the notes for this version. It is the changelog
    CurseForge shows, and every file needs one.
-4. Commit and push, then tag and push the tag:
+4. Write everything that says the version is released into the same commit, before tagging,
+   so the tagged commit is the finished release and nothing is left to commit after it:
+   - `FEATURES.md`: the unreleased section's heading becomes `## 0.12.0 (released <date>)`.
+   - This file: add the version and date to the release history under D.
+   - Any other doc that names the next version or says "not released yet".
+5. Commit and push, then tag and push the tag:
    `git tag v0.12.0` then `git push origin v0.12.0`.
-5. The **Release** workflow (`.github/workflows/release.yml`) checks that the tag matches the
+6. The **Release** workflow (`.github/workflows/release.yml`) checks that the tag matches the
    TOC version, runs the tests and the validator, and then the BigWigs packager builds the
    zip and uploads it to CurseForge and to a GitHub release. Watch it under the repository's
    **Actions** tab. Without `CF_API_KEY` it only makes the GitHub release.
-6. Never re-tag a version that is already on CurseForge. Re-uploads without changes are
+7. Never re-tag a version that is already on CurseForge. Re-uploads without changes are
    against CurseForge's rules, so bump the version instead.
 
 ### Local zip (manual upload)
