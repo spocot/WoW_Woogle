@@ -366,8 +366,7 @@ function Recorder.Discounts()
   local tally = {}
   for _, v in pairs(rec.vend) do
     for itemId, e in pairs(v.i) do
-      local row = ns.data and ns.data.items[itemId]
-      local base = row and row[17]
+      local base = ns.data and ns.data.itemX and ns.data.itemX[17][itemId]
       if e.r and base and base > 0 and e.p then
         local k = DB.MatchDiscount(base, e.p)
         if k then

@@ -10,13 +10,28 @@ const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "Data"
 const failures = [];
 const check = (cond, msg) => { if (!cond) failures.push(msg); };
 
-function loadTable(file, prefix) {
+// Item files: rows hold fields 1-15; fields 16-28 are "X<n>[id]=value" lines after them (one
+// table per field in game, WoogleData.itemX). `extras` (field number -> Map id -> value) gets those.
+const ITEM_ROW_FIELDS = 15, ITEM_FIELDS = 28;
+function loadTable(file, prefix, extras) {
   const out = new Map();
   const text = fs.readFileSync(path.join(dir, file), "utf8");
   const lines = text.split(/\r?\n/); // git (autocrlf) checks Data/ out with CRLF; build.mjs writes LF
   check(lines[0].startsWith(`local ${prefix} = WoogleData.`), `${file}: bad header`);
-  for (const line of lines.slice(1)) {
+  let body = lines.slice(1);
+  if (extras) {
+    check(/^local X16, .*X28 = WoogleData\.itemX\[16\]/.test(body[0] || ""), `${file}: bad item field header`);
+    body = body.slice(1);
+  }
+  for (const line of body) {
     if (!line) continue;
+    const x = extras && /^X(\d+)\[(\d+)\]=(.*)$/.exec(line);
+    if (x) {
+      const n = +x[1];
+      if (n <= ITEM_ROW_FIELDS || n > ITEM_FIELDS) { failures.push(`${file}: bad item field ${n}`); continue; }
+      try { (extras.get(n) || extras.set(n, new Map()).get(n)).set(+x[2], parseLua(x[3])); } catch (e) { failures.push(`${file}: ${e.message}`); }
+      continue;
+    }
     const m = new RegExp(`^${prefix}\\[(\\d+)\\]=(.*)$`).exec(line);
     if (!m) { failures.push(`${file}: unparsable line: ${line.slice(0, 80)}`); continue; }
     if (/^D\[\d+\]$/.test(m[2])) { out.set(+m[1], out.get(+m[2].slice(2, -1))); continue; }
@@ -32,8 +47,25 @@ for (const f of onDisk) check(listed.includes(f), `Data.xml missing ${f}`);
 for (const f of listed) check(onDisk.includes(f), `Data.xml lists absent ${f}`);
 check(listed.indexOf("Meta.lua") === listed.length - 1, "Meta.lua should load last");
 
+// Items come back as whole rows (fields 16-28 put back in place), so the checks below index them
+// as before.
 const items = new Map();
-for (const f of listed.filter((f) => f.startsWith("Items_"))) for (const [k, v] of loadTable(f, "I")) items.set(k, v);
+{
+  const extras = new Map();
+  for (const f of listed.filter((f) => f.startsWith("Items_"))) for (const [k, v] of loadTable(f, "I", extras)) items.set(k, v);
+  let rowsTooLong = 0, orphans = 0;
+  for (const row of items.values()) if (row.length > ITEM_ROW_FIELDS) rowsTooLong++;
+  for (const [n, m] of extras) {
+    for (const [id, v] of m) {
+      const row = items.get(id);
+      if (!row) { orphans++; continue; }
+      while (row.length < n) row.push(null);
+      row[n - 1] = v;
+    }
+  }
+  check(rowsTooLong === 0, `${rowsTooLong} item rows have more than ${ITEM_ROW_FIELDS} fields (fields 16+ go in X tables)`);
+  check(orphans === 0, `${orphans} item field values (X tables) for items without a row`);
+}
 const npcs = loadTable("Npcs.lua", "N");
 const objects = loadTable("Objects.lua", "O");
 const instances = loadTable("Instances.lua", "D");

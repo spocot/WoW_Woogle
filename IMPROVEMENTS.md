@@ -3,7 +3,7 @@
 A backlog of features, lookups and data Woogle could add. Brainstormed 2026-12-01, after 0.12.0;
 the Filtering (25-46), Memory (47-54) and More to look up (55-62) sections added 2026-12-12, Data quality (63-64) on 2026-12-13.
 Only what is still open is here; what has been built is in `FEATURES.md` (idea numbers are kept,
-so gaps in the numbering are done ideas: 1-7, 9, 12, 16, 17, 23, 25, 26, 34, 36, 39, 43, 47, 48, 58, 60).
+so gaps in the numbering are done ideas: 1-7, 9, 12, 16, 17, 23, 25, 26, 34, 36, 39, 43, 47-52, 58, 60).
 
 Effort: **S** = a few hours, **M** = about one session, **L** = several sessions.
 
@@ -23,11 +23,10 @@ add-ons last. Within a phase, top to bottom. Move an idea up when players ask fo
 5. ~~Pin a whole quest (12) and Recipe sources in tooltips (16).~~
 6. ~~Minimum corpses (43).~~
 
-**Phase 2: memory groundwork** (measure with `/woogle mem` in game before and after each)
-7. Slimmer search indexes (49) and Release indexes when idle (50): the biggest saving, small changes.
-8. Sparse item fields in side tables (52): lowers the figure at login, and gives new item data
-   (stats, sets) a place that costs only the items that have it.
-9. Lighter spawn decoding (51) and Fewer short-lived tables (53).
+**Phase 2: memory groundwork**: built 2026-12-14 (`FEATURES.md`); to measure in game with `/woogle mem`.
+7. ~~Slimmer search indexes (49) and Release indexes when idle (50).~~
+8. ~~Sparse item fields in side tables (52)~~: new item data (stats, sets) goes in `WoogleData.itemX`.
+9. ~~Lighter spawn decoding (51)~~ and Fewer short-lived tables (53): tooltips done; tight loops open.
 
 **Phase 3: what can I do, what can I use**
 10. Available to me (11), then Rewards usable by me (33): together, "quests for me with an
@@ -208,23 +207,12 @@ measured in game; Lua 5.1, 64-bit):
   garbage collector catches up.
 - Saved variables are small (380 KB with sync data).
 
-The memory report (47) and emptying the caches (48) are built (`FEATURES.md`).
+The memory report (47), emptying the caches (48), slimmer search indexes (49), releasing indexes
+when idle (50), flat spawn points (51), sparse item fields (52) and replayed tooltip lines (53,
+first part) are built (`FEATURES.md`).
 
-49. **Slimmer search indexes** (S-M, high value). Parallel lists (ids, lowercase names,
-    normalized names, has-source flags) instead of a table per entry; no normalized name when it
-    equals the lowercase one. About 10-15 MB.
-50. **Release indexes when idle** (S). After the window has been closed for a few minutes, drop
-    the search and zone indexes too (`Search.Invalidate`, the lazy indexes in `Core/DB.lua`); they
-    rebuild in a fraction of a second. Could be an option.
-51. **Lighter spawn decoding** (M). Flat point lists (`x1, y1, x2, y2, ...`) instead of a table per
-    point, or distances computed straight from the encoded string without caching.
-52. **Sparse item fields in side tables** (M, build change). Vendor price and stack, fishing,
-    containers, disenchanting, events, pools, slot and class in tables keyed by item id, so only
-    items that have them pay. About 5 MB at login (undoes the 1.8 MB of fields 27-28). Changes
-    field numbers: `Core/DB.lua`, `validate.mjs`, the tests, `Core/Namespace.lua` and
-    `tools/README.md`.
-53. **Fewer short-lived tables** (M). Reuse decoded item, NPC and quest tables in tight loops and
-    tooltip hovers; remember a tooltip's lines per item for a short while.
+53. **Fewer short-lived tables** (M, rest). Reuse decoded item, NPC and quest tables in the
+    window's tight loops (`enrich*` builds a `DB.GetNpc` per source row on every refresh).
 54. **Load rarely used data on demand** (L). Loot pools, subzone outlines, disenchanting, trainer
     lists and quest objective texts in a LoadOnDemand data addon loaded when a view needs it.
     Changes packaging (`.pkgmeta`, a second folder on CurseForge).

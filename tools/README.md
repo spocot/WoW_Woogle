@@ -86,6 +86,11 @@ Each `Data/*.lua` file is a list of assignments into `WoogleData.*` (created by
   (percent, 2 decimals), `q` = quest-only drop, `+N` = pruned rarer sources (only with pruning
   turned on, see below). Drops leave out loot pools (field 25). `npcId:?` is a source QuestieDB
   lists for Forever without a chance (sorted last; your own loot gives it a rate from the first corpse).
+- Item rows stop at field 15. Fields 16-28 (below) are filled for few items, so each has a table of its
+  own, `WoogleData.itemX[n][itemId]`: lines `X16[id]=...` after the rows of the same file (a Lua row
+  reserves a slot for every field up to its last one; this saved about 3.4 MB in game). Field numbers
+  stay as documented here; `Core/DB.lua` reads them from `X[n][id]`, and `validate.mjs` puts them back
+  into whole rows.
 - Item field 26, NPC field 14, object field 6: origin, 2 = new in WoW: Forever (QuestieDB's Forever
   data creates it and CMaNGOS classic-db doesn't have it), 1 = Season of Discovery (items only: every
   recipe that makes or teaches it is a SoD recipe), nil = Classic. Shown as New / SoD in the window.

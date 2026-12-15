@@ -2468,7 +2468,7 @@ local function sourceTooltip(e)
   if ent.subName and ent.subName ~= "" then GameTooltip:AddLine(ent.subName, 0.8, 0.8, 0.8) end
   if ent.spawns then
     for uiMap, pts in pairs(ent.spawns) do
-      GameTooltip:AddDoubleLine(DB.GetMapName(uiMap), #pts .. " spawn points", 1, 1, 1, 0.7, 0.7, 0.7)
+      GameTooltip:AddDoubleLine(DB.GetMapName(uiMap), DB.PointCount(pts) .. " spawn points", 1, 1, 1, 0.7, 0.7, 0.7)
     end
   end
   if ent.instances then
@@ -2526,7 +2526,8 @@ local function vendorTooltip(e)
   if ent.subName and ent.subName ~= "" then GameTooltip:AddLine("<" .. ent.subName .. ">", 0.8, 0.8, 0.8) end
   if ent.spawns then
     for uiMap, pts in pairs(ent.spawns) do
-      GameTooltip:AddDoubleLine(DB.GetMapName(uiMap), #pts .. (#pts == 1 and " spot" or " spots"), 1, 1, 1, 0.7, 0.7, 0.7)
+      local n = DB.PointCount(pts)
+      GameTooltip:AddDoubleLine(DB.GetMapName(uiMap), n .. (n == 1 and " spot" or " spots"), 1, 1, 1, 0.7, 0.7, 0.7)
     end
   end
   if ent.instances then
@@ -3575,7 +3576,7 @@ function Zone.rows(kind)
     for _, id in ipairs(d.nodes) do
       local e = enrich({ id = id, chance = 0 }, true, from)
       local pts = z.kind ~= "instance" and e.entity and e.entity.spawns and e.entity.spawns[z.uiMap]
-      local n = pts and #pts or 0
+      local n = DB.PointCount(pts)
       if pts and z.rects then n = Zone.countInside(z, pts) end
       e.zone, e.zoneSort = n > 0 and tostring(n) or "", string.format("%05d", n)
       e.chance, e.rightText = 0, ""
@@ -3593,19 +3594,20 @@ function Zone.rows(kind)
       local e = { id = s.key, isSubzone = true, name = s.name, lname = s.lname, level = s.minLevel or 0,
                   levelText = Zone.levelText(s), zone = tostring(s.quests), zoneSort = string.format("%05d", s.quests),
                   chance = 0, rightText = "", located = true, rankName = "",
-                  entity = cx and { spawns = { [s.uiMap] = { { cx, cy } } } } or nil }
+                  entity = cx and { spawns = { [s.uiMap] = { cx, cy } } } or nil }
       setDistance(e, from)
       add(e)
     end
   end
 end
 
--- How many of the points ({ {x, y}, ... }) lie in a subzone's outline
+-- How many of the points (flat: x1, y1, x2, y2, ...) lie in a subzone's outline
 function Zone.countInside(z, pts)
   local n = 0
-  for _, p in ipairs(pts) do
+  for i = 1, #pts - 1, 2 do
+    local x, y = pts[i], pts[i + 1]
     for _, r in ipairs(z.rects) do
-      if p[1] >= r[1] and p[1] <= r[3] and p[2] >= r[2] and p[2] <= r[4] then n = n + 1 break end
+      if x >= r[1] and x <= r[3] and y >= r[2] and y <= r[4] then n = n + 1 break end
     end
   end
   return n
@@ -4711,10 +4713,10 @@ function Obj.rows(kind)
     -- a row per zone it spawns in (the nearest point's distance), and per instance it is inside
     local from = playerPosition()
     for uiMap, pts in pairs(d.obj.spawns or {}) do
-      local name = DB.GetMapName(uiMap)
-      local e = { id = uiMap, isSpawnZone = true, uiMap = uiMap, points = #pts, zones = {}, located = true, rankName = "",
+      local name, n = DB.GetMapName(uiMap), DB.PointCount(pts)
+      local e = { id = uiMap, isSpawnZone = true, uiMap = uiMap, points = n, zones = {}, located = true, rankName = "",
                   name = name, lname = string.lower(name), level = 0, levelText = "",
-                  zone = tostring(#pts), zoneSort = string.format("%05d", #pts), chance = 0, rightText = "",
+                  zone = tostring(n), zoneSort = string.format("%05d", n), chance = 0, rightText = "",
                   entity = { spawns = { [uiMap] = pts } } }
       setDistance(e, from)
       state.all[#state.all + 1] = e
@@ -6371,17 +6373,61 @@ end
 -- Memory: the decode caches (DB.ClearCaches) are emptied UI.CACHE_CLEAR_DELAY seconds after the
 -- window closes, unless it opens again first, and every UI.CACHE_CLEAR_EVERY seconds while it stays
 -- closed (tooltips fill them too, with or without the window).
-UI.CACHE_CLEAR_DELAY, UI.CACHE_CLEAR_EVERY, UI.cacheClearToken = 60, 600, 0
+-- The indexes (DB.ReleaseIndexes, Search.ReleaseIndexes) go UI.INDEX_RELEASE_DELAY seconds after
+-- the window closes: they take a moment to build again, so only once it has stayed closed a while.
+UI.CACHE_CLEAR_DELAY, UI.CACHE_CLEAR_EVERY, UI.INDEX_RELEASE_DELAY, UI.cacheClearToken = 60, 600, 300, 0
 function UI.IsShown() return frame ~= nil and frame:IsShown() end
+function UI.ReleaseIndexes()
+  DB.ReleaseIndexes()
+  Search.ReleaseIndexes()
+end
 function UI.ClearCachesLater()
   UI.cacheClearToken = UI.cacheClearToken + 1
+  UI.hiddenAt = GetTime and GetTime() or nil
   local token = UI.cacheClearToken
   C_Timer.After(UI.CACHE_CLEAR_DELAY, function()
     if token == UI.cacheClearToken and not UI.IsShown() then DB.ClearCaches() end
   end)
+  C_Timer.After(UI.INDEX_RELEASE_DELAY, function()
+    if token == UI.cacheClearToken and not UI.IsShown() then UI.ReleaseIndexes() end
+  end)
+end
+-- For /woogle mem: when the automatic cleanup next empties the caches and releases the indexes
+-- (the timers of UI.ClearCachesLater, else the ticker below), as a line of text; nil without a clock.
+function UI.CleanupStatus(now)
+  now = now or (GetTime and GetTime())
+  if not now then return nil end
+  local function clock(s) s = math.max(0, math.floor(s + 0.5)) return string.format("%d:%02d", math.floor(s / 60), s % 60) end
+  if UI.IsShown() then
+    return string.format("auto-cleanup: when the window closes (caches %s after, indexes %s after)",
+      clock(UI.CACHE_CLEAR_DELAY), clock(UI.INDEX_RELEASE_DELAY))
+  end
+  local every = UI.CACHE_CLEAR_EVERY
+  local tick = UI.tickerStart and (every - (now - UI.tickerStart) % every) or nil
+  local since = UI.hiddenAt and (now - UI.hiddenAt) or nil
+  local cachesIn, indexesIn = tick, tick
+  if since and since < UI.CACHE_CLEAR_DELAY then cachesIn = math.min(UI.CACHE_CLEAR_DELAY - since, tick or math.huge) end
+  if since and since < UI.INDEX_RELEASE_DELAY then indexesIn = UI.INDEX_RELEASE_DELAY - since end -- the ticker waits for it
+  local parts = {}
+  if cachesIn and indexesIn and clock(cachesIn) == clock(indexesIn) then
+    parts[1] = "caches and indexes in " .. clock(cachesIn)
+  else
+    if cachesIn then parts[#parts + 1] = "caches in " .. clock(cachesIn) end
+    if indexesIn then parts[#parts + 1] = "indexes in " .. clock(indexesIn) end
+  end
+  if #parts == 0 then return nil end
+  local after = tick and string.format("; then every %d minutes while it stays closed", every / 60) or ""
+  return "auto-cleanup: " .. table.concat(parts, ", ")
+    .. (since and (" (window closed " .. clock(since) .. " ago" .. after .. ")") or (" (window not opened yet" .. after .. ")"))
 end
 if C_Timer and C_Timer.NewTicker then
-  C_Timer.NewTicker(UI.CACHE_CLEAR_EVERY, function() if not UI.IsShown() then DB.ClearCaches() end end)
+  UI.tickerStart = GetTime and GetTime() or nil
+  -- while the window stays closed (tooltips build caches and indexes too, window or not)
+  C_Timer.NewTicker(UI.CACHE_CLEAR_EVERY, function()
+    if UI.IsShown() then return end
+    local closedFor = (GetTime and UI.hiddenAt) and (GetTime() - UI.hiddenAt) or math.huge
+    if closedFor >= UI.INDEX_RELEASE_DELAY then UI.ReleaseIndexes() else DB.ClearCaches() end
+  end)
 end
 
 -- Shift-clicking an item while the search box has focus searches it in the Items view.

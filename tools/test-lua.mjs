@@ -161,6 +161,28 @@ O.Set("tooltip", false)
 check(#__runTooltip(2589) == 0, "tooltip lines off")
 O.Set("tooltip", true)
 check(next(WoogleDB.options) == nil, "back to defaults: nothing stored")
+-- with a clock, an item's lines are built once and replayed on the tooltip's refreshes for 2 s
+local now = 100
+GetTime = function() return now end
+local DB = Woogle.DB
+local realGetItem, built = DB.GetItem, 0
+DB.GetItem = function(...) built = built + 1 return realGetItem(...) end
+local first = table.concat(__runTooltip(2589), "/")
+check(built > 0 and first:find("Dropped by", 1, true), "lines built")
+built = 0
+now = 101.5
+check(table.concat(__runTooltip(2589), "/") == first and built == 0, "refresh within 2 s: replayed, nothing built")
+check(table.concat(__runTooltip(159), "/") ~= first and built > 0, "another item: its own lines")
+built = 0
+check(table.concat(__runTooltip(159), "/"):find("Sold by", 1, true) and built == 0, "the other item replayed in turn")
+O.Set("tipVendors", false)
+check(not table.concat(__runTooltip(159), "/"):find("Sold by", 1, true), "an option change shows at once")
+O.Set("tipVendors", true)
+built = 0
+now = 104
+__runTooltip(159)
+check(built > 0, "built again after 2 s")
+DB.GetItem, GetTime = realGetItem, nil
 WoogleDB = nil
 `);
 // ---- the quest graph (DB.GetQuestGraph, UI/QuestGraph.lua's layout) on real quest groups
@@ -771,7 +793,7 @@ check(fin and fin.name == "Test Fin" and fin.hasDrops and fin.recordedOnly, "rec
 local src = DB.GetSources(299999, "drops")
 check(src and #src == 1 and src[1].id == 999001 and src[1].fromRecord and math.abs(src[1].chance - 25) < 0.01, "recorded-only source rate")
 local mob = DB.GetNpc(999001)
-check(mob and mob.name == "Test Murloc" and mob.spawns and mob.spawns[1429] and #mob.spawns[1429] == 12, "recorded mob name/positions")
+check(mob and mob.name == "Test Murloc" and mob.spawns and mob.spawns[1429] and DB.PointCount(mob.spawns[1429]) == 12, "recorded mob name/positions")
 check(DB.DescribeLocation(mob) == "Elwynn Forest", "recorded mob location: " .. DB.DescribeLocation(mob))
 check(DB.GetItem(2318).hasSkinning, "skinning recorded")
 local skin = DB.GetSources(2318, "skin")
@@ -979,7 +1001,7 @@ check(realPruning.prunedPairs == 0 and realPruning.maxSources == 0, "the bundled
 local silk = DB.GetFoundIn(4306)
 check(silk[1] and silk[1].min == 2 and silk[1].max == 8 and DB.FormatCount(silk[1].min, silk[1].max) == "2-8", "container counts: 2-8 Silk Cloth")
 local deItem
-for id, row in pairs(WoogleData.items) do if row[22] == 1 then deItem = id break end end
+for id, de in pairs(WoogleData.itemX[22]) do if de == 1 then deItem = id break end end
 local deList, deDesc = DB.GetDisenchant(deItem)
 check(deList and deList[1].id == 10940 and deList[1].chance == 80 and deDesc == "Uncommon armor, item level 5-15", "disenchanting an uncommon armor piece gives Strange Dust")
 local deFrom = DB.GetDisenchantedFrom(10940)
@@ -1177,6 +1199,11 @@ local linenBefore = #DB.GetSources(2589, "drops")
 DB.ClearCaches()
 check(cacheCount("spawns") == 0 and cacheCount("drop sources") == 0 and cacheCount("NPC sort keys") == 0, "ClearCaches empties them")
 check(#DB.GetSources(2589, "drops") == linenBefore and DB.GetNpc(448).spawns and next(DB.GetNpc(448).spawns), "after clearing, lookups decode again")
+-- spawn points are flat lists (x1, y1, x2, y2, ...), no table per point
+do
+  local _, pts = next(DB.GetNpc(448).spawns)
+  check(#pts % 2 == 0 and type(pts[1]) == "number" and type(pts[2]) == "number" and DB.PointCount(pts) == #pts / 2, "flat spawn points")
+end
 check(DB.SortSources(DB.GetSources(12334, "drops"))[1].id ~= 10198, "sort keys rebuilt: everyday mobs still first")
 do
   local said, real = {}, DEFAULT_CHAT_FRAME.AddMessage
@@ -1186,8 +1213,12 @@ do
   DEFAULT_CHAT_FRAME.AddMessage = real
   local all = table.concat(said, " / ")
   check(#said == 7 and all:find("after a full garbage collection", 1, true) and all:find("caches %(entries%): [%a ]+ %d")
-    and all:find("indexes built:", 1, true) and all:find("(caches emptied first)", 1, true), "/woogle mem: " .. all)
+    and all:find("indexes built:", 1, true) and all:find("(caches and indexes emptied first)", 1, true), "/woogle mem: " .. all)
   check(said[6]:find("caches %(entries%): none"), "/woogle mem clear: caches empty: " .. said[6])
+  check(said[7]:find("indexes built: none"), "/woogle mem clear: indexes released: " .. said[7])
+  -- released indexes come back on first use, with the same answers
+  check(#Woogle.Search.Find("linen", 10) > 0 and DB.GetFaction(576) and #DB.GetZones() > 0 and Woogle.Search.FindNpcs("hogger")[1].id == 448,
+    "lookups after releasing the indexes")
   -- /woogle help: a heading per group and one line per command, not one long line
   said = {}
   DEFAULT_CHAT_FRAME.AddMessage = function(_, t) said[#said + 1] = t end
@@ -1372,12 +1403,12 @@ C_Map.GetBestMapForUnit = function() return 1429 end
 C_Map.GetPlayerMapPosition = function() return { x = 0.5, y = 0.5 } end
 local here = DB.PlayerPosition()
 check(here and here.cont == 0 and here.x == 1500 and here.y == 1000 and here.uiMap == 1429, "player world position")
-local d, m, ent = DB.DistanceTo({ spawns = { [1429] = { { 10, 10 }, { 50, 60 } }, [1411] = { { 50, 50 } } } }, here)
+local d, m, ent = DB.DistanceTo({ spawns = { [1429] = { 10, 10, 50, 60 }, [1411] = { 50, 50 } } }, here)
 check(d and math.abs(d - 200) < 0.01 and m == 1429 and not ent, "nearest spawn, other continent ignored: " .. tostring(d))
-d, m = DB.DistanceTo({ spawns = { [1436] = { { 50, 0 } } } }, here)
+d, m = DB.DistanceTo({ spawns = { [1436] = { 50, 0 } } }, here)
 check(d and math.abs(d - 1000) < 0.01 and m == 1436, "spawn in the next zone")
-check(DB.DistanceTo({ spawns = { [1411] = { { 50, 50 } } } }, here) == nil, "other continent: no distance")
-check(DB.DistanceTo({ spawns = { [1429] = { { 50, 50 } } } }, nil) == nil, "no position: no distance")
+check(DB.DistanceTo({ spawns = { [1411] = { 50, 50 } } }, here) == nil, "other continent: no distance")
+check(DB.DistanceTo({ spawns = { [1429] = { 50, 50 } } }, nil) == nil, "no position: no distance")
 -- Edwin VanCleef is inside the Deadmines: distance to its entrance (Westfall 42.5,71.7)
 d, m, ent = DB.DistanceTo(DB.GetNpc(639), here)
 local ex, ey = 0.425 * 3000 - 1500, 2000 + 0.717 * 2000 - 1000
@@ -1415,7 +1446,7 @@ local function check(cond, msg) if not cond then error("pool recorder test: " ..
 local function findIn(list, id) for _, x in ipairs(list or {}) do if x.id == id then return x end end end
 local function guid(npc, n) return "Creature-0-1-0-0-" .. npc .. "-" .. n end
 local onlyId
-for id, row in pairs(WoogleData.items) do if row[25] and not row[7] and (not onlyId or id < onlyId) then onlyId = id end end
+for id in pairs(WoogleData.itemX[25]) do if not WoogleData.items[id][7] and (not onlyId or id < onlyId) then onlyId = id end end
 local onlyPool = DB.GetItemPools(onlyId)[1]
 local om = onlyPool.pool.mobs[1].id
 for i = 1, 10 do

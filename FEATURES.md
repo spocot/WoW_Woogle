@@ -5,6 +5,33 @@ numbers from `IMPROVEMENTS.md` (kept there, so the two files can be read side by
 without one were built outside the backlog. Open ideas, and what is still open on partly done ones,
 stay in `IMPROVEMENTS.md`.
 
+## Next release (not released yet)
+
+Built on branch `feature/next-release` after 0.14.0.
+
+### 2026-12-14
+
+- **Memory, phase 2** (49-53): what Woogle keeps after use, measured with `/woogle mem`.
+  - Slimmer search indexes (49): the item and NPC search indexes are parallel lists (ids,
+    lower-case names, a normalized name only where punctuation makes it differ) instead of a table
+    per entry (about 40,000 of them), and scoring builds no strings per entry.
+  - Release indexes when idle (50): five minutes after the window closes (`UI.INDEX_RELEASE_DELAY`)
+    the lazy indexes go too (`DB.ReleaseIndexes`: zones, quest chains and objectives, objects,
+    spells, factions, trainer lists, vendor and loot sets, other players' data;
+    `Search.ReleaseIndexes`: item, NPC and quest search), built again on first use.
+    `/woogle mem clear` releases them as well, and `/woogle mem` says when the automatic cleanup
+    runs next ("auto-cleanup: caches in 0:42, indexes in 4:42 (window closed 0:18 ago; ...)",
+    `UI.CleanupStatus`).
+  - Sparse item fields (52): item rows stop at field 15; fields 16-28 (vendors, price, fishing,
+    containers, disenchanting, events, pools, origin, slot, classes) are one table per field
+    (`WoogleData.itemX`), so only the items that have them pay (about 3.4 MB less at login; the
+    data files are about 10% smaller too).
+  - Lighter spawns (51): decoded spawn points are flat lists (x1, y1, x2, y2, ...), not a table
+    per point (`DB.PointCount`).
+  - Fewer short-lived tables (53, tooltips): the game redraws an item tooltip about once a second
+    while you hover it; Woogle's lines for it are kept for two seconds and replayed, so a hover no
+    longer builds the item, its sorted sources and their NPCs again each time.
+
 ## 0.14.0 (released 2026-12-13)
 
 Built on branch `feature/objects-spells` (and the branches merged into it) after 0.13.0, then on

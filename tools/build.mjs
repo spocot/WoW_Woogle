@@ -1263,8 +1263,17 @@ for (const id of [...items.keys()].sort((a, b) => a - b)) {
   (bucketed.get(b) || bucketed.set(b, []).get(b)).push(id);
 }
 let itemsWithAnySource = 0, dropPairs = 0, directPairs = 0, itemsUsedInRecipes = 0, itemsCrafted = 0, itemsSold = 0;
+// Item fields 16-28 are filled for few items (vendors, fishing, containers, disenchanting, events,
+// pools, origin, slot, classes), and a Lua row reserves a slot for every field up to its last one,
+// so they live in one table per field instead (WoogleData.itemX[n][itemId], "X16[id]=..." lines
+// after the rows of the same file): rows stop at field 15. That saved about 3.4 MB in game.
+const ITEM_ROW_FIELDS = 15, ITEM_FIELDS = 28;
+const xLocals = [];
+for (let n = ITEM_ROW_FIELDS + 1; n <= ITEM_FIELDS; n++) xLocals.push(`X${n}`);
+const xHeader = `local ${xLocals.join(", ")} = ${xLocals.map((x) => `WoogleData.itemX[${x.slice(1)}]`).join(", ")}`;
 for (const [b, ids] of bucketed) {
-  const lines = ["local I = WoogleData.items"];
+  const lines = ["local I = WoogleData.items", xHeader];
+  const extras = [];
   for (const id of ids) {
     const it = items.get(id);
     const s = itemSources.get(id);
@@ -1286,12 +1295,17 @@ for (const [b, ids] of bucketed) {
     if (sold) itemsSold++;
     const fished = itemFished.has(id) ? encodeSources(itemFished.get(id), id, false) : null;
     const de = deFrom.get(id);
-    lines.push(`I[${id}]=${luaRow([it.name, it.q, it.cls, it.sub, it.ilvl, it.rlvl, drops, objs, skin, pick, used, made,
+    const fields = [it.name, it.q, it.cls, it.sub, it.ilvl, it.rlvl, drops, objs, skin, pick, used, made,
       iq && qlist(iq.reward), iq && qlist(iq.needed), iq && qlist(iq.starts), sold, price ? price.price : null, price && price.stack > 1 ? price.stack : null,
       fished, encodeCounted(itemFromItems.get(id)), encodeCounted(itemContents.get(id)), itemDeId.get(id) || null,
-      de ? encodeCounted(de) : null, itemEvent.get(id) || null, pools, itemOrigin.get(id) || null, it.inv || null, it.classes || null])}`);
+      de ? encodeCounted(de) : null, itemEvent.get(id) || null, pools, itemOrigin.get(id) || null, it.inv || null, it.classes || null];
+    lines.push(`I[${id}]=${luaRow(fields.slice(0, ITEM_ROW_FIELDS))}`);
+    for (let n = ITEM_ROW_FIELDS + 1; n <= ITEM_FIELDS; n++) {
+      const v = fields[n - 1];
+      if (v != null) extras.push(`X${n}[${id}]=${typeof v === "string" ? luaString(v) : luaNumber(v)}`);
+    }
   }
-  writeData(`Items_${String(b).padStart(2, "0")}`, lines.join("\n") + "\n");
+  writeData(`Items_${String(b).padStart(2, "0")}`, lines.concat(extras).join("\n") + "\n");
 }
 // Items referenced by loot but absent from both item lists (hidden Forever items etc.)
 const orphanItems = [...itemSources.keys()].filter((id) => !items.has(id));

@@ -1,9 +1,14 @@
 local I = WoogleData.items
+local X16, X17, X18, X19, X20, X21, X22, X23, X24, X25, X26, X27, X28 = WoogleData.itemX[16], WoogleData.itemX[17], WoogleData.itemX[18], WoogleData.itemX[19], WoogleData.itemX[20], WoogleData.itemX[21], WoogleData.itemX[22], WoogleData.itemX[23], WoogleData.itemX[24], WoogleData.itemX[25], WoogleData.itemX[26], WoogleData.itemX[27], WoogleData.itemX[28]
 I[180089]={"Panda Collar",1,15,0,20,0}
-I[184937]={"Chronoboon Displacer",1,0,8,60,0,nil,nil,nil,nil,nil,nil,nil,nil,nil,"10667",10000,nil,nil,nil,nil,nil,nil,nil,nil,2}
-I[184938]={"Supercharged Chronoboon Displacer",2,0,8,60,0,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,2}
+I[184937]={"Chronoboon Displacer",1,0,8,60,0}
+I[184938]={"Supercharged Chronoboon Displacer",2,0,8,60,0}
 I[189419]={"Fire Resist Plate Gear",1,15,0,1,0}
 I[189420]={"Fire Resist Plate Gear",1,15,0,1,0}
 I[189421]={"Fire Resist Leather Gear",1,15,0,1,0}
 I[189426]={"Raid Consumables",1,15,0,1,0}
 I[189427]={"More Raid Consumables",1,15,0,1,0}
+X16[184937]="10667"
+X17[184937]=10000
+X26[184937]=2
+X26[184938]=2

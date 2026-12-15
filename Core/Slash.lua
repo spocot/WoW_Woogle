@@ -305,7 +305,8 @@ end
 
 -- /woogle mem [clear]: Woogle's memory now and after a full garbage collection (what is really in
 -- use; the rest was garbage waiting to be collected), the decode caches and indexes built so far;
--- "clear" empties the caches first (DB.ClearCaches), as closing the window does after a while.
+-- "clear" empties the caches and releases the indexes first (DB.ReleaseIndexes,
+-- Search.ReleaseIndexes), as closing the window does after a few minutes.
 local function addonMemory()
   local update = UpdateAddOnMemoryUsage or (C_AddOns and C_AddOns.UpdateAddOnMemoryUsage)
   local get = GetAddOnMemoryUsage or (C_AddOns and C_AddOns.GetAddOnMemoryUsage)
@@ -325,16 +326,18 @@ local function statLine(list)
 end
 local function memCommand(arg)
   local before, who = addonMemory()
-  if arg == "clear" then DB.ClearCaches() end
+  if arg == "clear" then DB.ReleaseIndexes() Search.ReleaseIndexes() end
   pcall(collectgarbage, "collect")
   local after = addonMemory()
   msg(string.format("%s memory %s, %s after a full garbage collection%s", who, fmtMB(before), fmtMB(after),
-    arg == "clear" and " (caches emptied first)" or ""))
+    arg == "clear" and " (caches and indexes emptied first)" or ""))
   local caches, indexes = DB.MemoryStats()
   for _, s in ipairs(Search.MemoryStats()) do indexes[#indexes + 1] = s end
   msg("caches (entries): " .. statLine(caches))
   msg("indexes built: " .. statLine(indexes))
-  if arg ~= "clear" then msg("/woogle mem clear empties the caches (closing the window does that after a minute)") end
+  local cleanup = ns.UI and ns.UI.CleanupStatus and ns.UI.CleanupStatus() -- when it happens by itself
+  if cleanup then msg(cleanup) end
+  if arg ~= "clear" then msg("/woogle mem clear empties the caches and indexes (closing the window does that after a few minutes)") end
 end
 
 -- /woogle help: one line per command, in groups; the command in gold, what it does in white
@@ -367,7 +370,7 @@ local HELP = {
     { "/woogle recorder [on or off]", "loot and vendor recorder status, or turn it on or off" },
     { "/woogle sync", "what other players shared (sync forget <name>: remove one)" },
     { "/woogle stats", "data counts" },
-    { "/woogle mem [clear]", "memory use (clear: free the caches)" },
+    { "/woogle mem [clear]", "memory use (clear: free the caches and indexes)" },
   } },
 }
 local function showHelp()

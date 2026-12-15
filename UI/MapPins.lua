@@ -46,8 +46,8 @@ function Provider:RefreshAllData()
   for _, t in ipairs(target.list) do
     local pts = t.spawns and t.spawns[uiMapId]
     if pts then
-      for i = 1, #pts do
-        map:AcquirePin(TEMPLATE, t.kind, t.name, pts[i][1] / 100, pts[i][2] / 100, t.why)
+      for i = 1, #pts - 1, 2 do -- flat: x1, y1, x2, y2, ...
+        map:AcquirePin(TEMPLATE, t.kind, t.name, pts[i] / 100, pts[i + 1] / 100, t.why)
       end
     end
     local ents = t.entrances and t.entrances[uiMapId]
@@ -252,7 +252,7 @@ function Map.ShowMany(targets, title)
     local pin, entity = pinOf(t.kind, t.id, t.why and #t.why > 0 and table.concat(t.why, ", ") or nil)
     if pin then
       list[#list + 1] = pin
-      for uiMap, pts in pairs(entity.spawns or {}) do counts[uiMap] = (counts[uiMap] or 0) + #pts end
+      for uiMap, pts in pairs(entity.spawns or {}) do counts[uiMap] = (counts[uiMap] or 0) + DB.PointCount(pts) end
       if not next(entity.spawns or {}) then
         local m = chooseMap(entity)
         if m then counts[m] = (counts[m] or 0) + 1 end
@@ -279,7 +279,7 @@ end
 function Map.ShowArea(uiMap, x, y, name, why)
   if not uiMap then return false, "no known location" end
   ensureProvider()
-  target = { title = name, list = x and { { kind = "area", name = name, why = why, spawns = { [uiMap] = { { x, y } } } } } or {} }
+  target = { title = name, list = x and { { kind = "area", name = name, why = why, spawns = { [uiMap] = { x, y } } } } or {} }
   if not openMap(uiMap) then return false, "cannot open map " .. uiMap end
   refresh()
   return true

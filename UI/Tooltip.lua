@@ -40,19 +40,16 @@ local function rateColor(s)
   return 1, 1, 1
 end
 
-local function onItemTooltip(tooltip, tooltipData)
-  if not tooltipData or tooltipData.type ~= Enum.TooltipDataType.Item then return end
-  if ns.Options and not ns.Options.TooltipActive() then return end
-  local id = tooltipData.id
-  if not id or not DB.GetItem(id) then return end
+-- Woogle's lines for an item tooltip, added to `tooltip` (the game's, or a recorder: itemLines)
+local function addItemLines(tooltip, id, atMerchant)
+  local item = DB.GetItem(id)
+  if not item then return end
   local list, more = DB.GetSources(id, "drops")
   local hasDrops = list ~= nil and #list > 0
-  local item = DB.GetItem(id)
   local showDrops = hasDrops and opt("tipDrops") ~= false
   -- a world drop: the loot pools it is in, one line each (they hold hundreds of mobs)
   local pools = item.hasPool and opt("tipDrops") ~= false and DB.GetItemPools(id) or nil
   -- the vendor lines skip an open merchant window by default (the item is right there)
-  local atMerchant = MerchantFrame and MerchantFrame:IsShown()
   local showVendors = item.hasVendors and opt("tipVendors") ~= false and (not atMerchant or opt("tipVendorsAtMerchant") == true)
   -- nothing drops or sells it: say where it is fished or which container holds it instead
   local other = not hasDrops and not item.hasPool and not item.hasVendors and opt("tipOther") ~= false
@@ -128,6 +125,38 @@ local function onItemTooltip(tooltip, tooltipData)
   end
 end
 
+-- The game runs the handler again on every refresh of a tooltip it shows (about once a second,
+-- and on each modifier key), which built the item, its sorted sources and their NPCs again for
+-- the same lines. The last item's lines are kept for LINES_SECONDS and replayed instead; an option
+-- change forgets them (Tooltip.Forget). Off without a clock (headless tests, unless they set one).
+local LINES_SECONDS = 2
+local lastLines -- { id =, merchant =, at =, lines = { { double, n, ... }, ... } }
+local function lineRecorder()
+  local lines = {}
+  local function add(double, ...) lines[#lines + 1] = { double, select("#", ...), ... } end
+  return lines, { AddLine = function(_, ...) add(false, ...) end, AddDoubleLine = function(_, ...) add(true, ...) end }
+end
+local function itemLines(id, atMerchant)
+  local now = GetTime and GetTime()
+  local c = lastLines
+  if now and c and c.id == id and c.merchant == atMerchant and now - c.at < LINES_SECONDS then return c.lines end
+  local lines, rec = lineRecorder()
+  addItemLines(rec, id, atMerchant)
+  lastLines = now and { id = id, merchant = atMerchant, at = now, lines = lines } or nil
+  return lines
+end
+
+local function onItemTooltip(tooltip, tooltipData)
+  if not tooltipData or tooltipData.type ~= Enum.TooltipDataType.Item then return end
+  if ns.Options and not ns.Options.TooltipActive() then return end
+  local id = tooltipData.id
+  if not id then return end
+  local atMerchant = (MerchantFrame and MerchantFrame:IsShown()) and true or false
+  for _, l in ipairs(itemLines(id, atMerchant)) do
+    if l[1] then tooltip:AddDoubleLine(unpack(l, 3, l[2] + 2)) else tooltip:AddLine(unpack(l, 3, l[2] + 2)) end
+  end
+end
+
 local function plain(v)
   if type(issecretvalue) == "function" and issecretvalue(v) then return nil end
   return v
@@ -172,7 +201,8 @@ local function onUnitTooltip(tooltip, tooltipData)
 end
 
 -- exposed for tests
-ns.Tooltip = { OnItem = onItemTooltip, OnUnit = onUnitTooltip, NpcIdOf = npcIdOf }
+ns.Tooltip = { OnItem = onItemTooltip, OnUnit = onUnitTooltip, NpcIdOf = npcIdOf,
+  Forget = function() lastLines = nil end } -- the kept item lines (an option or the data changed)
 
 if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType then
   TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, onItemTooltip)

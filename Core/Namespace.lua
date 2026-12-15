@@ -3,6 +3,10 @@ local ADDON, ns = ...
 
 WoogleData = WoogleData or {}
 WoogleData.items = WoogleData.items or {}         -- [itemId] = {name, quality, class, subclass, ilvl, reqLvl, drops, objs, skin, pick, usedIn, createdBy}
+-- Item fields 16-28 (rare: vendors ... classes, listed below) are not in the rows but one table per
+-- field: WoogleData.itemX[n][itemId] (a row reserves a slot for every field up to its last one)
+WoogleData.itemX = WoogleData.itemX or {}
+for n = 16, 28 do WoogleData.itemX[n] = WoogleData.itemX[n] or {} end
 WoogleData.recipes = WoogleData.recipes or {}     -- [spellId] = {name, skillLine, learnAt, yellow, grey, createdItem, createdCount, reagents, teachItem, origin(0 Classic,1 SoD,2 Forever)}
 WoogleData.professions = WoogleData.professions or {} -- [skillLineId] = name
 WoogleData.npcs = WoogleData.npcs or {}           -- [npcId]  = {name, minLvl, maxLvl, rank, spawns, zoneUiMap, subName, flags(1 friendly A, 2 friendly H, 4 NPC function)}

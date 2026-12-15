@@ -693,7 +693,7 @@ F.back._scripts.OnClick(F.back)
 F.back._scripts.OnClick(F.back)
 if strip(F.header.name._text) ~= "Strange Dust" or F.search:GetText() ~= "strange dust" then fail("back returns to the Strange Dust search: " .. F.search:GetText()) end
 local deItem
-for id, row in pairs(WoogleData.items) do if row[22] == 1 then deItem = id break end end
+for id, de in pairs(WoogleData.itemX[22]) do if de == 1 then deItem = id break end end
 UI.Open(tostring(deItem))
 clickTab("de")
 t = rowTexts()
@@ -2429,6 +2429,25 @@ do
   UI.Open("2589")
   clickTab("drops")
   if #visibleRows(F.sources) < 5 then fail("after emptying, Dropped by still lists mobs") end
+  -- /woogle mem's countdown (UI.CleanupStatus): the close timers first, then the ten-minute ticker
+  local function expect(now, want)
+    local s = UI.CleanupStatus(now)
+    if s ~= want then fail("cleanup status at " .. now .. ": " .. tostring(s)) end
+  end
+  expect(50, "auto-cleanup: when the window closes (caches 1:00 after, indexes 5:00 after)")
+  local realGetTime, savedStart = GetTime, UI.tickerStart
+  C_Timer.After = function() end
+  GetTime = function() return 1000 end
+  F:Hide() F._scripts.OnHide(F)
+  GetTime, C_Timer.After = realGetTime, realAfter
+  UI.tickerStart = nil -- no ticker
+  expect(1018, "auto-cleanup: caches in 0:42, indexes in 4:42 (window closed 0:18 ago)")
+  UI.tickerStart = 0 -- ticks at 1200, 1800, ...
+  expect(1018, "auto-cleanup: caches in 0:42, indexes in 4:42 (window closed 0:18 ago; then every 10 minutes while it stays closed)")
+  expect(1190, "auto-cleanup: caches in 0:10, indexes in 1:50 (window closed 3:10 ago; then every 10 minutes while it stays closed)")
+  expect(1400, "auto-cleanup: caches and indexes in 6:40 (window closed 6:40 ago; then every 10 minutes while it stays closed)")
+  UI.tickerStart = savedStart
+  F:Show()
 end
 
 -- 46. phase 1 filters: Items source and quality with Clear; NPC trainer kinds and Hide other

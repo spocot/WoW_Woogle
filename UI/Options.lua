@@ -67,6 +67,7 @@ function Options.Set(key, value)
   local s = store()
   if not s then return end
   if value == Options.DEFAULTS[key] then s[key] = nil else s[key] = value end -- keep the file small
+  if ns.Tooltip and ns.Tooltip.Forget then ns.Tooltip.Forget() end -- tooltips show it at once
   Options.Apply(key)
 end
 

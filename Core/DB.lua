@@ -5,6 +5,13 @@ local DB = {}
 ns.DB = DB
 
 local tonumber, strsplit, gmatch, floor = tonumber, strsplit, string.gmatch, math.floor
+-- Item fields 16-28 live in one table per field (data.itemX[n][itemId], Core/Namespace.lua), not
+-- in the rows; itemField reads any field by number
+local X = data.itemX
+local function itemField(id, row, n)
+  if n <= 15 then return row and row[n] end
+  return X[n][id]
+end
 
 DB.RANK = { [0] = "", [1] = "Elite", [2] = "Rare Elite", [3] = "Boss", [4] = "Rare" }
 DB.KIND = { drops = 7, objs = 8, skin = 9, pick = 10 } -- source kinds; recipe usage is DB.GetUsedIn, vendors DB.GetVendors
@@ -34,7 +41,9 @@ local function decodeSources(str)
   return list, more
 end
 
--- Parse "uiMap:x,y|x,y;uiMap:...;i<areaId>" into spawns={[uiMap]={{x,y},...}}, instances={areaId,...}
+-- Parse "uiMap:x,y|x,y;uiMap:...;i<areaId>" into spawns={[uiMap]={x1,y1,x2,y2,...}}, instances={areaId,...}
+-- Points are flat lists (x and y in turn: a table per point cost about 10 MB once most NPCs were
+-- decoded): DB.PointCount(pts) counts them, point i is pts[2i-1], pts[2i].
 local spawnCache = {}
 local function decodeSpawns(str)
   if not str then return nil, nil end
@@ -48,9 +57,9 @@ local function decodeSpawns(str)
     else
       local uiMap, pts = token:match("^(%d+):(.+)$")
       if uiMap then
-        local list = {}
+        local list, n = {}, 0
         for x, y in gmatch(pts, "([%d%.]+),([%d%.]+)") do
-          list[#list + 1] = { tonumber(x), tonumber(y) }
+          list[n + 1], list[n + 2], n = tonumber(x), tonumber(y), n + 2
         end
         spawns[tonumber(uiMap)] = list
       end
@@ -179,21 +188,21 @@ function DB.GetItem(id)
   end
   return { id = id, name = row[1], quality = row[2], class = row[3], subclass = row[4], itemLevel = row[5], requiredLevel = row[6],
            -- (your loot from a pool's mobs is listed under the pool, so it alone doesn't make a Dropped by)
-           hasDrops = row[7] ~= nil or (recHas(id, "drops") and (row[25] == nil or #(DB.GetSources(id, "drops") or {}) > 0)),
+           hasDrops = row[7] ~= nil or (recHas(id, "drops") and (X[25][id] == nil or #(DB.GetSources(id, "drops") or {}) > 0)),
            hasObjects = row[8] ~= nil or recHas(id, "objs"),
            hasSkinning = row[9] ~= nil or recHas(id, "skin"), hasPickpocket = row[10] ~= nil or recHas(id, "pick"),
            hasUsedIn = row[11] ~= nil, hasCreatedBy = row[12] ~= nil,
            hasQuests = row[13] ~= nil or row[14] ~= nil or row[15] ~= nil,
            -- quest item: Quest class, starts a quest, or a quest objective that only drops while on the quest
            isQuestItem = row[3] == 12 or row[15] ~= nil or (row[14] ~= nil and questOnlyDrops(row[7])), isQuestReward = row[13] ~= nil,
-           hasVendors = row[16] ~= nil or (rec() ~= nil and rec().HasVendorsOf(id)) or (useCommunity() and peerIndex().vend[id] ~= nil),
-           buyPrice = row[17], buyStack = row[18],
-           hasFished = row[19] ~= nil or recHas(id, "fish"), hasFoundIn = row[20] ~= nil, hasContents = row[21] ~= nil,
-           hasDisenchant = row[22] ~= nil and data.disenchant[row[22]] ~= nil, hasDisenchantedFrom = row[23] ~= nil,
-           event = row[24], eventName = row[24] and DB.GetEventName(row[24]) or nil,
-           hasPool = row[25] ~= nil, -- a world drop: in loot pools many mobs share (DB.GetItemPools)
-           isNewInForever = row[26] == 2, isSoD = row[26] == 1,
-           slot = row[27], classMask = row[28] } -- equip slot (InventoryType), classes allowed (nil: any)
+           hasVendors = X[16][id] ~= nil or (rec() ~= nil and rec().HasVendorsOf(id)) or (useCommunity() and peerIndex().vend[id] ~= nil),
+           buyPrice = X[17][id], buyStack = X[18][id],
+           hasFished = X[19][id] ~= nil or recHas(id, "fish"), hasFoundIn = X[20][id] ~= nil, hasContents = X[21][id] ~= nil,
+           hasDisenchant = X[22][id] ~= nil and data.disenchant[X[22][id]] ~= nil, hasDisenchantedFrom = X[23][id] ~= nil,
+           event = X[24][id], eventName = X[24][id] and DB.GetEventName(X[24][id]) or nil,
+           hasPool = X[25][id] ~= nil, -- a world drop: in loot pools many mobs share (DB.GetItemPools)
+           isNewInForever = X[26][id] == 2, isSoD = X[26][id] == 1,
+           slot = X[27][id], classMask = X[28][id] } -- equip slot (InventoryType), classes allowed (nil: any)
 end
 
 ---------------------------------------------------------------- item filters (Items sidebar)
@@ -282,31 +291,31 @@ DB.ITEM_QUALITY_CHOICES = { { 0, "Any quality" }, { 2, "Uncommon or better" }, {
 -- Does an item row pass the Items sidebar's filters? spec = { slot = DB.ITEM_SLOTS key, armor =
 -- DB.ARMOR_TYPES key, level = your level (required level at most), classId = your class, hideSoD,
 -- source = DB.ITEM_SOURCES key, minQuality }
-local function itemRowMatches(row, spec)
-  if spec.hideSoD and row[26] == 1 then return false end
+local function itemRowMatches(id, row, spec)
+  if spec.hideSoD and X[26][id] == 1 then return false end
   if spec.minQuality and (row[2] or 0) < spec.minQuality then return false end
   local src = spec.source and DB.ITEM_SOURCES[spec.source]
   if src then
     local any = false
-    for _, f in ipairs(src) do if row[f] ~= nil then any = true break end end
+    for _, f in ipairs(src) do if itemField(id, row, f) ~= nil then any = true break end end
     if not any then return false end
   end
   local s = spec.slot and DB.ITEM_SLOTS[spec.slot]
   if s then
-    if s.invSet and not s.invSet[row[27] or 0] then return false end
+    if s.invSet and not s.invSet[X[27][id] or 0] then return false end
     if s.cls and row[3] ~= s.cls then return false end
     if s.sub and row[4] ~= s.sub then return false end
   end
   local armor = spec.armor and DB.ARMOR_TYPES[spec.armor]
-  if armor and (row[3] ~= 4 or row[4] ~= armor or (row[27] or 0) == 0) then return false end
+  if armor and (row[3] ~= 4 or row[4] ~= armor or (X[27][id] or 0) == 0) then return false end
   if spec.level and (row[6] or 0) > spec.level then return false end
-  if spec.classId and not DB.ItemUsableBy(row[3], row[4], row[28], spec.classId, spec.level) then return false end
+  if spec.classId and not DB.ItemUsableBy(row[3], row[4], X[28][id], spec.classId, spec.level) then return false end
   return true
 end
 function DB.ItemMatches(id, spec)
   local row = data.items[id]
   if not row then return not (spec.slot or spec.armor or spec.source or spec.minQuality) end -- recorder-only items
-  return itemRowMatches(row, spec)
+  return itemRowMatches(id, row, spec)
 end
 
 -- Every item with a known source (drops, vendors, quests, crafting, ...) that passes the filters,
@@ -314,8 +323,9 @@ end
 function DB.FilterItems(spec)
   local out = {}
   for id, row in pairs(data.items) do
-    local known = row[7] or row[8] or row[9] or row[10] or row[12] or row[13] or row[16] or row[19] or row[20] or row[23] or row[25]
-    if known and itemRowMatches(row, spec) then out[#out + 1] = id end
+    local known = row[7] or row[8] or row[9] or row[10] or row[12] or row[13]
+      or X[16][id] or X[19][id] or X[20][id] or X[23][id] or X[25][id]
+    if known and itemRowMatches(id, row, spec) then out[#out + 1] = id end
   end
   local items = data.items
   table.sort(out, function(a, b)
@@ -367,7 +377,7 @@ end
 -- Your rate replaces the Classic one for the zone itself (not its subzones) after MIN_SAMPLES catches.
 function DB.GetFished(itemId)
   local row = data.items[itemId]
-  local static, more = decodeSources(row and row[19])
+  local static, more = decodeSources(X[19][itemId])
   local out, zoneRow = {}, {}
   for i, s in ipairs(static or {}) do
     local a = data.areas[s.id]
@@ -411,20 +421,17 @@ end
 
 -- Containers (clams, lockboxes, sacks) that can hold the item: { {id = containerItemId, chance, quest, min, max}, ... }, more
 function DB.GetFoundIn(itemId)
-  local row = data.items[itemId]
-  return decodeCounted(row and row[20])
+  return decodeCounted(X[20][itemId])
 end
 
 -- What opening the item can give: { {id = itemId, chance, quest, min, max}, ... }, more
 function DB.GetContents(itemId)
-  local row = data.items[itemId]
-  return decodeCounted(row and row[21])
+  return decodeCounted(X[21][itemId])
 end
 
 -- What disenchanting the item gives: { {id = itemId, chance, min, max}, ... }, description of its group
 function DB.GetDisenchant(itemId)
-  local row = data.items[itemId]
-  local de = row and row[22] and data.disenchant[row[22]]
+  local de = X[22][itemId] and data.disenchant[X[22][itemId]]
   if not de then return nil end
   return (decodeCounted(de[2])), de[1]
 end
@@ -434,8 +441,8 @@ local deMembers
 function DB.ItemsInDisenchantGroup(disenchantId)
   if not deMembers then
     deMembers = {}
-    for id, row in pairs(data.items) do
-      local de = row[22]
+    for id, de in pairs(X[22]) do
+      local row = data.items[id]
       if de then
         local list = deMembers[de]
         if not list then list = {}; deMembers[de] = list end
@@ -457,8 +464,7 @@ end
 -- Which items disenchant into this material, as groups:
 -- { {id = disenchantId, description = "Uncommon armor, item level 16-20", chance, min, max}, ... }
 function DB.GetDisenchantedFrom(itemId)
-  local row = data.items[itemId]
-  local list = decodeCounted(row and row[23])
+  local list = decodeCounted(X[23][itemId])
   if not list then return nil end
   local out = {}
   for i, x in ipairs(list) do
@@ -505,9 +511,8 @@ end
 -- The pools an item is in: { { pool = DB.GetPool(), chance = per roll, quest, low, high }, ... } by label;
 -- low/high = the smallest and largest chance any of the pool's mobs has for the item.
 function DB.GetItemPools(itemId)
-  local row = data.items[itemId]
   local out = {}
-  for token in gmatch(row and row[25] or "", "[^;]+") do
+  for token in gmatch(X[25][itemId] or "", "[^;]+") do
     local pid, chance, q = token:match("^(%d+):([%d%.]+)(q?)$")
     local pool = pid and DB.GetPool(tonumber(pid))
     if pool then
@@ -609,8 +614,7 @@ end
 --   estimated = (base worked out from a learned discount), changed = (differs from Classic),
 --   maybeDiscounted = (no base to compare, bought at Friendly or better), fromSeen = (price comes from your visit) }
 function DB.ResolvePrice(itemId, paid, reaction)
-  local row = data.items[itemId]
-  local base = row and row[17]
+  local base = X[17][itemId]
   local out = { price = paid or base or 0, paid = paid }
   if not paid then out.price = base or 0 return out end
   if base and base > 0 then
@@ -651,9 +655,9 @@ function DB.GetVendors(itemId)
   local row = data.items[itemId]
   local r = rec()
   local out, byId, hidden = {}, {}, 0
-  local price, stack = row and row[17] or 0, row and row[18] or nil
+  local price, stack = X[17][itemId] or 0, X[18][itemId]
   local bundledCost = DB.ParseVendorCost(data.vendorCosts and data.vendorCosts[itemId])
-  for _, b in ipairs(decodeVendors(row and row[16]) or {}) do
+  for _, b in ipairs(decodeVendors(X[16][itemId]) or {}) do
     local limited = b.max > 0
     if not limited and r and r.VendorState(b.id, itemId) == "missing" then
       hidden = hidden + 1
@@ -1293,7 +1297,7 @@ function DB.GetSources(id, kind)
   if not recorded and not peers then return static, more end
   -- a source new to this list: "drops" leaves the item's pool mobs to "pool"
   local inPool
-  if kind == "drops" and row and row[25] then
+  if kind == "drops" and X[25][id] then
     inPool = {}
     for _, e in ipairs(poolSources(id)) do inPool[e.id] = true end
   end
@@ -1342,14 +1346,19 @@ function DB.GetSources(id, kind)
   return out, more
 end
 
--- Spawn points the recorder saw (yours, else another player's), in the same shape as bundled spawns.
+-- Spawn points the recorder saw (yours, else another player's), in the same shape as bundled spawns
+-- (the recorder keeps { x, y } pairs; they are made flat here).
 local function recordedSpawns(id, isObject)
   local r = rec()
   local byMap = r and r.GetPositions(id, isObject)
   if (not byMap or not next(byMap)) and useCommunity() then byMap = (isObject and peerIndex().opos or peerIndex().pos)[id] end
   if not byMap or not next(byMap) then return nil end
   local spawns = {}
-  for uiMap, pts in pairs(byMap) do spawns[uiMap] = pts end
+  for uiMap, pts in pairs(byMap) do
+    local flat = {}
+    for i = 1, #pts do flat[2 * i - 1], flat[2 * i] = pts[i][1], pts[i][2] end
+    spawns[uiMap] = flat
+  end
   return spawns
 end
 
@@ -1594,13 +1603,16 @@ function DB.GetMapName(uiMapId)
   return "Map " .. uiMapId
 end
 
+-- How many points a spawn list (entity.spawns[uiMap]) holds
+function DB.PointCount(pts) return pts and floor(#pts / 2) or 0 end
+
 -- Human-readable "where" for an NPC: the zone with the most spawn points, or the instance.
 function DB.DescribeLocation(entity)
   if not entity then return "" end
   local bestMap, bestCount = nil, 0
   if entity.spawns then
     for uiMap, pts in pairs(entity.spawns) do
-      if #pts > bestCount then bestMap, bestCount = uiMap, #pts end
+      if #pts > bestCount then bestMap, bestCount = uiMap, #pts end -- (twice the points: compares the same)
     end
   end
   if bestMap then
@@ -1782,9 +1794,8 @@ end
 function DB.GetNpcWares(npcId)
   local ids, seen = {}, {}
   local s = tostring(npcId)
-  for itemId, row in pairs(data.items) do
-    local str = row[16]
-    if str and str:find(s, 1, true) then
+  for itemId, str in pairs(X[16]) do
+    if str:find(s, 1, true) then
       for _, v in ipairs(decodeVendors(str)) do
         if v.id == npcId and not seen[itemId] then seen[itemId] = true ids[#ids + 1] = itemId end
       end
@@ -1809,8 +1820,8 @@ local vendorSet
 function DB.IsVendor(npcId)
   if not vendorSet then
     vendorSet = {}
-    for _, row in pairs(data.items) do
-      if row[16] then for _, v in ipairs(decodeVendors(row[16])) do vendorSet[v.id] = true end end
+    for _, str in pairs(X[16]) do
+      for _, v in ipairs(decodeVendors(str)) do vendorSet[v.id] = true end
     end
   end
   local r = rec()
@@ -1889,8 +1900,8 @@ function DB.DistanceTo(entity, from)
   local function scan(uiMap, pts, entrance)
     local t = mapTransform(uiMap)
     if not t or t.cont ~= from.cont then return end
-    for i = 1, #pts do
-      local u, v = pts[i][1] / 100, pts[i][2] / 100
+    for i = 1, #pts - 1, 2 do
+      local u, v = pts[i] / 100, pts[i + 1] / 100
       local dx, dy = t.x0 + u * t.ux + v * t.vx - fx, t.y0 + u * t.uy + v * t.vy - fy
       local d = dx * dx + dy * dy
       if not best or d < best then best, bestMap, viaEntrance = d, uiMap, entrance end
@@ -1904,7 +1915,7 @@ function DB.DistanceTo(entity, from)
       local inst = DB.GetInstance(area)
       if inst and inst.entrances then
         for uiMap, x, y in gmatch(inst.entrances, "(%d+):([%d%.]+),([%d%.]+)") do
-          scan(tonumber(uiMap), { { tonumber(x), tonumber(y) } }, true)
+          scan(tonumber(uiMap), { tonumber(x), tonumber(y) }, true)
         end
       end
     end
@@ -2306,9 +2317,9 @@ function DB.ZoneFishing(key)
       elseif a[3] == z.uiMap then areas[areaId] = a end
     end
     local best = {}
-    for itemId, row in pairs(data.items) do
-      if row[19] then
-        for _, s in ipairs((decodeSources(row[19]))) do
+    for itemId, fished in pairs(X[19]) do
+      do
+        for _, s in ipairs((decodeSources(fished))) do
           local a = areas[s.id]
           if a and (not best[itemId] or s.chance > best[itemId].chance) then
             best[itemId] = { id = itemId, chance = s.chance, quest = s.quest, area = s.id, areaName = a[1] }
@@ -2711,6 +2722,15 @@ function DB.ClearCaches()
   poolCache, poolSourceCache, poolPerKill = {}, {}, {}
   npcSortKeys, npcRepCache = {}, {}
   questZones, entityZones = { ["end"] = {}, objective = {} }, nil
+end
+
+-- The indexes too (zones, quest chains and objectives, objects, spells, factions, trainer lists,
+-- vendor and loot sets, other players' data): each is built again on first use, as at login.
+-- The window does it a few minutes after it closes (UI.ReleaseLater), with the caches.
+function DB.ReleaseIndexes()
+  DB.ClearCaches()
+  zoneIdx, chainIndex, objectiveIndex, objectList, spellList, spellQuests = nil, nil, nil, nil, nil, nil
+  factionIdx, npcsByTrainerList, vendorSet, lootObjects, deMembers, peerIdx = nil, nil, nil, nil, nil, nil
 end
 
 local function countKeys(t)
