@@ -199,6 +199,12 @@ local function questOnlyDrops(str)
   return true
 end
 
+-- Quests the recorder saw give an item (Recorder.RecordQuest): { questId, ... } or nil
+local function recordedRewardOf(itemId)
+  local r = rec()
+  return r and r.QuestIndex and r.QuestIndex().items[itemId] or nil
+end
+
 function DB.GetItem(id)
   local row = data.items[id]
   if not row then
@@ -217,7 +223,7 @@ function DB.GetItem(id)
            hasObjects = row[8] ~= nil or recHas(id, "objs"),
            hasSkinning = row[9] ~= nil or recHas(id, "skin"), hasPickpocket = row[10] ~= nil or recHas(id, "pick"),
            hasUsedIn = row[11] ~= nil, hasCreatedBy = row[12] ~= nil,
-           hasQuests = row[13] ~= nil or row[14] ~= nil or row[15] ~= nil,
+           hasQuests = row[13] ~= nil or row[14] ~= nil or row[15] ~= nil or recordedRewardOf(id) ~= nil,
            -- quest item: Quest class, starts a quest, or a quest objective that only drops while on the quest
            isQuestItem = row[3] == 12 or row[15] ~= nil or (row[14] ~= nil and questOnlyDrops(row[7])), isQuestReward = row[13] ~= nil,
            hasVendors = X[16][id] ~= nil or (rec() ~= nil and rec().HasVendorsOf(id)) or (useCommunity() and peerIndex().vend[id] ~= nil),
@@ -245,6 +251,15 @@ DB.ITEM_SLOTS = {
   polearm = { cls = 2, sub = 6 }, staff = { cls = 2, sub = 10 }, bow = { cls = 2, sub = 2 }, gun = { cls = 2, sub = 3 },
   crossbow = { cls = 2, sub = 18 }, wand = { cls = 2, sub = 19 }, thrown = { cls = 2, sub = 16 }, fishing = { cls = 2, sub = 20 },
   bag = { inv = { 18 } }, ammo = { inv = { 24 } },
+  -- not gear: by item class and subclass
+  consumable = { cls = 0 }, potion = { cls = 0, sub = 1 }, elixir = { cls = 0, sub = 2 }, flask = { cls = 0, sub = 3 },
+  scroll = { cls = 0, sub = 4 }, food = { cls = 0, sub = 5 }, kit = { cls = 0, sub = 6 }, bandage = { cls = 0, sub = 7 },
+  trade = { cls = 7 }, parts = { cls = 7, sub = 1 }, cloth = { cls = 7, sub = 5 }, hide = { cls = 7, sub = 6 }, ore = { cls = 7, sub = 7 },
+  meat = { cls = 7, sub = 8 }, herb = { cls = 7, sub = 9 }, elemental = { cls = 7, sub = 10 }, reagent = { cls = 5 },
+  recipe = { cls = 9 }, r_alchemy = { cls = 9, sub = 6 }, r_smith = { cls = 9, sub = 4 }, r_cooking = { cls = 9, sub = 5 },
+  r_enchant = { cls = 9, sub = 8 }, r_engineer = { cls = 9, sub = 3 }, r_firstaid = { cls = 9, sub = 7 },
+  r_leather = { cls = 9, sub = 1 }, r_tailor = { cls = 9, sub = 2 }, r_book = { cls = 9, sub = 0 },
+  mount = { cls = 15, sub = 5 }, pet = { cls = 15, sub = 2 }, key = { cls = 13 }, questitem = { cls = 12 },
 }
 for _, s in pairs(DB.ITEM_SLOTS) do
   if s.inv then local set = {} for _, v in ipairs(s.inv) do set[v] = true end s.invSet = set end
@@ -259,7 +274,15 @@ DB.ITEM_SLOT_GROUPS = {
     { "mace1", "One-handed maces" }, { "mace2", "Two-handed maces" }, { "sword1", "One-handed swords" }, { "sword2", "Two-handed swords" },
     { "polearm", "Polearms" }, { "staff", "Staves" }, { "bow", "Bows" }, { "gun", "Guns" }, { "crossbow", "Crossbows" },
     { "wand", "Wands" }, { "thrown", "Thrown" }, { "fishing", "Fishing poles" } } },
-  { "Other", { { "bag", "Bags" }, { "ammo", "Ammo" } } },
+  { "Consumables", { { "consumable", "All consumables" }, { "potion", "Potions" }, { "elixir", "Elixirs" }, { "flask", "Flasks" },
+    { "scroll", "Scrolls" }, { "food", "Food and drink" }, { "bandage", "Bandages" }, { "kit", "Armor kits and oils" } } },
+  { "Trade goods", { { "trade", "All trade goods" }, { "cloth", "Cloth and thread" }, { "hide", "Leather and hides" }, { "ore", "Metal and stone" },
+    { "herb", "Herbs" }, { "meat", "Meat and fish" }, { "elemental", "Elemental" }, { "parts", "Parts" }, { "reagent", "Reagents" } } },
+  { "Recipes", { { "recipe", "All recipes" }, { "r_alchemy", "Alchemy recipes" }, { "r_smith", "Blacksmithing plans" }, { "r_cooking", "Cooking recipes" },
+    { "r_enchant", "Enchanting formulas" }, { "r_engineer", "Engineering schematics" }, { "r_firstaid", "First Aid manuals" },
+    { "r_leather", "Leatherworking patterns" }, { "r_tailor", "Tailoring patterns" }, { "r_book", "Class books" } } },
+  { "Other", { { "bag", "Bags" }, { "ammo", "Ammo" }, { "mount", "Mounts" }, { "pet", "Companion pets" }, { "key", "Keys" },
+    { "questitem", "Quest items" } } },
 }
 -- Armor types: item class 4 subclasses
 DB.ARMOR_TYPES = { cloth = 1, leather = 2, mail = 3, plate = 4 }
@@ -311,10 +334,20 @@ DB.ITEM_SOURCE_CHOICES = {
   { "quest", "Quest reward" }, { "crafted", "Crafted" }, { "object", "From chests and nodes" }, { "fished", "Fished" },
   { "container", "In a container" }, { "disenchant", "Disenchanting" },
 }
+-- Required levels around yours, for the Level filter: { key, label, from, to } (added to your level;
+-- no from: no lower limit)
+DB.ITEM_LEVEL_WINDOWS = { { "any", "Any level" }, { "mine", "Up to my level", nil, 0 }, { "near", "My last 10 levels", -10, 0 },
+                          { "next5", "Next 5 levels", 1, 5 }, { "next10", "Next 10 levels", 1, 10 } }
+-- -> lowest, highest required level (nil: no limit)
+function DB.LevelWindow(key, level)
+  for _, w in ipairs(DB.ITEM_LEVEL_WINDOWS) do
+    if w[1] == key and w[4] and level then return w[3] and level + w[3] or nil, level + w[4] end
+  end
+end
 DB.ITEM_QUALITY_CHOICES = { { 0, "Any quality" }, { 2, "Uncommon or better" }, { 3, "Rare or better" }, { 4, "Epic or better" } }
 
 -- Does an item row pass the Items sidebar's filters? spec = { slot = DB.ITEM_SLOTS key, armor =
--- DB.ARMOR_TYPES key, level = your level (required level at most), classId = your class, hideSoD,
+-- DB.ARMOR_TYPES key, level / minLevel = highest / lowest required level, classId = your class, hideSoD,
 -- source = DB.ITEM_SOURCES key, minQuality }
 local function itemRowMatches(id, row, spec)
   if spec.hideSoD and X[26][id] == 1 then return false end
@@ -334,6 +367,7 @@ local function itemRowMatches(id, row, spec)
   local armor = spec.armor and DB.ARMOR_TYPES[spec.armor]
   if armor and (row[3] ~= 4 or row[4] ~= armor or (X[27][id] or 0) == 0) then return false end
   if spec.level and (row[6] or 0) > spec.level then return false end
+  if spec.minLevel and (row[6] or 0) < spec.minLevel then return false end
   if spec.classId and not DB.ItemUsableBy(row[3], row[4], X[28][id], spec.classId, spec.level) then return false end
   return true
 end
@@ -792,17 +826,122 @@ function DB.GreyLevel(level)
 end
 -- The Quests sidebar's filters: spec = { kind, classId (for kind "class"), ids = { [questId] = true }
 -- (a zone's quests), level = yours: a quest you can take (its required level) that isn't grey nor
--- more than DB.QUEST_LEVEL_ABOVE above you, new = only new in Forever }
+-- more than DB.QUEST_LEVEL_ABOVE above you, new = only new in Forever, rep = a faction it raises,
+-- reward = { slot = DB.ITEM_SLOTS key or nil (any gear), classId, level }: it gives gear you can use,
+-- available = { level, classId, side, status(questId) -> "done"|"ready"|"active"|nil,
+--   skill(skillLine) -> your skill, or nil when the client doesn't say; race = your race id,
+--   rep(factionId) -> your reputation points (0 = Neutral), nil when not met, false when the client
+--   doesn't say; knows(spellId) -> true, false or nil }: you can pick it up now }
 DB.QUEST_LEVEL_ABOVE = 5
+local function rewardFits(itemId, want)
+  local row = data.items[itemId]
+  local inv = X[27][itemId] or 0
+  if not row or (row[3] ~= 2 and row[3] ~= 4) or inv == 0 then return false end
+  if want.slot and not itemRowMatches(itemId, row, { slot = want.slot }) then return false end
+  return DB.ItemUsableBy(row[3], row[4], X[28][itemId], want.classId, want.level)
+end
+local function questRewardFits(id, row, want)
+  local r = rec()
+  local rq = r and r.GetQuest and r.GetQuest(id)
+  for item in gmatch(rq and rq.r or row[15] or "", "%a:(%d+):") do if rewardFits(tonumber(item), want) then return true end end
+  return false
+end
+-- A quest's limits beyond faction, level and class (Data/QuestLimits.lua), for a character
+local function limitsAllow(id, me)
+  for kind, v in gmatch(data.questLimits[id] or "", "(%a):([^;]+)") do
+    if kind == "r" then
+      if me.race and not ("," .. v .. ","):find("," .. me.race .. ",", 1, true) then return false end
+    elseif kind == "x" then
+      for other in gmatch(v, "%d+") do if me.status(tonumber(other)) then return false end end
+    elseif kind == "l" then
+      if me.level and me.level > tonumber(v) then return false end
+    elseif kind == "s" then
+      local spell = tonumber(v)
+      local known = me.knows and me.knows(math.abs(spell))
+      if known ~= nil and known ~= (spell > 0) then return false end
+    else -- m: reputation needed, M: no longer offered at
+      local fid, points = v:match("^(%d+):(%-?%d+)$")
+      local mine = false
+      if me.rep then mine = me.rep(tonumber(fid)) end
+      points = tonumber(points)
+      if mine ~= false then
+        if kind == "m" and (mine or 0) < points then return false end
+        if kind == "M" and mine and mine >= points then return false end
+      end
+    end
+  end
+  return true
+end
+local function questAvailable(id, row, me)
+  if row[24] then return false end -- only during a world event
+  if not limitsAllow(id, me) then return false end
+  if (row[3] or 0) > (me.level or 60) then return false end
+  if me.side and (row[4] or 0) ~= 0 and row[4] ~= me.side then return false end
+  if (row[5] or 0) > 0 and me.classId and floor(row[5] / 2 ^ (me.classId - 1)) % 2 ~= 1 then return false end
+  if me.status(id) then return false end
+  if row[21] then
+    local line, need = row[21]:match("(%d+):(%d+)")
+    local have = line and me.skill and me.skill(tonumber(line))
+    if have and have < tonumber(need) then return false end
+  end
+  -- what it leads to is already done or under way: its giver no longer offers it
+  if (row[14] or 0) > 0 and me.status(row[14]) == "done" then return false end
+  if (row[22] or 0) > 0 and me.status(row[22]) then return false end
+  return DB.QuestUnlocked(id, function(p) return me.status(p) == "done" end)
+end
 local function questRowMatches(id, row, spec)
   if spec.ids and not spec.ids[id] then return false end
   if spec.new and row[18] ~= 2 then return false end
   if spec.level then
     local lv = row[2] or 0
     if (row[3] or 0) > spec.level then return false end
+    if (row[5] or 0) > 0 and spec.classId and floor(row[5] / 2 ^ (spec.classId - 1)) % 2 ~= 1 then return false end -- another class's
     if lv > 0 and (lv <= DB.GreyLevel(spec.level) or lv > spec.level + DB.QUEST_LEVEL_ABOVE) then return false end
   end
-  return not spec.kind or questRowOfKind(row, spec.kind, spec.classId)
+  if spec.kind and not questRowOfKind(row, spec.kind, spec.classId) then return false end
+  if spec.rep then
+    local value = tonumber((";" .. (row[17] or "")):match("[^%d]" .. spec.rep .. ":(%-?[%d%.]+)") or "")
+    if not value or value <= 0 then return false end
+  end
+  if spec.reward and not questRewardFits(id, row, spec.reward) then return false end
+  return not spec.available or questAvailable(id, row, spec.available)
+end
+-- Experience a quest gives: the full amount, what you would get at `level` (nil: full), and whether you
+-- saw it yourself (the recorder's amount wins: Forever may differ from Classic). nil: not known.
+-- Classic pays in full up to 5 levels above the quest, then 80, 60, 40, 20 and 10%.
+DB.XP_SHARE = { [6] = 0.8, [7] = 0.6, [8] = 0.4, [9] = 0.2 }
+function DB.QuestXP(id, level)
+  local row = data.quests[id]
+  local questLevel = row and row[2] or 0
+  local function share(l)
+    local above = l and questLevel > 0 and l - questLevel or 0
+    return above <= 5 and 1 or DB.XP_SHARE[above] or 0.1
+  end
+  local r = rec()
+  local rq = r and r.GetQuest and r.GetQuest(id)
+  local full, seen = data.questXP[id], false
+  if rq and rq.x then
+    -- (seen from far above its level: only a part, so worth less than the data's full amount)
+    if share(rq.xl) == 1 then full, seen = rq.x, true
+    elseif not full then full, seen = math.ceil(rq.x / share(rq.xl)), true end
+  end
+  if not full then return nil end
+  return full, math.ceil(full * share(level) - 1e-6), seen
+end
+
+-- The factions quests give reputation with: { { factionId, name }, ... } by name
+function DB.QuestFactions()
+  local seen, out = {}, {}
+  for _, row in pairs(data.quests) do
+    for fid, v in gmatch(row[17] or "", "(%d+):(%-?[%d%.]+)") do
+      if not seen[fid] and tonumber(v) > 0 then
+        seen[fid] = true
+        out[#out + 1] = { tonumber(fid), data.factions[tonumber(fid)] or ("Faction " .. fid) }
+      end
+    end
+  end
+  table.sort(out, function(a, b) return a[2] < b[2] end)
+  return out
 end
 function DB.QuestMatches(id, spec)
   local row = data.quests[id]
@@ -824,9 +963,38 @@ function DB.FilterQuests(spec, side)
   return out
 end
 
+-- Add what the recorder saw to a decoded quest: its rewards (complete, with counts: they replace the
+-- data's), and givers and enders the data lacks. q.recordedRewards / q.recordedGivers say so.
+local function addRecordedQuest(q, rq)
+  if rq.r then
+    q.rewards, q.recordedRewards = {}, true
+    for kind, iid, count in gmatch(rq.r, "(%a):(%d+):(%d+)") do
+      q.rewards[#q.rewards + 1] = { kind = kind == "c" and "choice" or "item", id = tonumber(iid), count = tonumber(count) }
+    end
+  end
+  if rq.m and q.money <= 0 then q.money = rq.m end
+  for key, into in pairs({ s = q.starts, e = q.ends }) do
+    for _, s in ipairs(rq[key] or {}) do
+      local kind, id = s:match("^(%a):(%d+)$")
+      local list, known = kind == "o" and into.objects or into.npcs, false
+      id = tonumber(id)
+      for _, x in ipairs(list) do if x == id then known = true end end
+      if not known then list[#list + 1] = id q.recordedGivers = true end
+    end
+  end
+end
+
+DB.RACE_NAMES = { [1] = "Human", [2] = "Orc", [3] = "Dwarf", [4] = "Night Elf", [5] = "Undead", [6] = "Tauren", [7] = "Gnome",
+                  [8] = "Troll", [95] = "Skyborne", [96] = "Skyborne" }
 function DB.GetQuest(id)
   local row = data.quests[id]
-  if not row then return nil end
+  local r = rec()
+  local rq = r and r.GetQuest and r.GetQuest(id)
+  local recordedOnly = not row
+  if recordedOnly then -- a quest only the recorder knows
+    if not rq or not rq.n then return nil end
+    row = { rq.n, rq.l or 0, [6] = rq.z and DB.GetMapName(rq.z) or nil, [7] = rq.z, [18] = 2 }
+  end
   local q = { id = id, name = row[1], level = row[2] or 0, reqLevel = row[3] or 0, side = row[4] or 0,
               classes = row[5] or 0, zoneName = row[6], zoneUiMap = row[7], text = row[11],
               starts = decodeGivers(row[8]), ends = decodeGivers(row[9]),
@@ -840,6 +1008,7 @@ function DB.GetQuest(id)
               sourceItem = row[20], breadcrumbFor = row[22], spell = row[23], event = row[24], eventName = DB.GetEventName(row[24]) }
   q.sideName = DB.SIDE_NAMES[q.side]
   q.isNewInForever = q.origin == 2
+  q.recordedOnly = recordedOnly or nil
   -- objectives: { kind = "npc"|"object"|"item"|"rep", id =, count =, killCredit = bool }
   q.objectives = {}
   if row[10] then
@@ -872,6 +1041,17 @@ function DB.GetQuest(id)
       if math.floor(q.classes / 2 ^ (cid - 1)) % 2 == 1 then q.classNames[#q.classNames + 1] = cname end
     end
     table.sort(q.classNames)
+  end
+  if rq then addRecordedQuest(q, rq) end
+  local xp, _, seen = DB.QuestXP(id)
+  q.xp, q.recordedXP = xp, seen or nil
+  -- races, when it isn't for a whole faction
+  q.raceNames = {}
+  local races = (data.questLimits[id] or ""):match("r:([%d,]+)")
+  local named = {}
+  for race in gmatch(races or "", "%d+") do
+    local name = DB.RACE_NAMES[tonumber(race)]
+    if name and not named[name] then named[name] = true q.raceNames[#q.raceNames + 1] = name end
   end
   return q
 end
@@ -1113,8 +1293,7 @@ end
 -- Quests that reward, need or are started by an item:
 -- { { id = questId, rel = "reward"|"choice"|"needed"|"starts" }, ... }
 function DB.QuestsForItem(itemId)
-  local row = data.items[itemId]
-  if not row then return {} end
+  local row = data.items[itemId] or {}
   local out, seen = {}, {}
   for _, qid in ipairs(idList(row[15])) do if not seen[qid] then seen[qid] = true out[#out + 1] = { id = qid, rel = "starts" } end end
   for _, qid in ipairs(idList(row[14])) do if not seen[qid] then seen[qid] = true out[#out + 1] = { id = qid, rel = "needed" } end end
@@ -1126,6 +1305,24 @@ function DB.QuestsForItem(itemId)
       if q and q[15] and q[15]:find("c:" .. itemId .. ":", 1, true) then rel = "choice" end
       out[#out + 1] = { id = qid, rel = rel }
     end
+  end
+  for _, qid in ipairs(recordedRewardOf(itemId) or {}) do
+    if not seen[qid] then
+      seen[qid] = true
+      local rq = rec().GetQuest(qid)
+      out[#out + 1] = { id = qid, rel = rq and rq.r:find("c:" .. itemId .. ":", 1, true) and "choice" or "reward" }
+    end
+  end
+  return out
+end
+-- `list` with the quests the recorder saw this NPC or object ("n:5", "o:6") start or end
+local function withRecorded(list, which, key)
+  local r = rec()
+  local more = r and r.QuestIndex and r.QuestIndex()[which][key]
+  if not more then return list end
+  local out, seen = {}, {}
+  for _, l in ipairs({ list, more }) do
+    for _, id in ipairs(l) do if not seen[id] then seen[id] = true out[#out + 1] = id end end
   end
   return out
 end
@@ -1158,12 +1355,16 @@ end
 function DB.QuestsForNpc(npcId)
   local row = data.npcs[npcId]
   if not objectiveIndex then buildObjectiveIndex() end
-  return { starts = idList(row and row[9]), ends = idList(row and row[10]), objective = objectiveIndex.npc[npcId] or {} }
+  local key = "n:" .. npcId
+  return { starts = withRecorded(idList(row and row[9]), "starts", key), ends = withRecorded(idList(row and row[10]), "ends", key),
+           objective = objectiveIndex.npc[npcId] or {} }
 end
 function DB.QuestsForObject(objectId)
   local row = data.objects[objectId]
   if not objectiveIndex then buildObjectiveIndex() end
-  return { starts = idList(row and row[3]), ends = idList(row and row[4]), objective = objectiveIndex.object[objectId] or {} }
+  local key = "o:" .. objectId
+  return { starts = withRecorded(idList(row and row[3]), "starts", key), ends = withRecorded(idList(row and row[4]), "ends", key),
+           objective = objectiveIndex.object[objectId] or {} }
 end
 
 -- Recipes that create this item: { {id = recipeSpellId}, ... }
@@ -2297,6 +2498,8 @@ function DB.ZoneSubzones(key) return zoneIndex().subs[key] or {} end
 -- {} for a quest not in the data.
 DB.QUEST_ITEM_ZONES = 4
 local questZones, entityZones = { ["end"] = {}, objective = {} }, nil
+-- the recorder learned something about a quest
+function DB.InvalidateQuests() questZones = { ["end"] = {}, objective = {} } end
 -- [kind][id] = { zone key, ... } for NPCs ("n") and objects ("o"), from the Zones index
 local function zonesOfEntity(kind, id)
   if not entityZones then
@@ -2562,6 +2765,49 @@ function DB.GetSpell(id)
   if not spellList then buildSpellList() end
   return id and spellList.byId[id] or nil
 end
+-- Do you know a spell? nil when the client doesn't say
+function DB.IsSpellKnown(id)
+  if not (IsPlayerSpell or IsSpellKnown) then return nil end
+  local ok, v = pcall(function() return (IsPlayerSpell and IsPlayerSpell(id)) or (IsSpellKnown and IsSpellKnown(id)) end)
+  if not ok or secret(v) then return nil end
+  return v == true
+end
+-- Your reputation points with a faction (0 = Neutral, 3000 Friendly, 9000 Honored, ...): nil when you
+-- haven't met it, false when the client can't say
+function DB.FactionPoints(fid)
+  if not (C_Reputation and C_Reputation.GetFactionDataByID) then return false end
+  local ok, d = pcall(C_Reputation.GetFactionDataByID, fid)
+  if not ok or secret(d) then return false end
+  if type(d) ~= "table" then return nil end
+  local v = d.currentStanding
+  if secret(v) or type(v) ~= "number" then return false end
+  return v
+end
+-- Your professions' skill, by skill line; nil when the client doesn't say
+function DB.MySkills()
+  if not (GetProfessions and GetProfessionInfo) then return nil end
+  local out = {}
+  for i, index in pairs({ pcall(GetProfessions) }) do
+    if i > 1 and type(index) == "number" then
+      local ok, _, _, skill, _, _, _, line = pcall(GetProfessionInfo, index)
+      if ok and not secret(skill) and not secret(line) and type(skill) == "number" and type(line) == "number" then out[line] = skill end
+    end
+  end
+  return out
+end
+-- Could you learn a spell now (known or not)? me = { level, classId, skills = DB.MySkills() }. A class
+-- spell: your class, at its level; a profession's: your skill in it (a recipe item is still needed for
+-- what trainers don't teach). Others by level only.
+function DB.CanLearnSpell(s, me)
+  if me.level and (s.level or 0) > me.level then return false end
+  if s.kind == "class" then return s.classId == me.classId end
+  if s.kind == "profession" then
+    local have = me.skills and s.skillLine and me.skills[s.skillLine]
+    return have ~= nil and have >= (s.skillValue or s.learnAt or 0)
+  end
+  return true
+end
+
 -- What a spell belongs to: its class, its profession, "Riding", "Pet training"
 function DB.SpellCategory(s)
   if not s then return "" end

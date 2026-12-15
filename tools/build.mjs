@@ -514,6 +514,12 @@ let questStats = {};
   // Temple of Ahn'Qiraj, Naxxramas. Other instance areas in dungeons.lua are dungeons.
   const RAID_AREAS = new Set([2717, 2677, 2159, 1977, 3429, 3428, 3456]);
   const kindStats = { dungeon: 0, raid: 0, group: 0, repeatable: 0, fromZone: 0 };
+  let withXp = 0, withLimits = 0;
+  // CMaNGOS slips: one of the four Atiesh quests (9257, 9269-9271) has ten times the others' value
+  const XP_FIXES = new Map([[9257, 14300]]);
+  // race ids by their bit in QuestieDB's masks (its enum/expansions.lua, raceMaskById: 95 and 96 are
+  // Forever's Skyborne, Alliance and Horde)
+  const RACES = [[1, 1n], [2, 2n], [3, 4n], [4, 8n], [5, 16n], [6, 32n], [7, 64n], [8, 128n], [95, 1n << 32n], [96, 1n << 33n]];
 
   for (const [idStr, q] of Object.entries(corrected.quest.rows)) {
     if (!q.name) continue;
@@ -527,6 +533,27 @@ let questStats = {};
       const a = (mask & ALLIANCE) !== 0n, h = (mask & HORDE) !== 0n;
       side = a && !h ? 1 : h && !a ? 2 : 0;
     }
+    // who can take it beyond faction, level and class (Data/QuestLimits.lua), "kind:value;...":
+    // r races (only when not a whole faction), x quests that rule it out once done or in your log,
+    // m / M reputation needed / no longer offered at (faction:points, 0 = Neutral), l highest level,
+    // s spell you must know (negative: must not know)
+    const limits = [];
+    {
+      const a = mask & ALLIANCE, h = mask & HORDE;
+      if (mask !== 0n && !((a === 0n || a === ALLIANCE) && (h === 0n || h === HORDE))) {
+        const races = RACES.filter(([, bit]) => (mask & bit) !== 0n).map(([r]) => r);
+        if (races.length) limits.push("r:" + races.join(","));
+      }
+      const not = new Set([...ids(q.exclusiveTo), ...(q.disabledByQuest ? [q.disabledByQuest] : [])]);
+      not.delete(id);
+      if (not.size) limits.push("x:" + [...not].sort((p, r) => p - r).join(","));
+      const minRep = seq(q.requiredMinRep), maxRep = seq(q.requiredMaxRep);
+      if (typeof minRep[0] === "number") limits.push(`m:${minRep[0]}:${minRep[1] || 0}`);
+      if (typeof maxRep[0] === "number") limits.push(`M:${maxRep[0]}:${maxRep[1] || 0}`);
+      if (q.requiredMaxLevel) limits.push("l:" + q.requiredMaxLevel);
+      if (typeof q.requiredSpell === "number" && q.requiredSpell !== 0) limits.push("s:" + q.requiredSpell);
+    }
+    if (limits.length) withLimits++;
     // zone: >0 AreaTable id, <0 QuestSort category
     let zoneName = null, zoneUi = null;
     const z = q.zoneOrSort || 0;
@@ -588,8 +615,12 @@ let questStats = {};
     }
     if (parts.length) withObjectives++;
     // rewards: CMaNGOS (Classic quests only)
-    let rewards = null, money = 0, spell = 0;
+    let rewards = null, money = 0, spell = 0, xp = 0;
     if (t) {
+      // experience: CMaNGOS has the copper paid instead at the level cap, 0.6 for each point (Classic,
+      // quests up to level 60; its Quest::XPValue). The full amount, at up to 5 levels above the quest.
+      const capMoney = qt.col(t, "RewMoneyMaxLevel") || 0;
+      if (capMoney > 0 && (qt.col(t, "QuestLevel") || 0) > 0) { xp = XP_FIXES.get(id) || Math.ceil(capMoney / 0.6 - 1e-6); withXp++; }
       const rw = [];
       for (const i of [1, 2, 3, 4]) { const it = qt.col(t, "RewItemId" + i); if (it) { rw.push(`i:${it}:${qt.col(t, "RewItemCount" + i) || 1}`); add(itemQuests, it, "reward", id); } }
       for (const i of [1, 2, 3, 4, 5, 6]) { const it = qt.col(t, "RewChoiceItemId" + i); if (it) { rw.push(`c:${it}:${qt.col(t, "RewChoiceItemCount" + i) || 1}`); add(itemQuests, it, "reward", id); } }
@@ -617,10 +648,10 @@ let questStats = {};
       next: q.nextQuestInChain || 0, rewards, money, rep: repRewards, origin,
       flags: ((q.specialFlags || 0) & 1) | kind, sourceItem: q.sourceItemId || 0,
       skill: typeof skill[0] === "number" ? `${skill[0]}:${skill[1] || 0}` : null,
-      breadcrumbFor: q.breadcrumbForQuestId || 0, spell, classic: !!t,
+      breadcrumbFor: q.breadcrumbForQuestId || 0, spell, classic: !!t, xp, limits: limits.join(";") || null,
     });
   }
-  questStats = { quests: quests.size, questsForeverNew: foreverNew, questsWithObjectives: withObjectives, questsWithRewards: withRewards, questKinds: kindStats };
+  questStats = { quests: quests.size, questsForeverNew: foreverNew, questsWithObjectives: withObjectives, questsWithRewards: withRewards, questsWithXp: withXp, questsLimited: withLimits, questKinds: kindStats };
 
   // Reputation per kill (CMaNGOS creature_onkill_reputation): NPC field 15
   // "factionId:value:maxStanding[:a|h];..." (maxStanding 0 Hated .. 7 Exalted: no gain once you
@@ -1354,6 +1385,15 @@ const orphanItems = [...itemSources.keys()].filter((id) => !items.has(id));
     }
     writeData(`Quests_${String(b).padStart(2, "0")}`, lines.join("\n") + "\n");
   }
+  // few quests have limits and many no XP: a table each rather than more row fields
+  const xq = ["local XQ = WoogleData.questXP"], ql = ["local QL = WoogleData.questLimits"];
+  for (const id of [...quests.keys()].sort((a, b) => a - b)) {
+    const q = quests.get(id);
+    if (q.xp) xq.push(`XQ[${id}]=${q.xp}`);
+    if (q.limits) ql.push(`QL[${id}]=${luaString(q.limits)}`);
+  }
+  writeData("QuestXP", xq.join("\n") + "\n");
+  writeData("QuestLimits", ql.join("\n") + "\n");
   const vc = ["local VC = WoogleData.vendorConds"];
   for (const [id, text] of [...vendorConds].sort((a, b) => a[0] - b[0])) vc.push(`VC[${id}]=${luaString(text)}`);
   writeData("VendorConds", vc.join("\n") + "\n");

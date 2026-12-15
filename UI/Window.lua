@@ -722,6 +722,12 @@ local function questRewardRows(q)
       level = r.kind == "choice" and 2 or 1, levelText = r.kind == "choice" and "Choice" or "Reward",
       zone = "", chance = r.count, rightText = r.count > 0 and ("x" .. r.count) or "" } -- count 0: unknown (QuestieDB)
   end
+  local xp, now = DB.QuestXP(q.id, ItemFilter.myLevel())
+  if xp then
+    rows[#rows + 1] = { id = 0, isXP = true, xp = xp, xpNow = now, order = 80, zones = {}, located = true, rankName = "",
+      name = "Experience" .. (now < xp and (" |cff888888(" .. now .. " at your level)|r") or ""),
+      lname = "experience", level = 3, levelText = "XP", zone = "", chance = xp, rightText = tostring(xp) }
+  end
   if (q.money or 0) > 0 then
     rows[#rows + 1] = { id = 0, isMoney = true, order = 90, zones = {}, located = true, rankName = "", name = fmtMoney(q.money),
       lname = "money", level = 3, levelText = "Money", zone = "", chance = 0, rightText = "" }
@@ -923,8 +929,15 @@ local function renderQuestGrid(q)
   P.obj.data = questObjectiveRows(q)
   P.giv.data = questGiverRows(q)
   local rew = questRewardRows(q)
-  if #rew == 0 then
-    rew = q.isNewInForever and { infoRow("Not in any open data yet (new in Forever)") } or {}
+  if q.recordedRewards then
+    if #rew == 0 then rew = { infoRow("No items or gold") } end
+    P.rew.title:SetText("Rewards |cff33ccff(as you saw them)|r")
+  elseif q.isNewInForever and #q.rewards == 0 then
+    -- no open data has its items (what it does have, such as reputation, shows above)
+    rew[#rew + 1] = infoRow("Items not in any open data yet: read the quest")
+    rew[#rew + 1] = infoRow("at its giver and Woogle remembers them")
+    P.rew.title:SetText("Rewards")
+  elseif #rew == 0 then
     P.rew.title:SetText("Rewards")
   else
     -- Forever-new quests: reward items from QuestieDB (rewarded or a choice; no counts or money)
@@ -1282,7 +1295,9 @@ local function refreshResults()
       row.left:SetText((r.inLog and "  " or "") .. (STATUS_ICON[questStatus(r.id)] or "") .. (q and q.name or r.name) .. " |cff888888[" .. (q and q.level or "?") .. "]|r"
         .. (chain and (" |cffd0b070(" .. chain .. ")|r") or "") .. (q and q.isNewInForever and " |cff33ff99New|r" or "")
         .. DB.QuestTags(q) .. eventTag(q and q.eventName))
-      row.right:SetText((q and SIDE_TAG[q.side] or "") .. " |cff888888" .. (q and q.zoneName or "") .. "|r")
+      -- ordered by experience: how much, at your level
+      row.right:SetText(r.xp and (r.xp > 0 and (r.xp .. " XP") or "|cff888888? XP|r")
+        or (q and SIDE_TAG[q.side] or "") .. " |cff888888" .. (q and q.zoneName or "") .. "|r")
       if state.quest and state.quest.id == r.id then row:LockHighlight() else row:UnlockHighlight() end
       row:Show()
     elseif r and mobsView then
@@ -1314,7 +1329,7 @@ local function refreshResults()
   if questsView then
     local log, typed, f = state.questFilter.scope == "log", frame.search:GetText() ~= "", state.questFilter
     frame.resultsEmpty:SetText(not log and (typed and "No quest matches."
-        or QuestLog.browsing() and "No quest for you matches these filters." or "Type a quest name or id, or open Filters to browse by kind, zone or level.")
+        or QuestLog.browsing() and "No quest for you matches these filters." or "Type a quest name or id, or open Filters to list what you can pick up now, or by kind, zone, level or reward.")
       or QuestLog.total == 0 and "Your quest log is empty. Untick In my quest log to search every quest."
       or (typed and f.zone == "" and f.status == "all") and "No quest in your log matches. Untick In my quest log to search every quest."
       or "No quest in your log matches these filters.")
@@ -1833,6 +1848,7 @@ local function selectQuest(id, restoring)
   local parts = { "Level " .. q.level .. (q.reqLevel > 0 and (" (req " .. q.reqLevel .. ")") or "") }
   if q.side ~= 0 then parts[#parts + 1] = (q.side == 1 and "|cff3399ff" or "|cffff3333") .. q.sideName .. "|r" end
   if q.zoneName then parts[#parts + 1] = q.zoneName end
+  if #q.raceNames > 0 then parts[#parts + 1] = table.concat(q.raceNames, "/") end
   if #q.classNames > 0 then parts[#parts + 1] = table.concat(q.classNames, "/") end
   if q.skill then parts[#parts + 1] = q.skill.name .. " " .. q.skill.value end
   if q.eventName then parts[#parts + 1] = "|cff" .. EVENT_HEX .. q.eventName .. "|r" end
@@ -1951,6 +1967,8 @@ function QuestLog.read()
 end
 
 QuestLog.STATUS = { { "all", "Any status" }, { "ready", "Ready to turn in" }, { "active", "In progress" } }
+QuestLog.FACTIONS = { { "any", "Any reputation" } } -- and every faction quests give reputation with (DB.QuestFactions, when first shown)
+QuestLog.ORDERS = { { "level", "Lowest level first" }, { "xp", "Most XP first" } }
 QuestLog.KINDS = { { "any", "Any kind" }, { "class", "My class quests" }, { "dungeon", "Dungeon" }, { "raid", "Raid" },
                    { "group", "Group" }, { "repeatable", "Repeatable" } }
 QuestLog.zones = { { "", "All zones" } } -- refilled from the log's groups (the dropdown reads it when opened)
@@ -2027,22 +2045,52 @@ function QuestLog.search(text)
   return out
 end
 
+-- your race id, or nil when the client doesn't say
+function QuestLog.myRace()
+  if not UnitRace then return nil end
+  local _, _, id = UnitRace("player")
+  if type(issecretvalue) == "function" and issecretvalue(id) then return nil end
+  return type(id) == "number" and id or nil
+end
 -- All quests: the sidebar's filters as DB.FilterQuests takes them, or nil when none is on
 function QuestLog.spec()
   local f, m = state.questFilter, UI.more("quests")
-  local spec = { kind = f.kind ~= "any" and f.kind or nil, classId = Spell.myClass(), new = m.new,
-                 level = m.myLevel and ItemFilter.myLevel() or nil }
+  local classId, level = Spell.myClass(), ItemFilter.myLevel()
+  local spec = { kind = f.kind ~= "any" and f.kind or nil, classId = classId, new = m.new, rep = m.rep,
+                 level = m.myLevel and level or nil }
+  if m.reward then spec.reward = { slot = m.reward ~= "gear" and m.reward or nil, classId = classId, level = level } end
+  if m.available then
+    local skills = DB.MySkills()
+    spec.available = { level = level, classId = classId, side = Rep.mySide(), status = questStatus,
+                       skill = skills and function(line) return skills[line] or 0 end,
+                       race = QuestLog.myRace(), rep = DB.FactionPoints, knows = DB.IsSpellKnown }
+  end
   if m.here then
     spec.ids = {}
     local key = DB.CurrentZoneKey()
     for _, id in ipairs(key and DB.ZoneQuests(key) or {}) do spec.ids[id] = true end
   end
-  return (spec.kind or spec.new or spec.level or spec.ids) and spec or nil
+  return (spec.kind or spec.new or spec.level or spec.ids or spec.rep or spec.reward or spec.available) and spec or nil
 end
--- With no name typed, a kind, your zone or your level lists every quest that passes
+-- With no name typed, any filter but New lists every quest that passes
 function QuestLog.browsing()
   local m = UI.more("quests")
-  return state.questFilter.kind ~= "any" or m.here or m.myLevel or false
+  return state.questFilter.kind ~= "any" or m.here or m.myLevel or m.available or m.reward ~= nil or m.rep ~= nil or false
+end
+-- What you can pick up now, the zone you are in first, under a heading each
+function QuestLog.byZone(found)
+  local key = DB.CurrentZoneKey()
+  local z = key and DB.GetZone(key)
+  if not z or #found == 0 then return found end
+  local here, near, far = {}, {}, {}
+  for _, id in ipairs(DB.ZoneQuests(key)) do here[id] = true end
+  for _, r in ipairs(found) do local l = here[r.id] and near or far l[#l + 1] = r end
+  if #near == 0 or #far == 0 then return found end
+  local out = { { header = "In " .. z.name } }
+  for _, r in ipairs(near) do out[#out + 1] = r end
+  out[#out + 1] = { header = "Elsewhere" }
+  for _, r in ipairs(far) do out[#out + 1] = r end
+  return out
 end
 
 -- Quests for the sidebar: your quest log (filtered), or every quest matching the text.
@@ -2068,13 +2116,24 @@ local function questSearch(text)
     end
     found = kept
   end
-  if not state.filter.nextOnly then return found end
-  -- only the next step of each chain; an exact name or id (/woogle quest, a click to look up) always shows
-  local out = {}
-  for _, r in ipairs(found) do
-    if (r.score or 0) >= 3 or QuestLog.isNext(r.id) then out[#out + 1] = r end
+  if state.filter.nextOnly then
+    -- only the next step of each chain; an exact name or id (/woogle quest, a click to look up) always shows
+    local out = {}
+    for _, r in ipairs(found) do
+      if (r.score or 0) >= 3 or QuestLog.isNext(r.id) then out[#out + 1] = r end
+    end
+    found = out
   end
-  return out
+  if blank and UI.more("quests").order == "xp" then
+    local level = ItemFilter.myLevel()
+    for _, r in ipairs(found) do local _, now = DB.QuestXP(r.id, level) r.xp = now or 0 end
+    table.sort(found, function(a, b)
+      if a.xp ~= b.xp then return a.xp > b.xp end
+      if a.name ~= b.name then return a.name < b.name end
+      return a.id < b.id
+    end)
+  end
+  return blank and spec.available and QuestLog.byZone(found) or found
 end
 
 local VIEW_HINT = { items = "Item name, link or id", mobs = "Mob, node, vendor or zone", quests = "Quest name or id", npcs = "NPC name or title", zones = "Zone or dungeon name", lists = "List name",
@@ -2656,6 +2715,9 @@ local function questTooltip(questId)
   if q.kindFromZone then GameTooltip:AddLine("* deduced from its zone: the quest data gives no type", 0.6, 0.6, 0.6, true) end
   local status = questStatus(questId)
   if status then GameTooltip:AddLine(STATUS_TEXT[status], status == "done" and 0.2 or 1, status == "done" and 1 or 0.82, status == "done" and 0.6 or 0) end
+  if #q.raceNames > 0 then GameTooltip:AddLine("Only for: " .. table.concat(q.raceNames, ", "), 0.8, 0.8, 0.8, true) end
+  local xp, now = DB.QuestXP(questId, ItemFilter.myLevel())
+  if xp then GameTooltip:AddLine(xp .. " experience" .. (now < xp and (" (" .. now .. " at your level)") or ""), 0.8, 0.8, 0.8) end
   if q.text then GameTooltip:AddLine(q.text, 1, 1, 1, true) end
   GameTooltip:AddLine("Click to open the quest", 0.5, 0.8, 1)
 end
@@ -2708,6 +2770,7 @@ local function makeChoiceDropdown(parent, choices, get, set)
     if ok and dd and dd.SetupMenu then
       ns.Theme.Dropdown(dd)
       dd:SetupMenu(function(_, root)
+        if #choices > 20 and root.SetScrollMode then root:SetScrollMode(400) end
         for _, c in ipairs(choices) do
           root:CreateRadio(c[2], function() return get() == c[1] end, function() set(c[1]) end)
         end
@@ -3310,12 +3373,24 @@ function QuestLog.buildFilters()
   local function apply() UI.searchAgain(questSearch) end
   local zone, group, kind = of("zone", "", QuestLog.zones, log), of("group", "log", QuestLog.GROUPS, log), of("kind", "any", QuestLog.KINDS, all)
   zone.label = function() return f.zone end
-  group.arrange, group.full, kind.full = true, true, true
+  group.arrange, group.full = true, true
+  -- a reward you can wear: any gear, or a slot
+  local reward = UI.choice("quests", "reward", { { "any", "Any reward" } })
+  local first, groups = { { "any", "Any reward" }, { "gear", "Gear I can use" } }, { DB.ITEM_SLOT_GROUPS[1], DB.ITEM_SLOT_GROUPS[2] }
+  reward.make = function(parent, get, set) return ItemFilter.slotDropdown(parent, get, set, first, groups) end
+  reward.label = function() return "Reward: " .. ItemFilter.slotLabel(reward.get(), first) end
+  local rep = UI.choice("quests", "rep", QuestLog.FACTIONS)
+  rep.label = function() return "Reputation: " .. labelOf(QuestLog.FACTIONS, rep.get()) end
+  -- the order of a list with nothing typed (a search keeps its best matches first)
+  local order = UI.choice("quests", "order", QuestLog.ORDERS)
+  order.arrange = true
+  reward.when, rep.when, order.when = all, all, all
   local qf = UI.buildStrip("quests", {
     count = true, top = 25, apply = apply,
-    tip = "In your quest log: status and zone, and how it is grouped. For every quest: kind, zone, your level and what is next for you; with no text in the search box, a kind, your zone or your level lists every quest that matches.",
+    tip = "In your quest log: status and zone, and how it is grouped. For every quest: what you can pick up now, kind, reward, reputation, zone and level; with no text in the search box they list every quest that matches.",
     filters = {
-      of("status", "all", QuestLog.STATUS, log), zone, group, kind,
+      of("status", "all", QuestLog.STATUS, log), zone, group, kind, reward, rep, order,
+      check("available", "Available now", "Only quests you can pick up now: your faction, race, class, level and reputation, not in your log or completed, not ruled out by another quest, and every quest before them done. With nothing typed, the zone you are in comes first. Quests of a world event are left out."),
       check("here", "My zone", "Only quests of the zone or dungeon you are in."),
       check("myLevel", "My level", "Only quests you can take at your level that are still worth doing (not grey, and not far above you)."),
       check("new", "New", "Only quests that are new in WoW: Forever."),
@@ -3360,6 +3435,7 @@ function QuestLog.refreshFilters()
   local qf = frame.questFilters
   if not qf then return end
   local log = state.questFilter.scope == "log"
+  if #QuestLog.FACTIONS == 1 then for _, f in ipairs(DB.QuestFactions()) do QuestLog.FACTIONS[#QuestLog.FACTIONS + 1] = f end end
   qf.scope:SetChecked(log)
   qf.refresh()
   local n = log and QuestLog.shown or 0
@@ -4390,7 +4466,8 @@ function Spell.hideSoDFilter()
            get = function() return state.filter.hideSoD end, set = Spell.setHideSoD }
 end
 
--- The filters' settings (state.filter.slot / armor / myLevel / myClass; saved in WoogleDB.ui)
+-- The filters' settings (state.filter.slot / armor / level (DB.ITEM_LEVEL_WINDOWS) / myClass; saved in
+-- WoogleDB.ui)
 ItemFilter.ARMOR = { { "any", "Any armor" }, { "cloth", "Cloth" }, { "leather", "Leather" }, { "mail", "Mail" }, { "plate", "Plate" } }
 function ItemFilter.load(ui)
   local f = state.filter
@@ -4398,11 +4475,13 @@ function ItemFilter.load(ui)
   f.armor = DB.ARMOR_TYPES[ui.itemArmor or ""] and ui.itemArmor or nil
   f.source = DB.ITEM_SOURCES[ui.itemSource or ""] and ui.itemSource or nil
   f.minQuality = (tonumber(ui.itemQuality) or 0) > 0 and tonumber(ui.itemQuality) or nil
-  f.myLevel, f.myClass = ui.itemMyLevel and true or false, ui.itemMyClass and true or false
+  -- (up to 0.14 the level was a checkbox, My level: ui.itemMyLevel)
+  f.level = ui.itemLevel or (ui.itemMyLevel and "mine") or nil
+  f.myClass = ui.itemMyClass and true or false
 end
 function ItemFilter.save(ui)
   local f = state.filter
-  ui.itemSlot, ui.itemArmor, ui.itemMyLevel, ui.itemMyClass = f.slot, f.armor, f.myLevel or nil, f.myClass or nil
+  ui.itemSlot, ui.itemArmor, ui.itemLevel, ui.itemMyLevel, ui.itemMyClass = f.slot, f.armor, f.level, nil, f.myClass or nil
   ui.itemSource, ui.itemQuality = f.source, f.minQuality
 end
 
@@ -4415,7 +4494,8 @@ end
 -- What DB.ItemMatches / DB.FilterItems take
 function ItemFilter.spec()
   local f = state.filter
-  return { slot = f.slot, armor = f.armor, level = f.myLevel and ItemFilter.myLevel() or nil,
+  local lowest, highest = DB.LevelWindow(f.level, ItemFilter.myLevel())
+  return { slot = f.slot, armor = f.armor, level = highest, minLevel = lowest,
            classId = f.myClass and Spell.myClass() or nil, hideSoD = f.hideSoD,
            source = f.source, minQuality = f.minQuality }
 end
@@ -4430,26 +4510,29 @@ function ItemFilter.rightText(item)
   return lvl > 0 and ("|cff888888Lvl " .. lvl .. "|r") or ""
 end
 
-function ItemFilter.slotLabel()
-  local key = state.filter.slot
+ItemFilter.SLOT_FIRST = { { "any", "Any slot or type" } }
+-- a slot's or category's name; `first`: the choices before the groups
+function ItemFilter.slotLabel(key, first)
   for _, g in ipairs(DB.ITEM_SLOT_GROUPS) do
     for _, c in ipairs(g[2]) do if c[1] == key then return c[2] end end
   end
-  return "Any slot"
+  return labelOf(first or ItemFilter.SLOT_FIRST, key)
 end
 
--- The slot dropdown: Any slot, then a submenu each for armor and jewelry, weapons and other (the
--- client's menu); without it a button that cycles through them all.
-function ItemFilter.slotDropdown(parent, get, set)
-  local flat = { { "any", "Any slot" } }
-  for _, g in ipairs(DB.ITEM_SLOT_GROUPS) do for _, c in ipairs(g[2]) do flat[#flat + 1] = c end end
+-- The slot and category dropdown: any, then a submenu per group (armor and jewelry, weapons,
+-- consumables, ...; the client's menu); without it a button that cycles through them all.
+function ItemFilter.slotDropdown(parent, get, set, first, groups)
+  first, groups = first or ItemFilter.SLOT_FIRST, groups or DB.ITEM_SLOT_GROUPS
+  local flat = {}
+  for _, c in ipairs(first) do flat[#flat + 1] = c end
+  for _, g in ipairs(groups) do for _, c in ipairs(g[2]) do flat[#flat + 1] = c end end
   if DropdownButtonMixin then
     local ok, dd = pcall(CreateFrame, "DropdownButton", nil, parent, "WowStyle1DropdownTemplate")
     if ok and dd and dd.SetupMenu then
       ns.Theme.Dropdown(dd)
       dd:SetupMenu(function(_, root)
-        root:CreateRadio("Any slot", function() return get() == "any" end, function() set("any") end)
-        for _, g in ipairs(DB.ITEM_SLOT_GROUPS) do
+        for _, c in ipairs(first) do root:CreateRadio(c[2], function() return get() == c[1] end, function() set(c[1]) end) end
+        for _, g in ipairs(groups) do
           local sub = root:CreateButton(g[1])
           for _, c in ipairs(g[2]) do
             sub:CreateRadio(c[2], function() return get() == c[1] end, function() set(c[1]) end)
@@ -4457,7 +4540,7 @@ function ItemFilter.slotDropdown(parent, get, set)
         end
       end)
       dd.Refresh = function(self)
-        if self.SetDefaultText then self:SetDefaultText(ItemFilter.slotLabel()) end
+        if self.SetDefaultText then self:SetDefaultText(ItemFilter.slotLabel(get(), first)) end
         if self.Update then self:Update() end
       end
       return dd
@@ -4485,7 +4568,7 @@ function ItemFilter.check(parent, label, tip, onClick)
   return cb
 end
 
--- The Items strip: slot and armor; source and quality; My level, My class and Hide SoD
+-- The Items strip: slot or category and armor; source and quality; required level; My class and Hide SoD
 function ItemFilter.build()
   local s = state.filter
   local function of(key, field, default, choices)
@@ -4497,14 +4580,14 @@ function ItemFilter.build()
              get = function() return s[key] end, set = function(v) s[key] = v and true or false end }
   end
   local slot = of("slot", "slot", "any")
-  slot.make, slot.label = ItemFilter.slotDropdown, ItemFilter.slotLabel
+  slot.make, slot.label = ItemFilter.slotDropdown, function() return ItemFilter.slotLabel(s.slot) end
   frame.itemFilters = UI.buildStrip("items", {
     split = 0.4, apply = function() UI.searchAgain(itemSearch) end,
-    tip = "Slot, armor type, source, quality, your level and your class. With no text in the search box, a slot, armor type or source lists every item of it.",
+    tip = "Slot or kind of item, armor type, source, quality, required level and your class. With no text in the search box, a slot or kind, armor type or source lists every item of it.",
     filters = {
       slot, of("armor", "armor", "any", ItemFilter.ARMOR),
       of("source", "source", "any", DB.ITEM_SOURCE_CHOICES), of("quality", "minQuality", 0, DB.ITEM_QUALITY_CHOICES),
-      check("myLevel", "My level", "Only items you can use at your level (required level at most yours; mail and plate from level 40 for the classes that learn them then)."),
+      of("level", "level", "any", DB.ITEM_LEVEL_WINDOWS),
       check("myClass", "My class", "Only items your class can use: weapons it can learn, armor it can wear, and items made for other classes left out."),
       Spell.hideSoDFilter(),
     },
@@ -4815,6 +4898,7 @@ end
 -- The sidebar filter as a test on a spell (nil: every spell)
 -- (Hide SoD, the setting Created By's checkbox shares, leaves out Season of Discovery recipes)
 Spell.LEARN = { { "any", "Learned anywhere" }, { "trainer", "From a trainer" }, { "recipe", "Not from a trainer" } }
+Spell.KNOWN = { { "any", "Learned or not" }, { "unknown", "Not learned yet" }, { "now", "Learnable now" }, { "known", "Already learned" } }
 function Spell.pred()
   local m, tests = UI.more("spells"), { Spell.kindPred() }
   if state.filter.hideSoD then tests[#tests + 1] = function(s) return not s.isSoD end end
@@ -4823,6 +4907,11 @@ function Spell.pred()
   if m.new then tests[#tests + 1] = function(s) return s.isNew end end
   local lvl = m.myLevel and ItemFilter.myLevel()
   if lvl then tests[#tests + 1] = function(s) return (s.level or 0) <= lvl end end
+  if m.known then
+    local me = m.known == "now" and { level = ItemFilter.myLevel(), classId = Spell.myClass(), skills = DB.MySkills() }
+    local want = m.known == "known"
+    tests[#tests + 1] = function(s) return (not me or DB.CanLearnSpell(s, me)) and (DB.IsSpellKnown(s.id) == true) == want end
+  end
   return UI.allOf(tests)
 end
 function Spell.kindPred()
@@ -5014,8 +5103,10 @@ end
 function Spell.emptyText() return "No spell matches." end
 
 function Spell.buildFilters()
-  UI.buildViewFilters(Spell, "spells", Spell.choices(), "The class or profession, how it is learned, and your level.", {
-    UI.choice("spells", "learn", Spell.LEARN),
+  local known = UI.choice("spells", "known", Spell.KNOWN)
+  known.full = true
+  UI.buildViewFilters(Spell, "spells", Spell.choices(), "The class or profession, how it is learned, whether you know it, and your level. Learnable now: your class's spells at your level, and your professions' at your skill (a recipe that no trainer teaches still needs its item).", {
+    UI.choice("spells", "learn", Spell.LEARN), known,
     UI.checkFilter("spells", "myLevel", "My level", "Only what you can learn at your level. Recipes without a required level always show."),
     UI.checkFilter("spells", "new", "New", "Only recipes that are new in WoW: Forever."),
     Spell.hideSoDFilter(),
@@ -5759,7 +5850,7 @@ local function sourceRowClick(row, button)
       return
     end
     if e.isQuest then openQuest(e.id) return end
-    if e.isMoney or e.isRep then return end
+    if e.isMoney or e.isXP or e.isRep then return end
     if e.isObjective or e.isGiver then
       if e.objKind == "item" then
         if IsModifiedClick("CHATLINK") and e.item then ChatEdit_InsertLink(itemLink(e.item)) return end
@@ -5828,6 +5919,9 @@ local function sourceRowEnter(row)
       if e.item and not e.item.recordedOnly then GameTooltip:SetItemByID(e.id) else GameTooltip:SetText(e.name, 1, 1, 1) end
     elseif (e.isObjective or e.isGiver) and (e.objKind == "npc" or e.objKind == "object") then
       sourceTooltip({ id = e.id, isObject = e.objKind == "object" })
+    elseif e.isXP then
+      GameTooltip:SetText(e.xp .. " experience", 1, 1, 1)
+      if e.xpNow < e.xp then GameTooltip:AddLine("You are more than 5 levels above this quest, so Classic pays " .. e.xpNow .. ".", 0.8, 0.8, 0.8, true) end
     elseif e.isMoney or e.isRep or e.objKind == "rep" then
       GameTooltip:SetText(e.name, 1, 1, 1)
     else sourceTooltip(e) end
@@ -5994,7 +6088,7 @@ function UI.recents(kind, max)
 end
 
 UI.EMPTY_HINT = {
-  items = "Search by name, link or id, or open Filters to browse a slot, armor type or source.",
+  items = "Search by name, link or id, or open Filters to browse a slot, a kind of item or a source.",
   quests = "Pick a quest from the list, or untick In my quest log to search or browse every quest.",
   npcs = "Search by name or title, or open Filters to list vendors, trainers, rares and more near you.",
   zones = "Pick a zone, dungeon or subzone from the list.",

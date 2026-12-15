@@ -117,6 +117,13 @@ Each `Data/*.lua` file is a list of assignments into `WoogleData.*` (created by
   origin(0 Classic/1 changed/2 Forever), flags(1 repeatable, 2 dungeon, 4 raid, 8 group: CMaNGOS
   quest Type 81/62/1, else a dungeon or raid zone; 16 = deduced from the zone), sourceItem, skill "id:value",
   breadcrumbFor, spell}`.
+- `QuestXP.lua`: `XQ[questId]=experience`, the full Classic amount, worked out from CMaNGOS's
+  `RewMoneyMaxLevel` (copper paid instead at the level cap: 0.6 per point). Forever-new quests have none.
+- `QuestLimits.lua`: `QL[questId]="kind:value;..."` from QuestieDB, who can take a quest beyond faction,
+  level and class: `r:raceId,...` (only when not a whole faction; 95 / 96 Skyborne), `x:questId,...` (ruled
+  out once one of these is done or in your log), `m:faction:points` / `M:faction:points` (reputation needed /
+  no longer offered at; 0 = Neutral, 3000 Friendly, 9000 Honored, ...), `l:level` (highest), `s:spell`
+  (must know; negative: must not).
 - Quest back-references: item fields 13 rewardedBy, 14 neededFor, 15 startsQuest; NPC fields 9
   startsQuests, 10 endsQuests (all `"id;id"`).
 - Vendors: item field 16 soldBy `"npcId[:maxcount:restockSeconds][~conditionId];..."`, 17 buy

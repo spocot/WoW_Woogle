@@ -127,6 +127,21 @@ const factions = new Map(), repRewards = new Map();
     "Barkskin Satchel: Dala Fairmaw (256629, AllTheThings) for 15 Deadwood Tribal Beads (263439)");
 }
 
+{
+  // quest experience and limits (QuestXP.lua, QuestLimits.lua)
+  const xp = loadTable("QuestXP.lua", "XQ"), limits = loadTable("QuestLimits.lua", "QL");
+  let bad = 0;
+  for (const v of xp.values()) if (!Number.isInteger(v) || v <= 0 || v > 20000) bad++;
+  check(xp.size > 3000 && bad === 0, `quest experience: ${xp.size}, ${bad} bad`);
+  check(xp.get(7) === 170 && xp.get(176) === 875, "Kobold Camp Cleanup (7) gives 170 experience, WANTED: Hogger (176) 875");
+  bad = 0;
+  for (const v of limits.values()) for (const tok of String(v).split(";")) {
+    if (!/^(r:\d+(,\d+)*|x:\d+(,\d+)*|[mM]:\d+:-?\d+|l:\d+|s:-?\d+)$/.test(tok)) bad++;
+  }
+  check(limits.size > 800 && bad === 0, `quest limits: ${limits.size}, ${bad} bad`);
+  check(limits.get(26)?.startsWith("r:6") && limits.get(27)?.startsWith("r:4"), "A Lesson to Learn: 26 for Tauren, 27 for Night Elves");
+}
+
 // Quests: structure and cross-references
 {
   let danglingQ = 0, badTok = 0;

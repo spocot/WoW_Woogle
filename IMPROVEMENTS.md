@@ -3,7 +3,7 @@
 A backlog of features, lookups and data Woogle could add. Brainstormed 2026-12-01, after 0.12.0;
 the Filtering (25-46), Memory (47-54) and More to look up (55-62) sections added 2026-12-12, Data quality (63-64) on 2026-12-13.
 Only what is still open is here; what has been built is in `FEATURES.md` (idea numbers are kept,
-so gaps in the numbering are done ideas: 1-7, 9, 12, 16, 17, 23, 25, 26, 34, 36, 39, 40, 43, 47-52, 58, 60).
+so gaps in the numbering are done ideas: 1-7, 9, 11, 12, 16, 17, 23, 25-27, 29, 33-36, 39, 40, 43, 44, 47-52, 58, 60).
 
 Effort: **S** = a few hours, **M** = about one session, **L** = several sessions.
 
@@ -28,13 +28,11 @@ add-ons last. Within a phase, top to bottom. Move an idea up when players ask fo
 8. ~~Sparse item fields in side tables (52)~~: new item data (stats, sets) goes in `WoogleData.itemX`.
 9. ~~Lighter spawn decoding (51)~~ and Fewer short-lived tables (53): tooltips done; tight loops open.
 
-**Phase 3: what can I do, what can I use**
-10. Available to me (11), then Rewards usable by me (33): together, "quests for me with an
-    upgrade for me".
-11. Record rewards and givers for Forever-new quests (13): the only fix for Forever quests missing
-    from all open data; needs in-game testing.
-12. Level window (27), Non-gear categories (29), Gives reputation with a faction (35).
-13. Spells: not learned yet, learnable now (44).
+**Phase 3: what can I do, what can I use**: built 2026-12-15 (`FEATURES.md`).
+10. ~~Available to me (11), then Rewards usable by me (33).~~
+11. ~~Record rewards and givers for Forever-new quests (13)~~: sharing them over sync is open (phase 6).
+12. ~~Level window (27), Non-gear categories (29), Gives reputation with a faction (35).~~
+13. ~~Spells: not learned yet, learnable now (44).~~
 14. ~~Reputation rewards (58)~~: built 2026-12-12 (`FEATURES.md`).
 
 **Phase 4: new things to look up** (new data, in the side tables of 52)
@@ -55,7 +53,7 @@ add-ons last. Within a phase, top to bottom. Move an idea up when players ask fo
 
 **Phase 6: My Loot and sharing**
 25. ~~Zone (40)~~, Contains an item (41), Rate differs from Classic (42).
-26. Shared drop rates, the export (21), and Lists, sharing over sync (24).
+26. Recorded quests over sync (13), Shared drop rates, the export (21), and Lists, sharing over sync (24).
 
 **Phase 7: big changes and extras**
 27. Load rarely used data on demand (54), then Full-text search (61) on top of it.
@@ -87,13 +85,9 @@ Flight paths would come from wago.tools (`TaxiNodes`, `TaxiPath`) for the Foreve
 
 ## Quests
 
-11. **Available to me** (M, high value). Quests you can pick up now, filtered by level, faction
-    and completed prerequisites, sorted by your zone. Partly there: "Only next in chain" on quest
-    lists (`DB.QuestUnlocked`) hides completed quests and ones whose prerequisites you haven't
-    done; no level or class check yet.
-13. **Record rewards and givers for Forever-new quests** (M). These are missing from all open
-    data; the recorder would capture them on QUEST_DETAIL / QUEST_COMPLETE. The only fix for
-    the "not in any open data" note.
+13. **Recorded quests over sync** (M). The recorder keeps the rewards, givers and enders of Forever's
+    quests (`Recorder.RecordQuest`); share them like vendors, so one player's reading fills in
+    everyone's. New record code: `Sync.FORMAT` (`SYNC_DESIGN.md` section 10).
 
 ## Professions
 
@@ -128,28 +122,15 @@ each view filters by is in `FEATURES.md`. Ideas to take filtering further, per v
 
 ### Items
 
-27. **Level window** (S). Instead of only My level: "up to N levels above me" for the next
-    upgrade, or a min-max required level.
 28. **Stats** (L, high value). Strength, Agility, Stamina, Intellect, Spirit, armor, weapon speed
     and damage. The Forever client's ItemSparse has the stat columns; a new item field (or a
     separate stats table to keep item rows small). "Agility leather legs for levels 30-40".
-29. **Non-gear categories** (S). Consumables (potions, food, elixirs, flasks), reagents, recipes per
-    profession, containers, quest items, from item class and subclass (fields 3 and 4). Could
-    share the slot dropdown as another submenu.
 30. **Recipes I can learn** (M). Recipe items for your professions at or below your skill
     (`GetProfessions` / `GetProfessionInfo`, the recipe's learn-at skill).
 31. **Sort the browse list** (M). Required level, item level, name, best drop chance, or distance
     to the nearest source (the list now sorts by required level, item level, quality, name).
 32. **Near me** (M). Only items with a source in your current zone (the zones of an item's
     sources, as `DB.QuestZones` gathers them).
-
-### Quests
-
-33. **Rewards usable by me** (M, high value). Quests whose reward passes the item filters
-    (`DB.ItemMatches` with your class and level; a choice reward counts if any choice does):
-    "quests rewarding a two-hander my class can use". Pairs with Available to me (11).
-35. **Gives reputation with a faction** (S). Quests rewarding reputation with a chosen faction
-    (the data the Factions view's Quests tab uses).
 
 ### NPCs
 
@@ -167,8 +148,6 @@ each view filters by is in `FEATURES.md`. Ideas to take filtering further, per v
 
 ### Spells and Objects
 
-44. **Spells: not learned yet, learnable now** (S-M). `IsSpellKnown` / `IsPlayerSpell` for what
-    you know; profession skill for what you can learn now (My level, the required level, is built).
 45. **Objects: gatherable at my skill** (M). Herbs and veins your Herbalism or Mining skill can
     gather. Needs each node's required skill (CMaNGOS `gameobject_template` lock, not extracted
     yet).

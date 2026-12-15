@@ -77,7 +77,7 @@ local function recorderCommand(args)
     s.enabled and "|cff33ff99on|r" or "|cffff5555off|r", s.corpses or 0, s.npcs or 0, s.objects or 0, s.items or 0))
   msg(string.format("  %d mobs and %d items not in the bundled data. Your rate replaces the Classic one after %d corpses.",
     s.newNpcs or 0, s.newItems or 0, R.MIN_SAMPLES))
-  msg(string.format("  %d vendors visited, %d items on sale recorded.", s.vendors or 0, s.vendorItems or 0))
+  msg(string.format("  %d vendors visited, %d items on sale recorded; %d Forever quests seen.", s.vendors or 0, s.vendorItems or 0, s.quests or 0))
   if (s.catches or 0) > 0 then msg(string.format("  %d fishing catches in %d zones.", s.catches, s.fishingZones or 0)) end
   local disc = {}
   for reaction, k in pairs(R.Discounts and R.Discounts() or {}) do
@@ -254,6 +254,7 @@ local function showQuest(id)
     else name = (ns.data.factions[o.id] or ("faction " .. o.id)) .. " reputation" end
     msg(string.format("  - %s%s", name or (o.kind .. " " .. o.id), (o.count or 0) > 0 and (" x" .. o.count) or ""))
   end
+  if q.xp then msg("  Experience: " .. q.xp) end
   if #q.rewards > 0 then
     local parts = {}
     for _, r in ipairs(q.rewards) do

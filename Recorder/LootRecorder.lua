@@ -16,6 +16,7 @@ local rec            -- WoogleDB.rec
 local index          -- index[kind][itemId] = { [sourceId] = true }; index.vend[itemId] = { [npcId] = true }
 local seen = {}      -- seen[guid] = { drops = {items}, skin = {items}, pick = {items}, objs = {items} }
 local seenCount = 0
+local questIndex     -- recorded quests by reward item, starter and ender; rebuilt lazily
 local discountCache  -- [reaction] = price factor learned from your visits (0.9 = 10% off); rebuilt lazily
 
 ---------------------------------------------------------------- helpers
@@ -80,6 +81,12 @@ function Recorder.Init(saved)
   --            i = { [itemId] = { p = pricePaid, s = stack, l = limited, c = cost, t = lastSeen,
   --                               r = your standing with the vendor (UnitReaction 1-8), w = "Character-Realm" } } }
   rec.vend = rec.vend or {}
+  -- quests new or changed in Forever, as their givers showed them (Recorder.RecordQuest):
+  -- [questId] = { n = name, l = level, z = uiMap, s = { "n:<npcId>" | "o:<objectId>", ... } (starts),
+  --               e = the same (ends), r = "c:item:count;i:item:count" ("" none), m = copper,
+  --               x = experience, xl = your level then (it falls once you are far above the quest), t = last seen }
+  rec.quests = rec.quests or {}
+  questIndex = nil
   seen, seenCount = {}, 0
   rebuildIndex()
 end
@@ -279,6 +286,70 @@ function Recorder.RecordMerchant(snap)
   return added
 end
 
+-- A quest as its giver or ender showed it. Only quests that are new or changed in Forever (or that the
+-- bundled data doesn't know) are kept: no open data has the rewards of most of them.
+-- snap = { id =, name =, level = | nil, role = "start"|"end", source = "n:<npcId>"|"o:<objectId>" | nil,
+--          npcName = , npcLevel = (an NPC's, for ones the data doesn't know), pos = {uiMap, x, y} | nil,
+--          rewards = { { choice = bool, id =, n = }, ... } | nil (not shown, or not loaded yet), money = copper | nil,
+--          xp = experience | nil, playerLevel = yours | nil }
+-- Returns true when something new was learned.
+function Recorder.RecordQuest(snap)
+  if not rec or not rec.enabled or not snap or type(snap.id) ~= "number" or snap.id <= 0 then return false end
+  local row = ns.data and ns.data.quests[snap.id]
+  if row and (row[18] or 0) == 0 then return false end
+  local q, new = rec.quests[snap.id], false
+  if not q then q = {} rec.quests[snap.id] = q new = true end
+  q.t = time and time() or 0
+  if not row then -- the data has no name, level or place for it
+    if type(snap.name) == "string" and snap.name ~= "" and q.n ~= snap.name then q.n, new = snap.name, true end
+    if snap.level and snap.level > 0 then q.l = snap.level end
+    if snap.role == "start" and snap.pos and not q.z then q.z = snap.pos.uiMap end
+  end
+  if snap.source then
+    local key = snap.role == "end" and "e" or "s"
+    local list, known = q[key] or {}, false
+    for _, s in ipairs(list) do if s == snap.source then known = true end end
+    if not known then list[#list + 1] = snap.source q[key], new = list, true end
+    local kind, id = snap.source:match("^(%a):(%d+)$")
+    id = tonumber(id)
+    if kind == "n" then
+      Recorder.NoteNpc(id, snap.npcName, snap.npcLevel)
+      addPoint(rec.pos, id, snap.pos)
+    elseif kind == "o" then addPoint(rec.opos, id, snap.pos) end
+  end
+  if snap.rewards then
+    local parts = {}
+    for _, r in ipairs(snap.rewards) do parts[#parts + 1] = (r.choice and "c:" or "i:") .. r.id .. ":" .. math.max(1, r.n or 1) end
+    local str = table.concat(parts, ";")
+    if q.r ~= str then q.r, new = str, true end
+  end
+  if snap.money and snap.money > 0 then q.m = snap.money end
+  -- the most it was seen to give: a character far above its level is shown less
+  if snap.xp and snap.xp > 0 and snap.xp > (q.x or 0) then q.x, q.xl, new = snap.xp, snap.playerLevel, true end
+  if new then
+    questIndex = nil
+    if ns.DB and ns.DB.InvalidateQuests then ns.DB.InvalidateQuests() end
+    if not row and ns.Search and ns.Search.InvalidateQuests then ns.Search.InvalidateQuests() end
+  end
+  return new
+end
+function Recorder.GetQuest(id) return rec and rec.quests and rec.quests[id] end
+function Recorder.AllQuests() return rec and rec.quests or {} end
+-- Recorded quests by what they give and who starts and ends them:
+-- { items = { [itemId] = { questId, ... } }, starts = { ["n:5"] = { ... } }, ends = { ... } }
+function Recorder.QuestIndex()
+  if questIndex then return questIndex end
+  questIndex = { items = {}, starts = {}, ends = {} }
+  local function put(t, key, id) t[key] = t[key] or {} table.insert(t[key], id) end
+  for id, q in pairs(rec and rec.quests or {}) do
+    for item in (q.r or ""):gmatch("%a:(%d+):%d+") do put(questIndex.items, tonumber(item), id) end
+    for _, s in ipairs(q.s or {}) do put(questIndex.starts, s, id) end
+    for _, s in ipairs(q.e or {}) do put(questIndex.ends, s, id) end
+  end
+  for _, t in pairs(questIndex) do for _, l in pairs(t) do table.sort(l) end end
+  return questIndex
+end
+
 -- Remember names/levels of NPCs that the bundled data doesn't know (Forever-new mobs).
 function Recorder.NoteNpc(npcId, name, level)
   if not rec or not npcId or type(name) ~= "string" or name == "" then return end
@@ -472,7 +543,7 @@ function Recorder.AllItems() return rec and rec.items or {} end
 
 function Recorder.Stats()
   if not rec then return {} end
-  local s = { corpses = rec.corpses, enabled = rec.enabled, npcs = 0, objects = 0, items = 0, newNpcs = 0, newItems = 0, vendors = 0, vendorItems = 0,
+  local s = { corpses = rec.corpses, enabled = rec.enabled, npcs = 0, objects = 0, items = 0, newNpcs = 0, newItems = 0, vendors = 0, vendorItems = 0, quests = 0,
               catches = 0, fishingZones = 0 }
   for _, f in pairs(rec.fish) do s.fishingZones, s.catches = s.fishingZones + 1, s.catches + f.n end
   for _, v in pairs(rec.vend) do
@@ -484,6 +555,7 @@ function Recorder.Stats()
   local items = {}
   for _, kind in ipairs(KINDS) do for itemId in pairs(index[kind]) do items[itemId] = true end end
   for _ in pairs(items) do s.items = s.items + 1 end
+  for _ in pairs(rec.quests) do s.quests = s.quests + 1 end
   for _ in pairs(rec.names) do s.newNpcs = s.newNpcs + 1 end
   for _ in pairs(rec.items) do s.newItems = s.newItems + 1 end
   return s
@@ -493,9 +565,12 @@ function Recorder.Reset()
   if not rec then return end
   for _, kind in ipairs(KINDS) do rec[kind] = {} end
   rec.pos, rec.opos, rec.names, rec.items, rec.corpses, rec.vend = {}, {}, {}, {}, 0, {}
+  rec.quests, questIndex = {}, nil
   seen, seenCount = {}, 0
   discountCache = nil
   rebuildIndex()
+  if ns.DB and ns.DB.InvalidateQuests then ns.DB.InvalidateQuests() end
+  if ns.Search and ns.Search.InvalidateQuests then ns.Search.InvalidateQuests() end
   if ns.Search and ns.Search.Invalidate then ns.Search.Invalidate() end
 end
 
@@ -636,7 +711,57 @@ local function scanMerchantSoon()
   end)
 end
 
+-- The quest window: who shows the quest and, once their items have loaded, its rewards. Asked when a
+-- quest is offered (QUEST_DETAIL) and handed in (QUEST_PROGRESS: only who takes it; QUEST_COMPLETE),
+-- and again when item information arrives (QUEST_ITEM_UPDATE).
+local questRole, questRewards -- "start" | "end", and whether this page lists the rewards
+local function questItems(kind, count)
+  local out = {}
+  for i = 1, count do
+    local _, _, n, _, _, id = safe(GetQuestItemInfo, kind, i)
+    if type(id) ~= "number" or id <= 0 then
+      local link = safe(GetQuestItemLink, kind, i)
+      id = type(link) == "string" and tonumber(link:match("item:(%d+)")) or nil
+    end
+    if not id then return nil end -- not loaded, or not an item (a currency): don't record half a list
+    out[#out + 1] = { choice = kind == "choice", id = id, n = type(n) == "number" and n or 1 }
+  end
+  return out
+end
+local function snapshotQuest()
+  local id = safe(GetQuestID)
+  if not questRole or type(id) ~= "number" or id <= 0 then return nil end
+  local snap = { id = id, name = safe(GetTitleText), role = questRole }
+  local unit = safe(UnitExists, "questnpc") and "questnpc" or "npc"
+  local kind, source = Recorder.ParseGUID(safe(UnitGUID, unit)) -- (a player sharing it, or an item: nil)
+  if kind then
+    snap.source = (kind == "npc" and "n:" or "o:") .. source
+    if kind == "npc" then snap.npcName, snap.npcLevel = safe(UnitName, unit), safe(UnitLevel, unit) end
+    snap.pos = playerPos()
+  end
+  if questRewards then
+    local choices, given = safe(GetNumQuestChoices), safe(GetNumQuestRewards)
+    if type(choices) == "number" and type(given) == "number" then
+      local a, b = questItems("choice", choices), questItems("reward", given)
+      if a and b then
+        for _, r in ipairs(b) do a[#a + 1] = r end
+        snap.rewards = a
+      end
+    end
+    snap.money = safe(GetRewardMoney)
+    snap.xp, snap.playerLevel = safe(GetRewardXP), safe(UnitLevel, "player")
+  end
+  return snap
+end
+local function recordQuest()
+  if not Recorder.IsEnabled() then return end
+  local ok, snap = pcall(snapshotQuest)
+  if ok and snap then pcall(Recorder.RecordQuest, snap) end
+end
+
 local f = CreateFrame("Frame")
+Recorder.eventFrame = f -- (the tests fire events at it)
+for _, ev in ipairs({ "QUEST_DETAIL", "QUEST_PROGRESS", "QUEST_COMPLETE", "QUEST_ITEM_UPDATE", "QUEST_FINISHED" }) do pcall(f.RegisterEvent, f, ev) end
 f:RegisterEvent("ADDON_LOADED")
 f:RegisterEvent("LOOT_READY")
 f:RegisterEvent("PLAYER_TARGET_CHANGED")
@@ -662,6 +787,13 @@ f:SetScript("OnEvent", function(_, event, arg1, _, arg3)
     if spellId == PICKPOCKET_ID or (pickpocketName and safe(C_Spell and C_Spell.GetSpellName, spellId) == pickpocketName) then
       lastPickpocket = GetTime()
     end
+  elseif event == "QUEST_DETAIL" or event == "QUEST_PROGRESS" or event == "QUEST_COMPLETE" then
+    questRole, questRewards = event == "QUEST_DETAIL" and "start" or "end", event ~= "QUEST_PROGRESS"
+    recordQuest()
+  elseif event == "QUEST_ITEM_UPDATE" then
+    if questRole then recordQuest() end
+  elseif event == "QUEST_FINISHED" then
+    questRole = nil
   elseif event == "PLAYER_TARGET_CHANGED" then
     noteUnit("target")
   elseif event == "UPDATE_MOUSEOVER_UNIT" then

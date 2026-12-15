@@ -235,6 +235,7 @@ end
 -- `faction` ("Alliance"/"Horde") sorts quests the player can take first.
 local questEntries
 -- Every search index, to be built again on first use (the window, a few minutes after it closes)
+function Search.InvalidateQuests() questEntries = nil end -- a quest the data doesn't know was recorded
 function Search.ReleaseIndexes() index, byName, npcIndex, questEntries = nil, nil, nil, nil end
 local function buildQuestEntries()
   local list = {}
@@ -243,11 +244,20 @@ local function buildQuestEntries()
     list[#list + 1] = { id = qid, name = row[1], lname = lname, nname = nnameFor(row[1], lname), level = row[2] or 0, side = row[4] or 0 }
     ns.DB.Pause()
   end
+  -- quests only the recorder knows
+  local rec = ns.Recorder and ns.Recorder.IsReady() and ns.Recorder
+  for qid, q in pairs(rec and rec.AllQuests and rec.AllQuests() or {}) do
+    if not data.quests[qid] and q.n then
+      local lname = lower(q.n)
+      list[#list + 1] = { id = qid, name = q.n, lname = lname, nname = nnameFor(q.n, lname), level = q.l or 0, side = 0 }
+    end
+  end
   questEntries = list
 end
 function Search.FindQuests(query, limit, faction)
   local id = tonumber((query or ""):match("^%s*(%d+)%s*$"))
-  if id and data.quests[id] then return { { id = id, name = data.quests[id][1], score = 3 } } end
+  local known = id and ns.DB.GetQuest(id)
+  if known then return { { id = id, name = known.name, score = 3 } } end
   if not questEntries then buildQuestEntries() end
   local mySide = faction == "Alliance" and 1 or faction == "Horde" and 2 or nil
   local entries = {}
@@ -456,7 +466,8 @@ function Search.All(query, opts)
   local questLink = q:match("|Hquest:(%d+)") or q:match("^quest:(%d+)$")
   if questLink then
     local id = tonumber(questLink)
-    if data.quests[id] then put("quest", { { id = id, name = data.quests[id][1], score = 3 } }) end
+    local q = ns.DB.GetQuest(id)
+    if q then put("quest", { { id = id, name = q.name, score = 3 } }) end
   elseif q:find("|Hitem:") then
     put("item", Search.Find(q, 1))
   elseif q:find("|Hspell:") then

@@ -11,6 +11,30 @@ Built on branch `feature/next-release` after 0.14.0.
 
 ### 2026-12-15
 
+- **Quests: what can I do now** (11, 33, 35), filters of every quest:
+  - Available now (`questAvailable` in `Core/DB.lua`): your faction, class, level and profession
+    skill, not in your log or completed, every quest before it done (`DB.QuestUnlocked`), and
+    neither what it leads to done nor, for a breadcrumb, its target picked up. World event quests
+    are left out. Nothing typed: the zone you are in first (`QuestLog.byZone`).
+  - Reward: gear your class can use, or a slot or weapon type of it. Reputation: quests that raise
+    a faction (`DB.QuestFactions`). My level now leaves out other classes' quests.
+- **Quest experience**: in the Rewards panel, the quest tooltip and `/woogle quest`, with what you
+  would get at your level (`DB.QuestXP`), for 3,492 quests: the full Classic amount, worked out in the
+  build from CMaNGOS's money paid at the level cap (`Data/QuestXP.lua`). The recorder adds it for
+  Forever's own quests, and what you saw wins. A list of quests can go by "Most XP first".
+- **Who can take a quest** (`Data/QuestLimits.lua`, from QuestieDB, 1,240 quests): races (also in the
+  quest's header), quests that rule each other out, reputation needed, highest level, a spell you must
+  or must not know. Available now follows them.
+- **Quests as their giver showed them** (13): the recorder keeps the rewards (choices, counts,
+  money), giver and ender of quests new or changed in Forever from the quest window
+  (`Recorder.RecordQuest`, `WoogleDB.rec.quests`): no open data has the item rewards of 1,608 of
+  the 1,872 new ones. `DB.GetQuest` merges them in ("as you saw them"), items and NPCs list them,
+  and quests the data doesn't know at all can be searched and opened.
+- **Items: required level and kinds** (27, 29): the My level checkbox is now a Level filter (up to
+  my level, my last 10 levels, the next 5 or 10: `DB.ITEM_LEVEL_WINDOWS`), and the slot dropdown
+  also has consumables, trade goods, recipes per profession, mounts, pets, keys and quest items.
+- **Spells: not learned yet, learnable now, already learned** (44): `DB.IsSpellKnown`,
+  `DB.CanLearnSpell` (class and level, or your skill in the profession, `DB.MySkills`).
 - **View strip**: an icon per view down the window's left edge (`UI.NAV`, `UI.buildNav`,
   `Theme.NavButton`) instead of ten buttons along the top: All and the database views, then My Loot
   and Lists; a tooltip names each, and the view shown is marked. Room for more views.

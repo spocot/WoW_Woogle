@@ -285,7 +285,7 @@ if #t ~= 1 or not t[1]:find("Huge Gnoll Claw") or not t[1]:find("x1$") or not t[
 t = texts(d.giv)
 if #t ~= 3 or not t[1]:find("^Wanted Poster") or not t[1]:find("Start$") or not t[3]:find("^Marshal Dughan") or not t[3]:find("End$") then fail("givers: " .. table.concat(t, " / ")) end
 t = texts(d.rew)
-if #t ~= 4 or not t[1]:find("^Footman Tunic | Choice | x1") or t[4] ~= "Stormwind | Reputation | +100" then fail("rewards: " .. table.concat(t, " / ")) end
+if #t ~= 5 or t[4] ~= "Experience | XP | 875" or not t[1]:find("^Footman Tunic | Choice | x1") or t[5] ~= "Stormwind | Reputation | +100" then fail("rewards: " .. table.concat(t, " / ")) end
 if not strip(d.rew.panel.title._text):find("Classic data") then fail("rewards title notes Classic data") end
 if strip(d.chain.panel.title._text):find("steps") then fail("Hogger is not in a chain") end
 hover(d.giv.rows[1])
@@ -328,7 +328,7 @@ if strip(F.header.name._text) ~= "Sharptalon's Claw" then fail("back from chain"
 UI.OpenQuests("an ancient grudge")
 if not strip(F.header.name._text):find("An Ancient Grudge") or not strip(F.header.name._text):find("New in Forever") then fail("forever quest header") end
 t = texts(details().rew)
-if #t ~= 1 or not t[1]:find("Not in any open data yet") then fail("forever reward note: " .. table.concat(t, " / ")) end
+if #t ~= 2 or not t[1]:find("^Items not in any open data yet") then fail("forever reward note: " .. table.concat(t, " / ")) end
 click(details().rew.rows[1]) -- info rows do nothing
 if not strip(F.header.name._text):find("An Ancient Grudge") then fail("info row click must not navigate") end
 UI.OpenQuests("defias")
@@ -1308,7 +1308,7 @@ local QF = F.questFilters
 if not QF._shown then fail("the Quests view shows its filters") end
 -- pick a filter value by clicking the (fallback cycling) dropdown until it reads the label
 local function pick(dd, label)
-  for _ = 1, 8 do if strip(dd._text) == label then return end dd._scripts.OnClick(dd) end
+  for _ = 1, 160 do if strip(dd._text) == label then return end dd._scripts.OnClick(dd) end
   fail("filter never reads " .. label .. ": " .. strip(dd._text))
 end
 local function setSearch(t) F.search:SetText(t); F.search._scripts.OnTextChanged(F.search, true) end
@@ -2123,7 +2123,7 @@ do
   for _, b in ipairs(F.viewButtons) do if b.view == "objects" then OB = b elseif b.view == "spells" then SB = b end end
   if not OB or OB.view ~= "objects" or not SB or SB.view ~= "spells" then fail("Objects and Spells view buttons") end
   local function choose(dd, label)
-    for _ = 1, 40 do if strip(dd._text) == label then return end dd._scripts.OnClick(dd) end
+    for _ = 1, 160 do if strip(dd._text) == label then return end dd._scripts.OnClick(dd) end
     fail("filter never reads " .. label .. ": " .. strip(dd._text))
   end
   local function results() local out = {} for _, r in ipairs(visibleRows(F.results)) do out[#out + 1] = strip(r.left._text) end return out end
@@ -2300,7 +2300,7 @@ do
     if id == 576 then return { reaction = 5, currentReactionThreshold = 3000, nextReactionThreshold = 9000, currentStanding = 4200 } end
   end }
   local function choose(dd, label)
-    for _ = 1, 10 do if strip(dd._text) == label then return end dd._scripts.OnClick(dd) end
+    for _ = 1, 160 do if strip(dd._text) == label then return end dd._scripts.OnClick(dd) end
     fail("filter never reads " .. label .. ": " .. strip(dd._text))
   end
   RB._scripts.OnClick(RB)
@@ -2420,7 +2420,7 @@ end
 -- a row that lists their kind's spells in Spells
 do
   local function choose(dd, label)
-    for _ = 1, 40 do if strip(dd._text) == label then return end dd._scripts.OnClick(dd) end
+    for _ = 1, 160 do if strip(dd._text) == label then return end dd._scripts.OnClick(dd) end
     fail("filter never reads " .. label .. ": " .. strip(dd._text))
   end
   local function results() local out = {} for _, r in ipairs(visibleRows(F.results)) do out[#out + 1] = strip(r.left._text) end return out end
@@ -2460,7 +2460,7 @@ end
 -- My level, My class and the armor type narrow it and a typed search
 do
   local function choose(dd, label)
-    for _ = 1, 60 do if strip(dd._text) == label then return end dd._scripts.OnClick(dd) end
+    for _ = 1, 160 do if strip(dd._text) == label then return end dd._scripts.OnClick(dd) end
     fail("filter never reads " .. label .. ": " .. strip(dd._text))
   end
   local function items() local out = {} for _, r in ipairs(visibleRows(F.results)) do out[#out + 1] = r.item end return out end
@@ -2469,7 +2469,7 @@ do
   UnitClass = function() return "Mage", "MAGE", 8 end
   F.viewButtons[1]._scripts.OnClick(F.viewButtons[1])
   local IF = F.itemFilters
-  if not IF or not IF._shown or not IF.slot or not IF.armor or not IF.myLevel or not IF.myClass then fail("the Items filters") end
+  if not IF or not IF._shown or not IF.slot or not IF.armor or not IF.level or not IF.myClass then fail("the Items filters") end
   setSearch("")
   if #items() ~= 0 then fail("no text, no slot: nothing listed") end
   choose(IF.slot, "Wands")
@@ -2478,7 +2478,7 @@ do
   for _, it in ipairs(wands) do if it.class ~= 2 or it.subclass ~= 19 then fail("only wands: " .. it.name) end end
   local first = visibleRows(F.results)[1]
   if not strip(first.right._text):find("^Lvl %d+$") then fail("browsing shows the required level: " .. strip(first.right._text)) end
-  tick(IF.myLevel, true)
+  choose(IF.level, "Up to my level")
   for _, it in ipairs(items()) do if (it.requiredLevel or 0) > 20 then fail("My level at 20: " .. it.name .. " " .. it.requiredLevel) end end
   if #items() == 0 then fail("wands up to level 20") end
   tick(IF.myClass, true)
@@ -2489,12 +2489,12 @@ do
   choose(IF.armor, "Plate")
   if #items() ~= 0 or not F.resultsEmpty._shown or not strip(F.resultsEmpty._text):find("known source") then fail("no plate for a mage") end
   tick(IF.myClass, false)
-  tick(IF.myLevel, false)
+  choose(IF.level, "Any level")
   local plate = items()
   if #plate == 0 then fail("plate chests") end
   for _, it in ipairs(plate) do if it.class ~= 4 or it.subclass ~= 4 or (it.slot ~= 5 and it.slot ~= 20) then fail("only plate chests: " .. it.name) end end
   choose(IF.armor, "Any armor")
-  choose(IF.slot, "Any slot")
+  choose(IF.slot, "Any slot or type")
   if WoogleDB.ui.itemSlot ~= nil or WoogleDB.ui.itemArmor ~= nil then fail("cleared filters are saved") end
   -- a typed search goes through them too
   tick(IF.myClass, true)
@@ -2516,21 +2516,21 @@ do
   local bare = IF._setH
   choose(IF.slot, "Wands")
   choose(IF.quality, "Rare or better")
-  tick(IF.myLevel, true)
+  choose(IF.level, "Up to my level")
   tick(IF.hideSoD, true)
-  if IF.button._text ~= "Filters (4)" or tags() ~= "slot,quality,myLevel,hideSoD" or not IF.clear._shown then fail("four on: " .. IF.button._text .. " " .. tags()) end
+  if IF.button._text ~= "Filters (4)" or tags() ~= "slot,quality,level,hideSoD" or not IF.clear._shown then fail("four on: " .. IF.button._text .. " " .. tags()) end
   if not tag("slot")._text:find("^Wands ") then fail("a tag names its filter: " .. tag("slot")._text) end
   if not (IF._setH > bare) then fail("the tags take a row: " .. IF._setH) end
   local before = #items()
-  click(tag("myLevel"))
-  if tags() ~= "slot,quality,hideSoD" or IF.myLevel:GetChecked() or #items() < before then fail("a tag takes its filter off: " .. tags()) end
+  click(tag("level"))
+  if tags() ~= "slot,quality,hideSoD" or strip(IF.level._text) ~= "Any level" or #items() < before then fail("a tag takes its filter off: " .. tags()) end
   -- a narrow sidebar wraps the tags, and the strip grows
   local oneRow = IF._setH
   IF.layout(120)
   if IF.tagRows < 2 or not (IF._setH > oneRow) then fail("tags wrap: " .. IF.tagRows .. " rows") end
   IF.layout(400)
   click(IF.button)
-  if not IF.body._shown or not WoogleDB.ui.filtersOpen.items or tags() ~= "" or IF.button._text ~= "Filters (3)" or IF._setH ~= 113 then fail("unfolded: the controls, no tags") end
+  if not IF.body._shown or not WoogleDB.ui.filtersOpen.items or tags() ~= "" or IF.button._text ~= "Filters (3)" or IF._setH ~= 139 then fail("unfolded: the controls, no tags") end
   click(IF.button)
   if IF.body._shown or WoogleDB.ui.filtersOpen.items ~= nil or tags() ~= "slot,quality,hideSoD" then fail("folded again") end
   click(IF.clear)
@@ -2590,7 +2590,7 @@ end
 do
   local DB = Woogle.DB
   local function choose(dd, label)
-    for _ = 1, 80 do if strip(dd._text) == label then return end dd._scripts.OnClick(dd) end
+    for _ = 1, 160 do if strip(dd._text) == label then return end dd._scripts.OnClick(dd) end
     fail("filter never reads " .. label .. ": " .. strip(dd._text))
   end
   local function items() local out = {} for _, r in ipairs(visibleRows(F.results)) do out[#out + 1] = r.item end return out end
@@ -2664,7 +2664,7 @@ end
 do
   local DB, L = Woogle.DB, Woogle.Lists
   local function choose(dd, label)
-    for _ = 1, 80 do if strip(dd._text) == label then return end dd._scripts.OnClick(dd) end
+    for _ = 1, 160 do if strip(dd._text) == label then return end dd._scripts.OnClick(dd) end
     fail("filter never reads " .. label .. ": " .. strip(dd._text))
   end
   local function tick(cb, on) cb:SetChecked(on) cb._scripts.OnClick(cb) end
@@ -2874,6 +2874,211 @@ do
   -- settings from 0.14: rank and level were choices of the NPCs dropdown
   if #UI.strips.npcs.filters ~= 6 then fail("NPC filters") end
   DB.CurrentZoneKey, UnitLevel = realHere, nil
+  F.viewButtons[1]._scripts.OnClick(F.viewButtons[1])
+end
+
+-- 48. phase 3: quests you can pick up now, rewards you can use, reputation; quests as their giver
+-- showed them; item level windows and categories; spells not learned and learnable now
+do
+  local DB = Woogle.DB
+  local function choose(dd, label)
+    for _ = 1, 160 do if strip(dd._text) == label then return end dd._scripts.OnClick(dd) end
+    fail("filter never reads " .. label .. ": " .. strip(dd._text))
+  end
+  local function tick(cb, on) cb:SetChecked(on) cb._scripts.OnClick(cb) end
+  local function view(v) for _, b in ipairs(F.viewButtons) do if b.view == v then b._scripts.OnClick(b) end end setSearch("") end
+  local function count(S) return tonumber(strip(S.count._text):match("^(%d+)")) or 0 end
+  local function rows(key) local out = {} for _, r in ipairs(visibleRows(F.results)) do if r[key] then out[#out + 1] = r[key] end end return out end
+  local function texts() local out = {} for _, r in ipairs(visibleRows(F.results)) do out[#out + 1] = strip(r.left._text) end return out end
+  UnitLevel = function() return 10 end
+  UnitClass = function() return "Warrior", "WARRIOR", 1 end
+  local realHere = DB.CurrentZoneKey
+  DB.CurrentZoneKey = function() return 1429 end
+  local done = { [7] = true }
+  C_QuestLog = { IsQuestFlaggedCompleted = function(id) return done[id] or false end }
+
+  UI.OpenQuests("")
+  local QF = F.questFilters
+  tick(QF.scope, false)
+  setSearch("")
+  tick(QF.available, true)
+  local t = texts()
+  if t[1] ~= "In Elwynn Forest" then fail("available: your zone first: " .. tostring(t[1])) end
+  local n = count(QF)
+  if n < 20 then fail("quests to pick up: " .. n) end
+  for _, id in ipairs(rows("questId")) do
+    local q = DB.GetQuest(id)
+    if q.reqLevel > 10 or q.side == 2 or done[id] then fail("can't pick up " .. q.name) end
+    if q.classes > 0 and q.classes % 2 ~= 1 then fail("another class's quest: " .. q.name) end
+  end
+  -- 7 done unlocks 15 (Investigate Echo Ridge), which in turn locks 21 until it is done
+  setSearch("echo ridge")
+  t = table.concat(texts(), " / ")
+  if not t:find("Investigate Echo Ridge") or t:find("Skirmish at Echo Ridge") then fail("available follows the chain: " .. t) end
+  setSearch("")
+  tick(QF.available, false)
+
+  -- most experience first, at your level; a search keeps its best matches first
+  tick(QF.here, true)
+  choose(QF.order, "Most XP first")
+  local last
+  for _, r in ipairs(visibleRows(F.results)) do
+    local _, now = DB.QuestXP(r.questId, 10)
+    now = now or 0
+    if last and now > last then fail("most experience first: " .. now .. " after " .. last) end
+    last = now
+    if not strip(r.right._text):find("XP$") then fail("the row says how much: " .. strip(r.right._text)) end
+  end
+  if QF.button._text ~= "Filters (1)" then fail("an order is no filter: " .. QF.button._text) end
+  choose(QF.order, "Lowest level first")
+  tick(QF.here, false)
+  -- the Rewards panel: in full, and what you would get
+  UnitLevel = function() return 9 end
+  UI.OpenQuests("7")
+  local xpRow
+  for _, r in ipairs(F.questGrid.panels.rew.rows) do if r._shown and strip(r.left._text):find("^Experience") then xpRow = r end end
+  if not xpRow or not strip(xpRow.left._text):find("102 at your level", 1, true) then fail("Experience in Rewards: " .. (xpRow and strip(xpRow.left._text) or "none")) end
+  hover(xpRow)
+  click(xpRow)
+  UnitLevel = function() return 10 end
+  UI.OpenQuests("26")
+  if not strip(F.header.info._text):find("Tauren", 1, true) then fail("the header says which races: " .. strip(F.header.info._text)) end
+  UI.OpenQuests("")
+  setSearch("")
+
+  -- rewards you can use
+  choose(QF.reward, "Gear I can use")
+  local gear = count(QF)
+  choose(QF.reward, "Two-handed")
+  if count(QF) == 0 or count(QF) >= gear then fail("two-handers: " .. count(QF) .. " of " .. gear) end
+  for _, id in ipairs(rows("questId")) do
+    local ok = false
+    for _, r in ipairs(DB.GetQuest(id).rewards) do local it = DB.GetItem(r.id) if it and it.slot == 17 and DB.ItemUsableBy(it.class, it.subclass, it.classMask, 1, 10) then ok = true end end
+    if not ok then fail("a two-hander for a warrior: " .. id) end
+  end
+  if QF.tags[1].filter.label() ~= "Reward: Two-handed" then fail("the reward's tag: " .. QF.tags[1].filter.label()) end
+  choose(QF.reward, "Any reward")
+  -- reputation
+  choose(QF.rep, "Timbermaw Hold")
+  if count(QF) == 0 then fail("Timbermaw quests") end
+  for _, id in ipairs(rows("questId")) do
+    local up = false
+    for _, r in ipairs(DB.GetQuest(id).rep) do if r.faction == 576 and r.value > 0 then up = true end end
+    if not up then fail("raises Timbermaw Hold: " .. id) end
+  end
+  QF.clear._scripts.OnClick(QF.clear)
+
+  -- a Forever quest without rewards in the data: read at its giver, they show, and its NPC and item know it
+  local newId
+  for id, row in pairs(WoogleData.quests) do if row[18] == 2 and not row[15] and (not newId or id < newId) then newId = id end end
+  UI.OpenQuests(tostring(newId))
+  local unknown = false
+  for _, r in ipairs(F.questGrid.panels.rew.rows) do if r._shown and strip(r.left._text):find("^Items not in any open data yet") then unknown = true end end
+  if not unknown then fail("says the item rewards aren't known") end
+  if not R.RecordQuest({ id = newId, role = "start", source = "n:448", rewards = { { choice = true, id = 2589, n = 3 }, { choice = false, id = 159, n = 5 } }, money = 250 }) then fail("recorded") end
+  UI.OpenQuests(tostring(newId))
+  local P = F.questGrid.panels.rew
+  if not strip(P.title._text):find("as you saw them") or not strip(P.rows[1].left._text):find("^Linen Cloth") then fail("recorded rewards show: " .. strip(P.title._text)) end
+  -- one the data doesn't know at all: found by name and id, opens with what was seen
+  R.RecordQuest({ id = 999001, name = "The Unwritten Errand", role = "start", source = "n:448", level = 9, pos = { uiMap = 1429, x = 40, y = 60 }, rewards = {} })
+  UI.OpenQuests("unwritten errand")
+  if not strip(F.header.name._text):find("^The Unwritten Errand") then fail("a quest only you have seen: " .. strip(F.header.name._text)) end
+  if not strip(P.rows[1].left._text):find("^No items or gold") then fail("no rewards seen: " .. strip(P.rows[1].left._text)) end
+  hover(visibleRows(F.results)[1])
+  UI.OpenNpcs("448")
+  clickTab("quests")
+  local found = false
+  for _, r in ipairs(visibleRows(F.sources)) do if strip(r.left._text):find("The Unwritten Errand") then found = true end end
+  if not found then fail("the NPC's quests list it") end
+
+  -- the quest window's events: offered (items still loading, then loaded), handed in elsewhere;
+  -- a quest a player shares has no giver, and a Classic quest is left alone
+  do
+    local fire = Woogle.Recorder.eventFrame._scripts.OnEvent
+    local function ev(name) fire(nil, name) end
+    local quest, guid, loaded = 999002, "Creature-0-1-2-3-448-00001", false
+    GetQuestID = function() return quest end
+    GetTitleText = function() return "A Late Delivery" end
+    UnitGUID = function() return guid end
+    UnitExists = function(u) return u == "npc" end
+    UnitName = function() return "Hogger" end
+    GetNumQuestChoices = function() return 1 end
+    GetNumQuestRewards = function() return 1 end
+    GetQuestItemInfo = function(kind) if loaded then return "x", 1, kind == "choice" and 1 or 4, 1, true, kind == "choice" and 2589 or 159 end end
+    GetQuestItemLink = function() end
+    GetRewardMoney = function() return 150 end
+    ev("QUEST_DETAIL")
+    local q = R.GetQuest(999002)
+    if not q or q.n ~= "A Late Delivery" or q.s[1] ~= "n:448" or q.r ~= nil or q.m ~= 150 then fail("offered: giver and money, no half list of items") end
+    loaded = true
+    ev("QUEST_ITEM_UPDATE")
+    if q.r ~= "c:2589:1;i:159:4" then fail("items once loaded: " .. tostring(q.r)) end
+    ev("QUEST_FINISHED")
+    GetNumQuestChoices = function() return 0 end
+    ev("QUEST_ITEM_UPDATE") -- the window is closed: nothing to read
+    if q.r ~= "c:2589:1;i:159:4" then fail("closed: not read again") end
+    GetNumQuestChoices = function() return 1 end
+    guid = "GameObject-0-1-2-3-68-00001"
+    ev("QUEST_PROGRESS")
+    if not q.e or q.e[1] ~= "o:68" then fail("handed in at a poster") end
+    ev("QUEST_COMPLETE")
+    if #q.e ~= 1 or #q.s ~= 1 then fail("each once") end
+    ev("QUEST_FINISHED")
+    quest, guid = 999003, "Player-1-00000001"
+    ev("QUEST_DETAIL")
+    if not R.GetQuest(999003) or R.GetQuest(999003).s then fail("shared by a player: no giver") end
+    ev("QUEST_FINISHED")
+    for id, row in pairs(WoogleData.quests) do if (row[18] or 0) == 0 then quest = id break end end
+    guid = "Creature-0-1-2-3-197-00001"
+    ev("QUEST_DETAIL")
+    if R.GetQuest(quest) then fail("a Classic quest is not recorded") end
+    ev("QUEST_FINISHED")
+    R.SetEnabled(false)
+    quest = 999004
+    ev("QUEST_DETAIL")
+    if R.GetQuest(999004) then fail("the recorder is off") end
+    R.SetEnabled(true)
+    ev("QUEST_FINISHED")
+    if #DB.QuestsForItem(159) == 0 or not DB.GetItem(159).hasQuests then fail("the reward's item lists the quest") end
+    GetQuestID, GetTitleText, GetNumQuestChoices, GetNumQuestRewards, GetQuestItemInfo, GetQuestItemLink, GetRewardMoney = nil, nil, nil, nil, nil, nil, nil
+    UnitGUID, UnitExists, UnitName = nil, nil, nil
+  end
+
+  -- items: the next levels, and kinds that aren't gear
+  view("items")
+  local IF = F.itemFilters
+  choose(IF.slot, "Potions")
+  if #rows("item") < 10 then fail("potions: " .. #rows("item")) end
+  for _, it in ipairs(rows("item")) do if it.class ~= 0 or it.subclass ~= 1 then fail("only potions: " .. it.name) end end
+  choose(IF.level, "Next 5 levels")
+  if #rows("item") == 0 then fail("potions for 11 to 15") end
+  for _, it in ipairs(rows("item")) do if it.requiredLevel < 11 or it.requiredLevel > 15 then fail("11 to 15: " .. it.name .. " " .. it.requiredLevel) end end
+  if WoogleDB.ui.itemLevel ~= "next5" or WoogleDB.ui.itemMyLevel ~= nil then fail("the level window is saved") end
+  IF.clear._scripts.OnClick(IF.clear)
+
+  -- spells: a warrior of 10 who has learned one spell from the trainer; Tailoring 60
+  local mine
+  for _, sp in ipairs(DB.GetSpells()) do if sp.kind == "class" and sp.classId == 1 and (sp.level or 99) <= 10 and (not mine or sp.id < mine) then mine = sp.id end end
+  IsPlayerSpell = function(id) return id == mine end
+  GetProfessions = function() return 1, nil, nil, nil, nil end
+  GetProfessionInfo = function() return "Tailoring", 1, 60, 75, 1, 1, 197 end
+  view("spells")
+  local SF = F.spellFilters
+  choose(SF.known, "Already learned")
+  if count(SF) ~= 1 or rows("viewId")[1] ~= mine then fail("already learned: " .. count(SF)) end
+  choose(SF.known, "Learnable now")
+  local now = count(SF)
+  if now < 5 then fail("learnable now: " .. now) end
+  for _, id in ipairs(rows("viewId")) do
+    local sp = DB.GetSpell(id)
+    if id == mine or (sp.level or 0) > 10 or (sp.kind == "class" and sp.classId ~= 1)
+      or (sp.kind == "profession" and (sp.skillLine ~= 197 or (sp.skillValue or sp.learnAt or 0) > 60)) then fail("learnable now: " .. sp.name) end
+  end
+  choose(SF.known, "Not learned yet")
+  if count(SF) <= now then fail("not learned yet: " .. count(SF)) end
+  SF.clear._scripts.OnClick(SF.clear)
+  IsPlayerSpell, GetProfessions, GetProfessionInfo, C_QuestLog, UnitLevel, UnitClass = nil, nil, nil, nil, nil, nil
+  DB.CurrentZoneKey = realHere
   F.viewButtons[1]._scripts.OnClick(F.viewButtons[1])
 end
 

@@ -370,6 +370,62 @@ check(#a.sections.object >= 1 and a.sections.object[1].name == "Peacebloom" and 
 local f = S.All("fireball")
 check(#f.sections.spell >= 5, "Fireball: its ranks")
 `);
+// ---- quest experience and who can take a quest (Data/QuestXP.lua, Data/QuestLimits.lua)
+run(`
+local DB = Woogle.DB
+local function check(cond, msg) if not cond then error("quest xp test: " .. msg, 2) end end
+-- Kobold Camp Cleanup, level 2, 170: in full up to 7, then 80, 60, 40, 20 and 10%
+local want = { [1] = 170, [7] = 170, [8] = 136, [9] = 102, [10] = 68, [11] = 34, [12] = 17, [60] = 17 }
+for level, xp in pairs(want) do
+  local full, now, seen = DB.QuestXP(7, level)
+  check(full == 170 and now == xp and seen == false, "at level " .. level .. ": " .. tostring(now))
+end
+check(select(2, DB.QuestXP(7)) == 170 and DB.QuestXP(999999) == nil, "no level: in full; unknown quest: nil")
+check(DB.GetQuest(7).xp == 170 and #DB.GetQuest(7).raceNames == 0, "on the quest")
+check(DB.GetQuest(26).raceNames[1] == "Tauren" and DB.GetQuest(27).raceNames[1] == "Night Elf", "A Lesson to Learn, one per race")
+-- limits: each refuses only who it should
+local row = WoogleData.questLimits
+local function me(over)
+  local t = { level = 60, side = nil, classId = nil, race = 6, status = function(id) return id == 783 and "done" or nil end, rep = function() return 42000 end, knows = function() return nil end }
+  for k, v in pairs(over or {}) do t[k] = v end
+  return t
+end
+local function can(id, over) return DB.QuestMatches(id, { available = me(over) }) end
+local real = {}
+local function limit(s) if real[1] == nil then real[1] = row[7] or false end row[7] = s end
+limit("r:1,3,95")
+check(not can(7) and can(7, { race = 95 }) and can(7, { race = 1 }), "races")
+local noRace = me() noRace.race = nil
+check(DB.QuestMatches(7, { available = noRace }), "race unknown: allowed")
+limit("x:15,18")
+check(can(7) and not can(7, { status = function(id) return id == 783 and "done" or id == 18 and "active" or nil end }), "ruled out by a quest in your log")
+limit("m:47:9000")
+check(can(7) and not can(7, { rep = function() return 8999 end }) and not can(7, { rep = function() return nil end })
+  and can(7, { rep = function() return false end }), "reputation needed; not met: no; unknown: allowed")
+limit("M:47:3000")
+check(not can(7) and can(7, { rep = function() return 2999 end }) and can(7, { rep = function() return nil end }), "no longer offered at a reputation")
+limit("l:39")
+check(not can(7) and can(7, { level = 39 }), "highest level")
+limit("s:33388")
+check(can(7) and can(7, { knows = function() return true end }) and not can(7, { knows = function() return false end }), "a spell you must know")
+limit("s:-33388")
+check(not can(7, { knows = function() return true end }) and can(7, { knows = function() return false end }), "a spell you must not know")
+row[7] = real[1] or nil
+-- as you saw it: your own amount wins; seen from far above, only where the data has none
+local saved = WoogleDB
+local R = Woogle.Recorder
+local store = {}
+R.Init(store)
+check(R.RecordQuest({ id = 7, role = "start", xp = 200, playerLevel = 3 }), "recorded")
+local full, now, seen = DB.QuestXP(7, 3)
+check(full == 200 and now == 200 and seen, "your own amount: " .. tostring(full))
+store.rec.quests[7] = { x = 17, xl = 30 }
+check(DB.QuestXP(7, 3) == 170, "a tenth seen at 30 doesn't replace 170")
+R.RecordQuest({ id = 7, role = "start", xp = 10, playerLevel = 40 })
+check(store.rec.quests[7].x == 17, "the most it gave is kept")
+R.Init(saved or {})
+WoogleDB = saved
+`);
 // ---- themes (UI/Theme.lua): presets, Custom as a copy, options on top of any theme
 run(`
 local T = Woogle.Theme
