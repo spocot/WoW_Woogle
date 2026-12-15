@@ -167,14 +167,7 @@ function SearchPage.Layout()
   refreshRows()
 end
 
--- Search (the page's box shows the query). Returns the result.
-function SearchPage.Search(query)
-  cur.query = query or ""
-  if P and P.box:GetText() ~= cur.query then
-    P.restoring = true
-    P.box:SetText(cur.query)
-    P.restoring = false
-  end
+local function runSearch()
   local faction = UnitFactionGroup and UnitFactionGroup("player") or nil
   cur.res = ns.Search.All(cur.query, { faction = faction })
   cur.rows = SearchPage.Rows(cur.res)
@@ -182,7 +175,28 @@ function SearchPage.Search(query)
     FauxScrollFrame_SetOffset(P.scroll, 0)
     refreshRows()
   end
-  return cur.res
+  local after = cur.after
+  cur.after = nil
+  if after and (not P or P:IsVisible()) then after(cur.res) end
+end
+
+-- Search (the page's box shows the query), then after(result) if given. The first search has to
+-- build the search indexes: that runs over a few frames (Search.Prepare) with "Searching..."
+-- showing; a newer search takes over from a waiting one (and drops its `after`).
+function SearchPage.Search(query, after)
+  cur.query, cur.after = query or "", after
+  if P and P.box:GetText() ~= cur.query then
+    P.restoring = true
+    P.box:SetText(cur.query)
+    P.restoring = false
+  end
+  if cur.query:match("^%s*$") or ns.Search.Ready() then runSearch() return end
+  cur.rows = { { info = "Searching..." } }
+  if P then
+    FauxScrollFrame_SetOffset(P.scroll, 0)
+    refreshRows()
+  end
+  ns.Search.Prepare(runSearch)
 end
 
 function SearchPage.Query() return cur.query end

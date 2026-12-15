@@ -36,6 +36,7 @@ Methods.Show = function(self) self._shown = true end
 Methods.Hide = function(self) self._shown = false end
 Methods.SetShown = function(self, v) self._shown = v and true or false end
 Methods.IsShown = function(self) return self._shown end
+Methods.IsVisible = Methods.IsShown -- (parents aren't followed)
 Methods.SetScript = function(self, n, fn) self._scripts[n] = fn end
 Methods.GetScript = function(self, n) return self._scripts[n] end
 Methods.HookScript = function(self, n, fn)
@@ -1982,6 +1983,33 @@ do
   if not P._shown then fail("Back from a lucky result") end
   SlashCmdList.WOOGLE("lucky hogger")
   if P._shown or strip(F.header.name._text) ~= "Hogger" then fail("/woogle lucky <text>") end
+  -- the first search after the indexes were released: "Searching..." while they are built a slice
+  -- per frame; Feeling Lucky opens its result once they are, unless the page was left meanwhile
+  do
+    local realAfter, queue, clock = C_Timer.After, {}, 0
+    C_Timer.After = function(_, fn) queue[#queue + 1] = fn end
+    GetTimePreciseSec = function() clock = clock + 0.001 return clock end
+    local function finish() while #queue > 0 do table.remove(queue, 1)() end end
+    UI.ReleaseIndexes()
+    SlashCmdList.WOOGLE("linen cloth")
+    if not P._shown or not find(function(r) return r.info == "Searching..." end) then fail("first search: Searching...") end
+    if find(function(r) return r.entry end) then fail("no results yet") end
+    finish()
+    if not find(function(r) return r.entry and r.entry.id == 2589 end) then fail("the results once the indexes are built") end
+    UI.ReleaseIndexes()
+    SlashCmdList.WOOGLE("lucky hogger")
+    if not P._shown then fail("lucky: waits on the page") end
+    finish()
+    if P._shown or strip(F.header.name._text) ~= "Hogger" then fail("lucky: opens when ready") end
+    UI.ReleaseIndexes()
+    SlashCmdList.WOOGLE("lucky linen cloth")
+    SlashCmdList.WOOGLE("item wool cloth")
+    local name = strip(F.header.name._text)
+    finish()
+    if P._shown or strip(F.header.name._text) ~= name then fail("lucky: dropped when the page was left") end
+    C_Timer.After, GetTimePreciseSec = realAfter, nil
+    SlashCmdList.WOOGLE("lucky hogger") -- (as before this block)
+  end
   -- an item link opens the item; /woogle item searches Items; a view button leaves the page
   SlashCmdList.WOOGLE("|cffffffff|Hitem:2592::::::::1:::::|h[Wool Cloth]|h|r")
   if P._shown or strip(F.header.name._text) ~= "Wool Cloth" then fail("a link opens the item directly") end

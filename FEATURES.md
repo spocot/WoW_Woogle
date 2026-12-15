@@ -22,6 +22,13 @@ Built on branch `feature/next-release` after 0.14.0.
     `/woogle mem clear` releases them as well, and `/woogle mem` says when the automatic cleanup
     runs next ("auto-cleanup: caches in 0:42, indexes in 4:42 (window closed 0:18 ago; ...)",
     `UI.CleanupStatus`).
+  - No freeze on the first search: an All search needs every index, which took about a second to
+    build after they were released. The page now shows "Searching..." and builds them in slices of
+    about 10 ms per frame (`Search.Prepare`, `DB.RunInSlices`, `DB.Pause`), starting when the page
+    opens. The work itself is about half: the zone index checks a spawn only against the subzone
+    outlines near it (a grid), plain names aren't normalized, and names sort letter by letter.
+  - `/woogle mem` no longer runs a full garbage collection (it covers every addon and froze the
+    game): `/woogle mem full` does, as does `clear`.
   - Sparse item fields (52): item rows stop at field 15; fields 16-28 (vendors, price, fishing,
     containers, disenchanting, events, pools, origin, slot, classes) are one table per field
     (`WoogleData.itemX`), so only the items that have them pay (about 3.4 MB less at login; the

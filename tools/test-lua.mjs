@@ -1209,6 +1209,11 @@ do
   local said, real = {}, DEFAULT_CHAT_FRAME.AddMessage
   DEFAULT_CHAT_FRAME.AddMessage = function(_, t) said[#said + 1] = t end
   SlashCmdList.WOOGLE("mem")
+  check(not table.concat(said, " / "):find("after a full garbage collection", 1, true), "plain /woogle mem runs no full garbage collection")
+  local plain = #said
+  SlashCmdList.WOOGLE("mem full")
+  check(said[plain + 1]:find("after a full garbage collection$"), "/woogle mem full: " .. said[plain + 1])
+  while #said > plain do table.remove(said) end
   SlashCmdList.WOOGLE("mem clear")
   DEFAULT_CHAT_FRAME.AddMessage = real
   local all = table.concat(said, " / ")
@@ -1219,6 +1224,31 @@ do
   -- released indexes come back on first use, with the same answers
   check(#Woogle.Search.Find("linen", 10) > 0 and DB.GetFaction(576) and #DB.GetZones() > 0 and Woogle.Search.FindNpcs("hogger")[1].id == 448,
     "lookups after releasing the indexes")
+  -- the indexes built in slices (Search.Prepare): a clock that jumps past the slice at each look
+  -- makes every DB.Pause yield
+  local S = Woogle.Search
+  local before = S.All("linen", { faction = "Alliance" })
+  local realTimer, realClock = C_Timer, GetTimePreciseSec
+  local clock, queue, frames, called = 0, {}, 0, {}
+  GetTimePreciseSec = function() clock = clock + 1 return clock end
+  C_Timer = { After = function(_, fn) queue[#queue + 1] = fn end }
+  local function frame() frames = frames + 1 table.remove(queue, 1)() end
+  DB.ReleaseIndexes() S.ReleaseIndexes()
+  check(not S.Ready() and S.Prepare(function() called[#called + 1] = "first" end) == false, "Prepare: not ready, runs on")
+  check(S.Prepare(function() called[#called + 1] = "second" end) == false and S.Prepare() == false and #queue == 1, "asked again: still one run")
+  for _ = 1, 50 do frame() end
+  check(#called == 0 and not S.Ready(), "still building after 50 frames")
+  check(S.Find("linen cloth", 1)[1].id == 2589, "a direct search meanwhile builds what it needs and doesn't wait")
+  S.Invalidate() -- a new name was recorded: the build under way is out of date
+  while #queue > 0 do frame() end
+  check(#called == 1 and called[1] == "second" and frames > 1000, "done: the last callback, once, after " .. frames .. " frames")
+  local after = S.All("linen", { faction = "Alliance" })
+  for _, k in ipairs(S.ALL_KINDS) do
+    check(#after.sections[k] == #before.sections[k], "same results built in slices: " .. k)
+    for i, e in ipairs(after.sections[k]) do check(e.id == before.sections[k][i].id, "same order built in slices: " .. k) end
+  end
+  check(S.Ready() and S.Prepare(function() called[#called + 1] = "now" end) == true and called[2] == "now", "ready: called at once")
+  C_Timer, GetTimePreciseSec = realTimer, realClock
   -- /woogle help: a heading per group and one line per command, not one long line
   said = {}
   DEFAULT_CHAT_FRAME.AddMessage = function(_, t) said[#said + 1] = t end
@@ -1229,7 +1259,7 @@ do
     check(#line < 160, "a help line stays short: " .. line)
     if line:find("^  |cffffd100/woogle") then commands = commands + 1 end
   end
-  check(commands >= 20 and table.concat(said, " / "):find("/woogle mem [clear]", 1, true), "/woogle help lists the commands: " .. commands)
+  check(commands >= 20 and table.concat(said, " / "):find("/woogle mem [full | clear]", 1, true), "/woogle help lists the commands: " .. commands)
 end
 -- item filters: how to get it, minimum quality
 check(DB.ItemMatches(2589, { source = "drop" }) and not DB.ItemMatches(2589, { source = "vendor" }), "Linen Cloth drops, isn't sold")

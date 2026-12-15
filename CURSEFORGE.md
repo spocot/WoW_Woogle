@@ -114,7 +114,7 @@ Options > AddOns > Woogle (or `/woogle options`):
 - `/woogle reset`: put the window back to its default size and position
 - `/woogle options`: open Woogle's options
 - `/woogle sync`: what other players shared with you; `/woogle sync forget <name>` removes one
-- `/woogle mem`: how much memory Woogle uses (before and after a garbage collection) and what it has cached; `/woogle mem clear` frees the caches (closing the window does that after a minute)
+- `/woogle mem`: how much memory Woogle uses and what it has cached (`/woogle mem full` collects garbage first, for the real figure); `/woogle mem clear` frees it all (closing the window does that by itself after a few minutes)
 
 **Alt-click to look up:** Alt-click an item in your bags, bank, character sheet, loot window or at a merchant, an item or quest link in chat, or a quest in your quest log or objective tracker, and Woogle opens on it. The key can be changed in the options.
 

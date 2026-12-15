@@ -13,6 +13,31 @@ local function itemField(id, row, n)
   return X[n][id]
 end
 
+-- Long builds in slices: DB.RunInSlices(fn, done) runs `fn` as a coroutine, DB.SLICE seconds per
+-- frame, then calls done(). Builders call DB.Pause() in their long loops: it yields once the slice
+-- is used up (force: always, before a step that can't pause), and does nothing when the builder was called directly (the
+-- caller needs the answer now). Pause only in loops over the bundled data, which never changes: not
+-- inside table.sort or over recorded data, and don't publish a half-built index before pausing.
+DB.SLICE = 0.010
+local slice -- the job running now: { co =, deadline = }
+function DB.Pause(force)
+  if not slice or coroutine.running() ~= slice.co or not GetTimePreciseSec then return end
+  if force or GetTimePreciseSec() >= slice.deadline then coroutine.yield() end
+end
+function DB.RunInSlices(fn, done)
+  local job = { co = coroutine.create(fn) }
+  local function step()
+    job.deadline = (GetTimePreciseSec and GetTimePreciseSec() or 0) + DB.SLICE
+    slice = job
+    local ok, err = coroutine.resume(job.co)
+    slice = nil
+    if not ok and geterrorhandler then geterrorhandler()(err) end
+    if coroutine.status(job.co) == "dead" then done() return end
+    C_Timer.After(0, step)
+  end
+  step()
+end
+
 DB.RANK = { [0] = "", [1] = "Elite", [2] = "Rare Elite", [3] = "Boss", [4] = "Rare" }
 DB.KIND = { drops = 7, objs = 8, skin = 9, pick = 10 } -- source kinds; recipe usage is DB.GetUsedIn, vendors DB.GetVendors
 DB.UNKNOWN_CHANCE = -1 -- a source without a known chance ("npc:?" in the data); shown as "?"
@@ -1943,6 +1968,7 @@ DB.ZONE_KIND = { zone = "Zone", city = "City", battleground = "Battleground", in
 -- a subzone's key: this + its area id (Data/Subzones.lua)
 DB.SUBZONE_KEY = 1000000
 local zoneIdx
+local NONE = {}
 
 -- the value at fraction p (0..1) of { { value, weight }, ... } (sorted in place), weights summed
 local function quantile(list, p)
@@ -1998,13 +2024,37 @@ local function zoneIndex()
       subByArea[area] = sz
     end
   end
+  -- the outlines near a point, so each spawn is checked against a few of them and not the whole
+  -- zone's: grids[key][cell] = { { key, rects = those touching the cell }, ... }, cells 5% wide
+  local CELL = 5
+  local function cellOf(x, y) return floor(x / CELL) * 100 + floor(y / CELL) end
+  local grids = {}
+  for key, subs in pairs(subsByMap) do
+    local grid = {}
+    for _, sz in ipairs(subs) do
+      for _, r in ipairs(sz.rects) do
+        for cx = floor(r[1] / CELL), floor(r[3] / CELL) do
+          for cy = floor(r[2] / CELL), floor(r[4] / CELL) do
+            local c = cx * 100 + cy
+            local near = grid[c]
+            if not near then near = {} grid[c] = near end
+            local last = near[#near]
+            if not last or last.key ~= sz.key then last = { key = sz.key, rects = {} } near[#near + 1] = last end
+            last.rects[#last.rects + 1] = r
+          end
+        end
+      end
+    end
+    grids[key] = grid
+    DB.Pause()
+  end
   -- the spawn points of `pts` ("x,y|x,y") inside each outlined subzone of the zone `key`
   local function spreadSubzones(bucket, id, key, pts, points, seen)
-    local subs = subsByMap[key]
-    if not subs or pts == "" then return end
+    local grid = grids[key]
+    if not grid or pts == "" then return end
     for x, y in gmatch(pts, "([%d%.]+),([%d%.]+)") do
       x, y = tonumber(x), tonumber(y)
-      for _, sz in ipairs(subs) do
+      for _, sz in ipairs(grid[cellOf(x, y)] or NONE) do
         for _, r in ipairs(sz.rects) do
           if x >= r[1] and x <= r[3] and y >= r[2] and y <= r[4] then
             if not seen[sz.key] then seen[sz.key] = true add(bucket, sz.key, id) end
@@ -2046,8 +2096,8 @@ local function zoneIndex()
       end
     end
   end
-  for id, row in pairs(data.npcs) do spread(idx.npcs, id, row[5], idx.points) end
-  for id, row in pairs(data.objects) do spread(idx.objs, id, row[2]) end
+  for id, row in pairs(data.npcs) do spread(idx.npcs, id, row[5], idx.points) DB.Pause() end
+  for id, row in pairs(data.objects) do spread(idx.objs, id, row[2]) DB.Pause() end
   -- a quest belongs to its zone map, or to the dungeon its zone names (dungeon quests carry the
   -- map of the zone outside as their map)
   idx.questKey = {} -- [questId] = that zone key (DB.QuestZones falls back to it)
@@ -2082,6 +2132,7 @@ local function zoneIndex()
         end
       end
     end
+    DB.Pause()
   end
   for _, l in pairs(idx.quests) do table.sort(l) end
   -- level range: the middle of its hostile mobs' levels (no vendor role, friendly to nobody;
@@ -2118,6 +2169,7 @@ local function zoneIndex()
     z.lname = string.lower(z.name)
     idx.list[#idx.list + 1] = z
     idx.byKey[z.key] = z
+    DB.Pause()
   end
   for uiMap, name in pairs(data.uiMapNames) do
     if not CONTINENTS[uiMap] and (idx.npcs[uiMap] or idx.quests[uiMap]) then
@@ -2731,6 +2783,17 @@ function DB.ReleaseIndexes()
   DB.ClearCaches()
   zoneIdx, chainIndex, objectiveIndex, objectList, spellList, spellQuests = nil, nil, nil, nil, nil, nil
   factionIdx, npcsByTrainerList, vendorSet, lootObjects, deMembers, peerIdx = nil, nil, nil, nil, nil, nil
+end
+
+-- The indexes a search of everything reads (Search.Prepare): built yet? And the missing ones, each
+-- its own step (DB.Pause between them, and inside the zone index, the one that takes long).
+function DB.SearchIndexesReady()
+  return (objectList and spellList and factionIdx and chainIndex and zoneIdx) ~= nil
+end
+function DB.BuildSearchIndexes()
+  for _, get in ipairs({ DB.GetSpells, DB.GetObjects, DB.GetFactions, DB.GetZones }) do DB.Pause(true) get() end
+  DB.Pause(true)
+  if not chainIndex then buildChainIndex() end
 end
 
 local function countKeys(t)

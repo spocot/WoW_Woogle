@@ -5383,6 +5383,7 @@ function SearchView.show(query, restoring)
     SearchView.highlight()
   end
   if query ~= nil then P.Search(query) end
+  ns.Search.Prepare() -- get ready for the first search while you type
   if not query or query == "" then page.box:SetFocus() end
   updateBackButton()
 end
@@ -5448,8 +5449,9 @@ end
 
 -- I'm Feeling Lucky: the top result, straight away
 function SearchView.lucky(query)
-  local res = ns.SearchPage.Search(query or "")
-  if res.top[1] then SearchView.openResult(res.top[1]) end
+  ns.SearchPage.Search(query or "", function(res)
+    if res.top[1] then SearchView.openResult(res.top[1]) end
+  end)
 end
 
 function SearchView.label(e)

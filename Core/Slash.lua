@@ -11,7 +11,7 @@
 -- /woogle tracker                               shows or hides the list tracker (UI/Tracker.lua)
 -- /woogle add <item or quest link, item id or name>  puts it on your active list
 -- /woogle stats                               data counts
--- /woogle mem [clear]                         memory use, caches and indexes (clear: empty the caches)
+-- /woogle mem [full | clear]                  memory use, caches and indexes (full: collect garbage first; clear: empty them too)
 local ADDON, ns = ...
 local DB, Search = ns.DB, ns.Search
 
@@ -303,10 +303,12 @@ local function addCommand(arg)
   msg(string.format(added and "added %s to %s" or "%s is already on %s", thing.name, l.name))
 end
 
--- /woogle mem [clear]: Woogle's memory now and after a full garbage collection (what is really in
--- use; the rest was garbage waiting to be collected), the decode caches and indexes built so far;
--- "clear" empties the caches and releases the indexes first (DB.ReleaseIndexes,
--- Search.ReleaseIndexes), as closing the window does after a few minutes.
+-- /woogle mem [full | clear]: Woogle's memory, the decode caches and indexes built so far.
+-- Plain: the figure now, garbage the game has yet to collect included. "full" runs a full garbage
+-- collection first and shows what is really in use; that covers every addon and freezes the game
+-- for a moment, so only when asked. "clear" empties the caches and releases the indexes
+-- (DB.ReleaseIndexes, Search.ReleaseIndexes), as closing the window does after a few minutes,
+-- then does the same.
 local function addonMemory()
   local update = UpdateAddOnMemoryUsage or (C_AddOns and C_AddOns.UpdateAddOnMemoryUsage)
   local get = GetAddOnMemoryUsage or (C_AddOns and C_AddOns.GetAddOnMemoryUsage)
@@ -327,17 +329,22 @@ end
 local function memCommand(arg)
   local before, who = addonMemory()
   if arg == "clear" then DB.ReleaseIndexes() Search.ReleaseIndexes() end
-  pcall(collectgarbage, "collect")
-  local after = addonMemory()
-  msg(string.format("%s memory %s, %s after a full garbage collection%s", who, fmtMB(before), fmtMB(after),
-    arg == "clear" and " (caches and indexes emptied first)" or ""))
+  if arg == "clear" or arg == "full" then
+    pcall(collectgarbage, "collect")
+    msg(string.format("%s memory %s, %s after a full garbage collection%s", who, fmtMB(before), fmtMB((addonMemory())),
+      arg == "clear" and " (caches and indexes emptied first)" or ""))
+  else
+    msg(string.format("%s memory %s, garbage not collected yet included", who, fmtMB(before)))
+  end
   local caches, indexes = DB.MemoryStats()
   for _, s in ipairs(Search.MemoryStats()) do indexes[#indexes + 1] = s end
   msg("caches (entries): " .. statLine(caches))
   msg("indexes built: " .. statLine(indexes))
   local cleanup = ns.UI and ns.UI.CleanupStatus and ns.UI.CleanupStatus() -- when it happens by itself
   if cleanup then msg(cleanup) end
-  if arg ~= "clear" then msg("/woogle mem clear empties the caches and indexes (closing the window does that after a few minutes)") end
+  if arg ~= "clear" then
+    msg("/woogle mem full collects garbage first, clear also empties the caches and indexes (both freeze the game for a moment)")
+  end
 end
 
 -- /woogle help: one line per command, in groups; the command in gold, what it does in white
@@ -370,7 +377,7 @@ local HELP = {
     { "/woogle recorder [on or off]", "loot and vendor recorder status, or turn it on or off" },
     { "/woogle sync", "what other players shared (sync forget <name>: remove one)" },
     { "/woogle stats", "data counts" },
-    { "/woogle mem [clear]", "memory use (clear: free the caches and indexes)" },
+    { "/woogle mem [full | clear]", "memory use (full: without garbage, clear: free the caches and indexes)" },
   } },
 }
 local function showHelp()
@@ -498,7 +505,7 @@ local function handler(input)
     return
   end
   local memArg = input:match("^mem%s*(.*)$")
-  if memArg and (memArg == "" or memArg == "clear") then memCommand(memArg) return end
+  if memArg and (memArg == "" or memArg == "full" or memArg == "clear") then memCommand(memArg) return end
   local recArgs = input:match("^recorder%s*(.*)$")
   if recArgs then
     recorderCommand((recArgs:gsub("%s+$", "")))
