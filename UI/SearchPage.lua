@@ -16,11 +16,16 @@ SearchPage.KIND_TAG = { item = "|cff66b3ffItem|r", quest = "|cffffd100Quest|r", 
 
 -- The rows the page shows for a Search.All result: { header = text } | { entry = e } |
 -- { showAll = kind, count = n, more = bool } | { info = text }. Pure (tests call it).
-function SearchPage.Rows(res)
+-- recent: entries to list while there is no query (your recent lookups).
+function SearchPage.Rows(res, recent)
   local rows = {}
   if not res or not res.query or res.query:match("^%s*$") then
     rows[1] = { info = "Search items, quests, NPCs, spells, objects, zones and your lists all at once." }
     rows[2] = { info = "Enter searches; I'm Feeling Lucky opens the top result." }
+    if recent and #recent > 0 then
+      rows[3] = { header = "Recent" }
+      for _, e in ipairs(recent) do rows[#rows + 1] = { entry = e } end
+    end
     return rows
   end
   if #res.top == 0 then
@@ -170,7 +175,9 @@ end
 local function runSearch()
   local faction = UnitFactionGroup and UnitFactionGroup("player") or nil
   cur.res = ns.Search.All(cur.query, { faction = faction })
-  cur.rows = SearchPage.Rows(cur.res)
+  -- (their icons and places read the same indexes as a search, so only once those are built)
+  local recent = cur.query:match("^%s*$") and ns.Search.Ready() and cb("recent") or nil
+  cur.rows = SearchPage.Rows(cur.res, recent)
   if P then
     FauxScrollFrame_SetOffset(P.scroll, 0)
     refreshRows()
@@ -199,6 +206,8 @@ function SearchPage.Search(query, after)
   ns.Search.Prepare(runSearch)
 end
 
+-- With no query: draw the page again (the recent lookups, once the indexes are built)
+function SearchPage.Refresh() if cur.query:match("^%s*$") then runSearch() end end
 function SearchPage.Query() return cur.query end
 function SearchPage.Result() return cur.res end
 

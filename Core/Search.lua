@@ -365,13 +365,11 @@ local function rankEntries(entries, query, limit, pred, better)
   local id = tonumber((query or ""):match("^%s*(%d+)%s*$"))
   local rows = {}
   for _, e in ipairs(entries) do
-    if not pred or pred(e) then
-      if id then
-        if e.id == id then return { { id = e.id, name = e.name, score = 3, entry = e } } end
-      else
-        if e.nname == nil then e.nname = nnameFor(e.name, e.lname) end -- cached on the shared entry: the name never changes
-        rows[#rows + 1] = { id = e.id, name = e.name, lname = e.lname, nname = e.nname, entry = e }
-      end
+    if id then -- (an id finds it whatever the filters)
+      if e.id == id then return { { id = e.id, name = e.name, score = 3, entry = e } } end
+    elseif not pred or pred(e) then
+      if e.nname == nil then e.nname = nnameFor(e.name, e.lname) end -- cached on the shared entry: the name never changes
+      rows[#rows + 1] = { id = e.id, name = e.name, lname = e.lname, nname = e.nname, entry = e }
     end
   end
   if id then return {} end
@@ -379,9 +377,10 @@ local function rankEntries(entries, query, limit, pred, better)
 end
 
 -- Objects: chests, herbs, veins and quest objects (DB.GetObjects). `kind` filters ("chest", "herb",
--- "mining", "quest"; nil or "all" for every kind).
-function Search.FindObjects(query, limit, kind)
-  local pred = kind and kind ~= "all" and function(e) return e.kind == kind end or nil
+-- "mining", "quest"; nil or "all" for every kind), `pred(entry)` further.
+function Search.FindObjects(query, limit, kind, pred)
+  local more = pred
+  if kind and kind ~= "all" then pred = function(e) return e.kind == kind and (not more or more(e)) end end
   return rankEntries(ns.DB.GetObjects(), query, limit, pred)
 end
 

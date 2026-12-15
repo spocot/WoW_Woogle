@@ -9,6 +9,35 @@ stay in `IMPROVEMENTS.md`.
 
 Built on branch `feature/next-release` after 0.14.0.
 
+### 2026-12-15
+
+- **View strip**: an icon per view down the window's left edge (`UI.NAV`, `UI.buildNav`,
+  `Theme.NavButton`) instead of ten buttons along the top: All and the database views, then My Loot
+  and Lists; a tooltip names each, and the view shown is marked. Room for more views.
+- **New window layout**: a title bar with the view's icon and name (`UI.buildBars`; Clear map pins
+  is a small icon there), the sidebar and the details each in a framed box with the selection's name
+  in a tinted heading (`UI.buildBoxes`, `Theme.Section`), a bottom bar with the version and, on
+  hover, the data sources. Lists have every other row tinted (`Theme.Stripe`), drop chances a thin
+  bar against the list's best (`UI.chanceBar`), and tabs are text with a line under the one chosen
+  (`Theme.Tab`).
+- **Recent lookups**: a view with nothing selected says what to do and lists the last eight things
+  you looked up in it (`UI.noteRecent`, `WoogleDB.ui.recent`); the All page lists them for every
+  kind while nothing is typed.
+- **Filters in every view** (40, 46 in part): one strip for all sidebars (`UI/FilterStrip.lua`,
+  `UI.buildStrip`): a Filters button with how many are on, a tag per filter (a click takes it off),
+  the controls folded away until you open them (remembered per view), and Clear. New filters:
+  - NPCs: rank (elites, rares, bosses) apart from what they do, place (your zone, dungeons and
+    raids, open world), New.
+  - Quests: My zone, My level (`DB.FilterQuests`, `DB.GreyLevel`; quests without a known level
+    pass), New, Hide completed; "In my quest log" is a checkbox above the filters.
+  - Zones: continent, My level. Objects: place, Starts a quest, New. Spells: how it is learned, My
+    level, New. Factions: gained by quests, your standing. My Loot: My zone. Lists: what they hold,
+    Tracked, Unfinished.
+  - An id typed in Objects or Spells finds its entry whatever the filters, as in Items.
+- **Classic theme recoloured** ("stone and gold"): charcoal and cool grey, the game's yellow only
+  for titles and what is selected. Every theme has a line colour of its own (`line`: lines, tags,
+  headings, the highlighted row), also a Custom colour.
+
 ### 2026-12-14
 
 - **Memory, phase 2** (49-53): what Woogle keeps after use, measured with `/woogle mem`.

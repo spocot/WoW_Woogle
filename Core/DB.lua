@@ -781,10 +781,38 @@ function DB.QuestIsKind(id, kind, classId)
 end
 -- Every quest of a kind your faction can take (side 0 or yours: 1 Alliance, 2 Horde), lowest level
 -- first, then by name: { { id, name, score = 0 }, ... }
-function DB.QuestsOfKind(kind, classId, side)
+function DB.QuestsOfKind(kind, classId, side) return DB.FilterQuests({ kind = kind, classId = classId }, side) end
+
+-- The highest quest level that is grey (no longer worth doing) at your level
+function DB.GreyLevel(level)
+  if level <= 5 then return 0 end
+  if level <= 39 then return level - 5 - floor(level / 10) end
+  if level <= 59 then return level - 1 - floor(level / 5) end
+  return level - 9
+end
+-- The Quests sidebar's filters: spec = { kind, classId (for kind "class"), ids = { [questId] = true }
+-- (a zone's quests), level = yours: a quest you can take (its required level) that isn't grey nor
+-- more than DB.QUEST_LEVEL_ABOVE above you, new = only new in Forever }
+DB.QUEST_LEVEL_ABOVE = 5
+local function questRowMatches(id, row, spec)
+  if spec.ids and not spec.ids[id] then return false end
+  if spec.new and row[18] ~= 2 then return false end
+  if spec.level then
+    local lv = row[2] or 0
+    if (row[3] or 0) > spec.level then return false end
+    if lv > 0 and (lv <= DB.GreyLevel(spec.level) or lv > spec.level + DB.QUEST_LEVEL_ABOVE) then return false end
+  end
+  return not spec.kind or questRowOfKind(row, spec.kind, spec.classId)
+end
+function DB.QuestMatches(id, spec)
+  local row = data.quests[id]
+  return row ~= nil and questRowMatches(id, row, spec)
+end
+-- Every quest that passes and your faction can take, as QuestsOfKind lists them
+function DB.FilterQuests(spec, side)
   local out = {}
   for id, row in pairs(data.quests) do
-    if questRowOfKind(row, kind, classId) and (not side or (row[4] or 0) == 0 or row[4] == side) then
+    if questRowMatches(id, row, spec) and (not side or (row[4] or 0) == 0 or row[4] == side) then
       out[#out + 1] = { id = id, name = row[1], score = 0, level = row[2] or 0 }
     end
   end
@@ -1859,6 +1887,16 @@ function DB.IsEliteOrRare(npcId) local row = data.npcs[npcId] return row ~= nil 
 -- Elite or boss (ranks 1, 3); rare or rare elite (ranks 2, 4)
 function DB.IsElite(npcId) local row = data.npcs[npcId] local r = row and row[4] return r == 1 or r == 3 end
 function DB.IsRare(npcId) local row = data.npcs[npcId] local r = row and row[4] return r == 2 or r == 4 end
+function DB.IsBoss(npcId) local row = data.npcs[npcId] return row ~= nil and row[4] == 3 end
+function DB.IsNewNpc(npcId) local row = data.npcs[npcId] return row ~= nil and row[14] == 2 end
+function DB.ObjectStartsQuest(id) local row = data.objects[id] return row ~= nil and row[3] ~= nil end
+-- Where it spawns: in the open world, inside a dungeon or raid (both can be true)
+local function spawnPlace(str)
+  if not str then return false, false end
+  return str:find("%d:") ~= nil, str:find("^i%d") ~= nil or str:find(";i%d") ~= nil
+end
+function DB.NpcPlace(npcId) local row = data.npcs[npcId] return spawnPlace(row and row[5]) end
+function DB.ObjectPlace(id) local row = data.objects[id] return spawnPlace(row and row[2]) end
 -- A mob to fight at your level: no NPC role (vendor, trainer, ...), not friendly to your faction,
 -- and its level range within DB.MOB_LEVEL_BELOW below to DB.MOB_LEVEL_ABOVE above yours
 DB.MOB_LEVEL_BELOW, DB.MOB_LEVEL_ABOVE = 3, 2
@@ -1900,6 +1938,9 @@ local function mapTransform(uiMap)
   mapXform[uiMap] = t
   return t or nil
 end
+
+-- The continent a map is on (0 Eastern Kingdoms, 1 Kalimdor), or nil when the client can't say
+function DB.MapContinent(uiMap) local t = uiMap and mapTransform(uiMap) return t and t.cont or nil end
 
 -- The player's world position as { cont =, x =, y =, uiMap = }, or nil (instances, loading screens).
 function DB.PlayerPosition()
@@ -2503,6 +2544,7 @@ local function buildSpellList()
     local e = entry(id, row[1])
     e.recipe, e.kind, e.skillLine = true, "profession", row[2]
     e.learnAt = (row[3] and row[3] ~= 0) and row[3] or nil
+    e.isNew = row[10] == 2 or nil -- new in WoW: Forever
     e.isSoD = row[10] == 1 or nil -- a Season of Discovery recipe (likely not in Forever)
   end
   table.sort(spellList.list, function(a, b)

@@ -380,7 +380,7 @@ local function get(k) if store[k] ~= nil then return store[k] end return default
 local function set(k, v) store[k] = v end
 for _, k in ipairs(T.ORDER) do
   local p = T.PRESETS[k]
-  check(p.label and #p.bg == 3 and #p.accent == 3 and #p.text == 3 and #p.panel == 3 and #p.borderColor == 3 and #p.buttonColor == 3
+  check(p.label and #p.bg == 3 and #p.accent == 3 and #p.text == 3 and #p.panel == 3 and #p.borderColor == 3 and #p.buttonColor == 3 and #p.line == 3
     and (p.border == "dialog" or p.border == "gold" or p.border == "thin" or p.border == "none") and (p.buttons == "classic" or p.buttons == "flat"), "preset " .. k .. " complete")
 end
 local t = T.Resolve(get)
@@ -401,6 +401,9 @@ check(store.themeCustom.bg[1] == T.PRESETS.horde.bg[1] and store.themeCustom.bor
 store.themeCustom = { bg = { 0, 0, 0 } }
 t = T.Resolve(get)
 check(t.accent and t.panel and t.border == "dialog", "missing Custom fields come from Classic")
+store.themeCustom = { panel = { 0.2, 0, 0 }, text = { 1, 1, 1 } }
+t = T.Resolve(get)
+check(math.abs(t.line[1] - 0.36) < 0.001 and math.abs(t.line[2] - 0.2) < 0.001 and store.themeCustom.line == nil, "a Custom without a line colour: one from its panels")
 `);
 // ---- your lists (Core/Lists.lua): create, add, goals, order, the tooltip line and /woogle add
 run(`

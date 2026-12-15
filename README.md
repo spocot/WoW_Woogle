@@ -15,11 +15,14 @@ sells it, which quests need or reward it, where every spawn is, and what you hav
   levels, zones and distances. Filter by slot or weapon type, armor type, source, quality, your
   level and your class, or browse a slot with no search ("every wand I can use").
 - **Quests**: objectives, givers, rewards, the whole chain and a graph of every linked quest; your
-  quest log grouped by zone; class quests; pin a whole quest on the map.
+  quest log grouped by zone; class quests, quests for your level or your zone; pin a whole quest on
+  the map.
 - **NPCs, objects, spells, zones and factions**: what an NPC drops, sells or trains (trainers by
   class or profession, mobs at your level); every chest, herb and vein; every trainer spell and
   recipe; everything in a zone; where to gain reputation and what each standing lets you buy, with
   prices in gold, items or currency.
+- **Filters** in every view, shown as tags you can click away: rares in your zone, objects that
+  start a quest, factions you aren't exalted with yet.
 - **Lists** of items, quests, NPCs, objects and spells, with goals, a tracker while you play,
   map pins and sharing as text.
 - **Your own data**: a loot and vendor recorder (My Loot) whose rates replace Classic's once you

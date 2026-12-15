@@ -23,6 +23,7 @@ UI\MapPins.lua
 UI\Theme.lua
 UI\QuestGraph.lua
 UI\SearchPage.lua
+UI\FilterStrip.lua
 UI\Window.lua
 UI\Tracker.lua
 UI\Tooltip.lua

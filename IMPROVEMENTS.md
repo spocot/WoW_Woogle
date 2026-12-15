@@ -3,7 +3,7 @@
 A backlog of features, lookups and data Woogle could add. Brainstormed 2026-12-01, after 0.12.0;
 the Filtering (25-46), Memory (47-54) and More to look up (55-62) sections added 2026-12-12, Data quality (63-64) on 2026-12-13.
 Only what is still open is here; what has been built is in `FEATURES.md` (idea numbers are kept,
-so gaps in the numbering are done ideas: 1-7, 9, 12, 16, 17, 23, 25, 26, 34, 36, 39, 43, 47-52, 58, 60).
+so gaps in the numbering are done ideas: 1-7, 9, 12, 16, 17, 23, 25, 26, 34, 36, 39, 40, 43, 47-52, 58, 60).
 
 Effort: **S** = a few hours, **M** = about one session, **L** = several sessions.
 
@@ -54,7 +54,7 @@ add-ons last. Within a phase, top to bottom. Move an idea up when players ask fo
 24. Leveling path (15).
 
 **Phase 6: My Loot and sharing**
-25. Zone (40), Contains an item (41), Rate differs from Classic (42).
+25. ~~Zone (40)~~, Contains an item (41), Rate differs from Classic (42).
 26. Shared drop rates, the export (21), and Lists, sharing over sync (24).
 
 **Phase 7: big changes and extras**
@@ -122,11 +122,9 @@ Flight paths would come from wago.tools (`TaxiNodes`, `TaxiPath`) for the Foreve
 
 ## Filtering
 
-The Items sidebar has slot / weapon type, armor type, source, minimum quality, My level, My
-class, Hide SoD and Clear (`ItemFilter` in `UI/Window.lua`, `DB.ItemMatches` / `DB.FilterItems`);
-NPCs filter by trainer kind, elites, rares, mobs at your level and hide the other faction; Quests
-by kind, class quests included; My Loot by minimum corpses (`FEATURES.md`). Ideas to take
-filtering further, per view.
+Every sidebar has the same strip (`UI/FilterStrip.lua`: Filters, tags, Clear), described per view with
+`UI.buildStrip` in `UI/Window.lua`, so a new filter is one entry there and a test on the data. What
+each view filters by is in `FEATURES.md`. Ideas to take filtering further, per view.
 
 ### Items
 
@@ -163,7 +161,6 @@ filtering further, per view.
 
 ### My Loot
 
-40. **Zone** (S). Sources recorded in your zone or a chosen one (recorded positions).
 41. **Contains an item** (M). Type an item name to list where you have looted it.
 42. **Rate differs from Classic** (M). Sort or filter by how far your rate is from Classic
     data's: surfaces Forever loot changes worth sharing.
@@ -171,16 +168,14 @@ filtering further, per view.
 ### Spells and Objects
 
 44. **Spells: not learned yet, learnable now** (S-M). `IsSpellKnown` / `IsPlayerSpell` for what
-    you know; required level and profession skill for what you can learn now.
+    you know; profession skill for what you can learn now (My level, the required level, is built).
 45. **Objects: gatherable at my skill** (M). Herbs and veins your Herbalism or Mining skill can
     gather. Needs each node's required skill (CMaNGOS `gameobject_template` lock, not extracted
     yet).
 
 ### Everywhere
 
-46. **Filters at a glance, the rest** (S-M). The Items sidebar's Clear button is built (its tooltip
-    names what is on). Still open:
-    - Clear on the other sidebars (NPCs, Quests, My Loot) (S).
+46. **Filters at a glance, the rest** (S-M). Tags and Clear are built for every view. Still open:
     - Filter words in the search box, e.g. `wand lvl:20-30 q:rare src:vendor` (M).
     - Saved presets such as "Gear for me" (My level + My class + Uncommon or better) (M).
 
