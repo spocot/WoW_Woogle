@@ -25,7 +25,7 @@ sells it, which quests need or reward it, where every spawn is, and what you hav
   start a quest, factions you aren't exalted with yet.
 - **Lists** of items, quests, NPCs, objects and spells, with goals, a tracker while you play,
   map pins and sharing as text.
-- **Your own data**: a loot, vendor and quest recorder (My Loot) whose rates replace Classic's once you
+- **Your own data**: My Data keeps what you loot, buy, read and come across, and its drop rates replace Classic's once you
   have enough, optionally pooled with guild and group members (beta).
 - **Tooltips and clicks**: drop sources and vendors on item tooltips, reputation per kill on mob
   tooltips, Alt-click an item or quest anywhere in the game to look it up.
@@ -52,8 +52,8 @@ The lookup tables in `Data/` are generated, not written by hand, from:
   sources, with Forever's corrections.
 - The WoW: Forever client's tables, via [wago.tools](https://wago.tools): item, map, subzone,
   recipe and spell data.
-- [AllTheThings](https://github.com/ATTWoWAddon/AllTheThings) (MIT): Forever vendors, item costs and
-  reputation requirements the open data lacks.
+- [AllTheThings](https://github.com/ATTWoWAddon/AllTheThings) (MIT): Forever vendors, item costs,
+  reputation requirements, quest rewards and items the open data lacks.
 
 Drop chances are Classic server data and may differ in Forever; Forever sources with no known
 chance show "?" until you (or players sharing with you) loot them. Details and licences are in

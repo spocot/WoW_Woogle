@@ -16,7 +16,7 @@ The **All** button (or `/woogle <text>`) is one search box across everything: it
 
 ### Finding your way
 
-The icons down the left edge switch between the views (hover one for its name): All, Items, Quests, NPCs, Zones, Objects, Spells and Factions, then your own My Loot and Lists. Every view has a **Filters** button over its results. Each filter you turn on shows as a small tag: click a tag to take that filter off, or **Clear** for all of them. Filters combine (rares, in your zone, at your level), and Woogle remembers them. A view with nothing selected lists what you looked up last.
+The icons down the left edge switch between the views (hover one for its name): All, Items, Quests, NPCs, Zones, Objects, Spells and Factions, then your own My Data and Lists. Every view has a **Filters** button over its results. Each filter you turn on shows as a small tag: click a tag to take that filter off, or **Clear** for all of them. Filters combine (rares, in your zone, at your level), and Woogle remembers them. A view with nothing selected lists what you looked up last.
 
 ### Items
 
@@ -61,7 +61,7 @@ Pick a zone, or a dungeon or raid, to see everything in it. The list runs from t
 
 ### Objects
 
-Every chest, container, herb, mining vein and quest object in the world, browsable on its own: pick **Containers**, **Herbs**, **Mining veins** or **Quest objects** to list them all, nearest first, or search by name (objects that share a name, like *Battered Chest*, say where each one is). Filter by place (your zone, dungeons and raids, open world), those that **start a quest**, or those new in Forever. Each object shows what it **contains** (with chances, and your own rates from My Loot), where it **spawns** (each zone with its number of spawn points and the nearest one's distance; click one to pin them on that zone's map) and the **quests** it starts, ends or is used in. Click the header to pin it on the map, or right-click it for your loot from it in My Loot. A herb, vein or chest in any other list (an item's Contained in, a zone's gathering, a quest's objectives) opens here. `/woogle object [name]` opens it.
+Every chest, container, herb, mining vein and quest object in the world, browsable on its own: pick **Containers**, **Herbs**, **Mining veins** or **Quest objects** to list them all, nearest first, or search by name (objects that share a name, like *Battered Chest*, say where each one is). Filter by place (your zone, dungeons and raids, open world), those that **start a quest**, or those new in Forever. Each object shows what it **contains** (with chances, and your own rates from My Data), where it **spawns** (each zone with its number of spawn points and the nearest one's distance; click one to pin them on that zone's map) and the **quests** it starts, ends or is used in. Click the header to pin it on the map, or right-click it for your loot from it in My Data. A herb, vein or chest in any other list (an item's Contained in, a zone's gathering, a quest's objectives) opens here. `/woogle object [name]` opens it.
 
 ### Spells
 
@@ -75,9 +75,13 @@ Where to gain reputation: every faction you can gain or lose standing with, and 
 
 Make your own lists of items, quests, NPCs, objects and spells to keep track of: a farming run, mats for a recipe, rares to find, herbs and veins to gather, quests to pick up, spells and recipes to train. Add anything with the **+ List** button by its name, or right-click it in any of Woogle's lists and pick **Add to list**; one thing can be on several lists. The Lists view shows each list's **items** (how many you have, bags and bank, against a goal you can set, and the best mob to farm), **quests** (in your log, available, locked behind earlier steps, or done), **NPCs** and **objects** (where they are, how far) and **spells** (class or profession, level or skill, training cost). Item tooltips say which lists an item is on. Filter your lists by what they hold, those you track and those with something left to do. Right-click a list for **Track while playing**: a small frame you can move anywhere shows your tracked lists while you play, with how many of each item you have, each quest's status, how far each NPC and object is, and which spells you have learned (click an entry to open it in Woogle, right-click it for the map, click a list's name to fold it). **Show on map** pins everything a list needs at once: its NPCs and objects, where each quest starts (or ends, once it is in your log), the best mob for each item and the nearest trainer for each spell. **Share...** turns a list into text to send to a friend, who pastes it into **Import**. Lists are shared by all your characters; what they show is for the one you are playing.
 
-### My Loot
+### My Data
 
-Woogle records what you loot, from which mob or node, and where, and what you catch fishing in each zone. The My Loot view lists every mob, node, vendor and fishing zone you have met, newest first with when you were last there. Search it by name, filter by type (mobs, nodes and chests, vendors, fishing), by time (last hour to last 30 days) and by a minimum number of corpses (5 to 50: hides rates too thin to trust), keep what is in your zone, or sort by most looted or name. You see the items you got from each, how often, and your own drop rate. After 10 corpses your own rate replaces the Classic one. Right-click a mob (in the list or its header) to open everything about it in the NPCs view, and right-click an NPC there to get back to your loot from it. Reading a quest at its giver records its rewards and experience, for the many Forever quests whose rewards no open data has, and who gives and takes it; quests Woogle had never heard of can be looked up from then on. Visiting a vendor records its stock and prices, and the reputation each item needs, including mobs, items and vendors that are new in Forever. Reputation discounts are recognised, so lists show the base price and tooltips show what you paid.
+Everything Woogle records while you play, in one place: what you **loot**, skin, pickpocket, gather and fish, from what and where; what **vendors** sell and for how much; the **quests** you read, with their rewards, experience, giver and turn-in; and every **NPC** and **item** you come across, with when you first and last did. Open it for an overview of how much there is of each, and click a line to list just that.
+
+Search by name, or filter by type, by time (last hour to last 30 days), by how often you got something (5 to 50: hides rates too thin to trust), to your zone, or to what you discovered that Woogle's own data doesn't have. Newest first, or most looted, or by name. A mob, chest or fishing zone shows what you got from it, how often, and your own drop rate: after 10 corpses it replaces the Classic one everywhere in Woogle. An item shows every place you got it, with your rate at each, the vendors you saw selling it and the quests that gave it. A quest shows what its window showed you. Right-click anything to open its full page in Woogle, to put it on a list, or to **forget** it.
+
+Visiting a vendor records its stock, prices and the reputation each item needs; reputation discounts are recognised, so lists show the base price and tooltips what you paid. Reading a quest at its giver records its rewards and experience, for the many Forever quests whose rewards no open data has; quests Woogle had never heard of can be looked up from then on.
 
 ### Sharing with other players (beta)
 
@@ -108,7 +112,7 @@ Options > AddOns > Woogle (or `/woogle options`):
 - `/woogle object [name]`: open the Objects view (chests, containers, herbs, veins, quest objects)
 - `/woogle spell [name]`: open the Spells view (trainer spells and recipes)
 - `/woogle rep [faction]`: open the Factions view (where to gain reputation)
-- `/woogle loot [mob]`: open My Loot
+- `/woogle loot [mob]`: open My Data
 - `/woogle lists`: open your lists; `/woogle add <link>`: put an item, quest or spell on your active list
 - `/woogle tracker`: show or hide the list tracker
 - `/woogle chat <item>` and `/woogle chat quest <name>`: print to chat
@@ -118,7 +122,7 @@ Options > AddOns > Woogle (or `/woogle options`):
 - `/woogle reset`: put the window back to its default size and position
 - `/woogle options`: open Woogle's options
 - `/woogle sync`: what other players shared with you; `/woogle sync forget <name>` removes one
-- `/woogle mem`: how much memory Woogle uses and what it has cached (`/woogle mem full` collects garbage first, for the real figure); `/woogle mem clear` frees it all (closing the window does that by itself after a few minutes)
+- `/woogle mem`: how much memory Woogle uses and what it has cached (`/woogle mem full` clears out leftovers first, for the real figure); `/woogle mem clear` also frees the data it has loaded, never your recorded data (closing the window does that by itself after a few minutes)
 
 **Alt-click to look up:** Alt-click an item in your bags, bank, character sheet, loot window or at a merchant, an item or quest link in chat, or a quest in your quest log or objective tracker, and Woogle opens on it. The key can be changed in the options.
 
@@ -126,7 +130,7 @@ The minimap button opens Woogle (left-click) or Woogle's options (right-click) a
 
 ### Data sources
 
-Drop, fishing, container and disenchanting rates, vendors, trainers, reputation per kill, world events and Classic quest data come from [CMaNGOS classic-db](https://github.com/cmangos/classic-db) (GPLv3). Forever spawns, quests and NPCs, and who drops, sells or rewards Forever items, come from [QuestieDB](https://github.com/Questie/QuestieDB). Item, map, subzone and recipe data comes from the WoW: Forever client via [wago.tools](https://wago.tools). Forever vendors, item costs and reputation requirements the open data lacks come from [AllTheThings](https://github.com/ATTWoWAddon/AllTheThings) (MIT). Drop chances are Classic server data and may differ in Forever; Forever sources with no known chance show "?" until you (or players sharing with you) loot them. Your own recorded rates show in blue.
+Drop, fishing, container and disenchanting rates, vendors, trainers, reputation per kill, world events and Classic quest data come from [CMaNGOS classic-db](https://github.com/cmangos/classic-db) (GPLv3). Forever spawns, quests and NPCs, and who drops, sells or rewards Forever items, come from [QuestieDB](https://github.com/Questie/QuestieDB). Item, map, subzone and recipe data comes from the WoW: Forever client via [wago.tools](https://wago.tools). Forever vendors, item costs, reputation requirements, quest rewards and items the open data lacks come from [AllTheThings](https://github.com/ATTWoWAddon/AllTheThings) (MIT). Drop chances are Classic server data and may differ in Forever; Forever sources with no known chance show "?" until you (or players sharing with you) loot them. Your own recorded rates show in blue.
 
 Woogle is free software under the GNU GPL v3.
 
@@ -136,5 +140,5 @@ First public release:
 
 - Item search with Dropped by, Contained in, Skinned, Pickpocket, Sold by, Created By, Used In and Quests tabs
 - Quest search with objectives, givers, chain (with step numbers), full chain and rewards
-- My Loot: your own loot and vendor records, with your own drop rates
+- My Data: your own loot, vendors, quests, items and NPCs, with your own drop rates
 - Map pins for mobs, objects and vendors; drop and vendor lines in item tooltips

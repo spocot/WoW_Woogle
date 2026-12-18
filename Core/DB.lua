@@ -205,6 +205,21 @@ local function recordedRewardOf(itemId)
   return r and r.QuestIndex and r.QuestIndex().items[itemId] or nil
 end
 
+-- An item's quality: the data's, or for an item it has none for (Forever items added from
+-- AllTheThings and QuestieDB, which don't say) the game's once it knows the item, else Common
+-- (and the game is asked to load it, once).
+local qualityAsked = {}
+local function itemQuality(id, row)
+  if row[2] then return row[2] end
+  local get = C_Item and C_Item.GetItemQualityByID
+  if get then
+    local ok, q = pcall(get, id)
+    if ok and type(q) == "number" then return q end
+    if not qualityAsked[id] and C_Item.RequestLoadItemDataByID then qualityAsked[id] = true pcall(C_Item.RequestLoadItemDataByID, id) end
+  end
+  return 1
+end
+
 function DB.GetItem(id)
   local row = data.items[id]
   if not row then
@@ -217,7 +232,7 @@ function DB.GetItem(id)
              hasFished = recHas(id, "fish"),
              hasVendors = (r ~= nil and r.HasVendorsOf(id)) or (useCommunity() and peerIndex().vend[id] ~= nil) }
   end
-  return { id = id, name = row[1], quality = row[2], class = row[3], subclass = row[4], itemLevel = row[5], requiredLevel = row[6],
+  return { id = id, name = row[1], quality = itemQuality(id, row), class = row[3], subclass = row[4], itemLevel = row[5], requiredLevel = row[6],
            -- (your loot from a pool's mobs is listed under the pool, so it alone doesn't make a Dropped by)
            hasDrops = row[7] ~= nil or (recHas(id, "drops") and (X[25][id] == nil or #(DB.GetSources(id, "drops") or {}) > 0)),
            hasObjects = row[8] ~= nil or recHas(id, "objs"),
@@ -351,7 +366,7 @@ DB.ITEM_QUALITY_CHOICES = { { 0, "Any quality" }, { 2, "Uncommon or better" }, {
 -- source = DB.ITEM_SOURCES key, minQuality }
 local function itemRowMatches(id, row, spec)
   if spec.hideSoD and X[26][id] == 1 then return false end
-  if spec.minQuality and (row[2] or 0) < spec.minQuality then return false end
+  if spec.minQuality and itemQuality(id, row) < spec.minQuality then return false end
   local src = spec.source and DB.ITEM_SOURCES[spec.source]
   if src then
     local any = false
@@ -926,7 +941,13 @@ function DB.QuestXP(id, level)
     elseif not full then full, seen = math.ceil(rq.x / share(rq.xl)), true end
   end
   if not full then return nil end
-  return full, math.ceil(full * share(level) - 1e-6), seen
+  local k = share(level)
+  return full, k == 1 and full or DB.RoundXP(full * k), seen
+end
+-- The client rounds what it pays: to 5 up to 100, 10 up to 500, 25 up to 1000, then 50
+function DB.RoundXP(xp)
+  local step = xp <= 100 and 5 or xp <= 500 and 10 or xp <= 1000 and 25 or 50
+  return floor(xp / step + 0.5) * step
 end
 
 -- The factions quests give reputation with: { { factionId, name }, ... } by name

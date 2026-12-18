@@ -30,7 +30,9 @@ The lookup tables in `Data/` are generated from the projects below by the pipeli
 
 - What Woogle uses: from AllTheThings' WoW: Forever database (`db/Camelot`, at a pinned tag),
   the vendor items the open data lacks: which NPC sells an item, what it costs in items or
-  currency, and the reputation it needs (Forever's vendor-gated reputation rewards).
+  currency, and the reputation it needs (Forever's vendor-gated reputation rewards); which items
+  are in the game at all (Forever items the client's item tables don't name yet), the items quests
+  give that the open data lacks, and who drops Forever's new items.
 - Source: <https://github.com/ATTWoWAddon/AllTheThings>
 - Licence: MIT. Its notice, which applies to the parts of Woogle's data derived from it:
 

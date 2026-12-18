@@ -7,7 +7,7 @@ and the `fengari` dev dependency (`npm install` once).
 node fetch.mjs        # downloads inputs into .cache/
 node extract.mjs      # streams the CMaNGOS SQL dump -> .cache/extract/*.json         (~1 s)
 node corrections.mjs  # QuestieDB Forever quests/NPCs/objects + corrections -> .cache/corrected.json (~13 s)
-node att.mjs          # AllTheThings' Forever vendor items (vendor, cost, reputation) -> .cache/att.json (~2 s)
+node att.mjs          # AllTheThings' Forever vendor items, items, quest rewards, drops -> .cache/att.json (~2 s)
 node build.mjs        # resolves loot, spawns, recipes, quests -> ../Data/*.lua + Data.xml (~3 s)
 node validate.mjs     # parses the output back and checks known facts
 node analyze.mjs      # optional statistics / spot checks (pass item ids as args)
@@ -22,7 +22,14 @@ shows what changed (only `Meta.lua`'s timestamp means nothing did).
 
 `att.mjs` runs AllTheThings' database files the same way, against stub constructors that only
 record their arguments, and keeps an item with a cost or a reputation requirement under an NPC as
-that NPC's vendor item.
+that NPC's vendor item. It also lists every item ATT puts in the game (not in `NeverImplemented` or
+`HiddenQuestTriggers`, nor marked never implemented or removed, `u` 1 or 2), the items directly in a
+quest's `g` (what it gives) and the items under an NPC that aren't sold (drops). `build.mjs` adds the
+listed items the client's ItemSparse lacks (hotfixed since) when QuestieDB names them: class, subclass
+and slot from the client's Item table, no quality (the addon asks the game: `itemQuality` in
+`Core/DB.lua`), and not QuestieDB's vendors for them (it lists some quest givers as vendors). Quest
+rewards a quest row lacks are added as `r:id:0`; drops only for items Classic doesn't have, with an
+unknown chance.
 
 `corrections.mjs` runs QuestieDB's own Forever correction files (generated delta-base, player
 traces, quest relation traces, authored fixes) and its own `TablePatch` merge module inside
@@ -62,7 +69,7 @@ to check every file.
 | `AreaTable`, `QuestSort`, `Faction`, `QuestV2` CSV | wago.tools, `wowf` build | quest zone/category names, reputation faction names, quest id list |
 | `npc_vendor`, `npc_vendor_template`, `conditions` | CMaNGOS dump | vendor inventories (limited stock, restock time) and item requirements (reputation, quest, event) |
 | `ItemSparse` BuyPrice / VendorStackCount | wago.tools, `wowf` build | vendor prices (CMaNGOS `BuyPrice`/`BuyCount` for items missing there) |
-| `db/Camelot/Categories/*.lua` at `ATT_TAG` (5.5.5) | github.com/ATTWoWAddon/AllTheThings (MIT) | Forever vendor items the open data lacks: vendor, item/currency cost, reputation needed; run in the fengari VM by `att.mjs` against stub constructors -> `.cache/att.json` |
+| `db/Camelot/Categories/*.lua` at `ATT_TAG` (5.5.8) | github.com/ATTWoWAddon/AllTheThings (MIT) | Forever vendor items the open data lacks: vendor, item/currency cost, reputation needed; items in the game, quest rewards and drops; run in the fengari VM by `att.mjs` against stub constructors -> `.cache/att.json` |
 | `ItemSparse` InventoryType / AllowableClass | wago.tools, `wowf` build | equip slot and class restrictions for the Items filters (CMaNGOS `item_template` for items missing there) |
 | `creature_template` `NpcFlags`, QuestieDB `npcFlags` | CMaNGOS dump, QuestieDB | trainers without a known spell list (the trainer flag, 16) |
 | `fishing_loot_template`, `item_loot_template`, `disenchant_loot_template`, `item_template.DisenchantID` | CMaNGOS dump | fishing by area, container contents (clams, lockboxes, sacks), disenchanting results |

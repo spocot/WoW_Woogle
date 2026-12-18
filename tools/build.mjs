@@ -354,6 +354,25 @@ for (const r of itemTemplate.rows) {
   classicOnlyItems++;
 }
 
+// Forever items the client's ItemSparse doesn't have (added since by hotfix, so not in its DB2 files)
+// but AllTheThings lists in the game and QuestieDB names: name and levels from QuestieDB, class,
+// subclass and slot from the client's Item table. Neither says the quality: left out (nil), the addon
+// asks the game (DB.GetItem).
+let attNewItems = 0;
+{
+  const h2 = itemDb2.header;
+  const jId = csvIndex(h2, "ID"), jCls = csvIndex(h2, "ClassID"), jSub = csvIndex(h2, "SubclassID"), jInv = csvIndex(h2, "InventoryType");
+  const client = new Map(itemDb2.rows.map((r) => [Number(r[jId]), r]));
+  for (const id of att.listed || []) {
+    const qi = corrected.item.rows[id], r = client.get(id);
+    if (items.has(id) || !r || !qi || typeof qi.name !== "string" || !qi.name || /\(DNT\)|\(DND\)|\bTEST\b|\bTest\b/.test(qi.name)) continue;
+    items.set(id, { name: qi.name, q: null, cls: Number(r[jCls]) || 0, sub: Number(r[jSub]) || 0, ilvl: Number(qi.itemLevel) || 0,
+                    rlvl: Number(qi.requiredLevel) || 0, forever: true, inv: Number(r[jInv]) || 0, classes: null, repFaction: 0, repRank: 0,
+                    fromAtt: true });
+    attNewItems++;
+  }
+}
+
 // ---------------------------------------------------------------- recipes (Forever client DB2 + CMaNGOS learn-at)
 // Profession skill lines; class/spec lines, SoD engraving, companions and test lines are excluded.
 const PROFESSIONS = new Set([171, 164, 333, 202, 165, 197, 186, 185, 129, 40, 356, 182, 393]);
@@ -868,7 +887,9 @@ let questieStats = {};
       s().objs.push({ id: obj, p: 0, unknown: true });
       objPairs++;
     }
-    for (const npc of ids(r.vendors)) {
+    // (not for items only ATT puts in the game: QuestieDB lists the givers of some quest rewards as their
+    // vendors, and there is no price; ATT's own vendors are added below)
+    for (const npc of items.get(id).fromAtt ? [] : ids(r.vendors)) {
       if (!npcs.has(npc) || (!newItem && classicNpc.has(npc))) continue;
       const list = itemVendors.get(id) || itemVendors.set(id, []).get(id);
       if (list.some((x) => x.npc === npc)) continue;
@@ -897,6 +918,40 @@ let questieStats = {};
                    questieRewardPairs: rewardPairs, questieRewardQuests: rewards.size };
 }
 
+// ---------------------------------------------------------------- AllTheThings quest rewards and drops (Forever)
+// What a quest gives in Forever that its row lacks: Forever added rewards to many Classic quests
+// (CMaNGOS has the Classic ones, QuestieDB only fills quests new in Forever). Added as "r:id:0"
+// (choice or not and count unknown), unless it is already a reward, an objective or the item the
+// quest hands you. Drops: only for items Classic doesn't have, with an unknown chance, like QuestieDB's.
+let attExtraStats = {};
+{
+  const classicItem = new Set(itemTemplate.rows.map((r) => itemTemplate.col(r, "entry")));
+  let rewardPairs = 0, dropPairs = 0;
+  for (const [qStr, list] of Object.entries(att.rewards || {})) {
+    const qid = Number(qStr), q = quests.get(qid);
+    if (!q) continue;
+    for (const id of list) {
+      const has = new RegExp(`(^|;)[icr]:${id}(:|;|$)`);
+      if (!items.has(id) || has.test(q.rewards || "") || has.test(q.objectives || "") || q.sourceItem === id) continue;
+      q.rewards = (q.rewards ? q.rewards + ";" : "") + `r:${id}:0`;
+      let e = itemQuests.get(id);
+      if (!e) { e = { reward: new Set(), needed: new Set(), starts: new Set(), ends: new Set() }; itemQuests.set(id, e); }
+      e.reward.add(qid);
+      rewardPairs++;
+    }
+  }
+  for (const [npcStr, list] of Object.entries(att.drops || {})) {
+    const npc = Number(npcStr);
+    if (!npcs.has(npc)) continue;
+    for (const id of list) {
+      if (!items.has(id) || classicItem.has(id) || src(id).direct.some((x) => x.id === npc)) continue;
+      src(id).direct.push({ id: npc, p: 0, unknown: true });
+      dropPairs++;
+    }
+  }
+  attExtraStats = { attNewItems, attRewardPairs: rewardPairs, attDropPairs: dropPairs };
+}
+
 // ---------------------------------------------------------------- AllTheThings vendors (Forever)
 // Vendor items from AllTheThings (att.json) that no other source has: the vendor (item field 16),
 // the item or currency cost (VendorCosts.lua, per item), and a gold price when ATT gives one (else
@@ -917,7 +972,7 @@ let attStats = {};
       if (!itemPrice.has(id) || e.cost) itemPrice.set(id, { price: e.copper || 0, stack: itemPrice.get(id)?.stack || 1 });
     }
   }
-  attStats = { attTag: att.tag || null, attVendorPairs: vendPairs, attItemCosts: costs, attSkipped: skipped };
+  attStats = { attTag: att.tag || null, attVendorPairs: vendPairs, attItemCosts: costs, attSkipped: skipped, ...attExtraStats };
 }
 
 function encodeVendors(itemId) {

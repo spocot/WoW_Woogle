@@ -3,9 +3,13 @@
 // The files are Lua that build ATT's tree through its own constructors (n = NPC, i = item, s = item
 // source, h = header, ...); they run here inside the fengari VM against stub constructors that only
 // record their arguments, then the tree is walked: an item with a cost or a reputation requirement
-// under an NPC is a vendor item of that NPC. Writes tools/.cache/att.json for build.mjs:
+// under an NPC is a vendor item of that NPC. Besides, what is in the game at all: every item ATT lists
+// (not in NeverImplemented or HiddenQuestTriggers, nor marked never implemented or removed: u 1, 2), the
+// items a quest gives (directly in its g), and the items under an NPC that aren't sold (drops).
+// Writes tools/.cache/att.json for build.mjs:
 //   { tag, vendors: { npcId: { coords: { uiMap: [[x, y], ...] }, items: { itemId: { copper, cost: [["i"|"c", id, n], ...],
-//     rep: [factionId, standing 0 Hated .. 7 Exalted] } } } } }
+//     rep: [factionId, standing 0 Hated .. 7 Exalted] } } } },
+//     listed: [itemId, ...], rewards: { questId: [itemId, ...] }, drops: { npcId: [itemId, ...] } }
 //   node att.mjs
 import fs from "node:fs";
 import path from "node:path";
@@ -61,9 +65,13 @@ local function standing(v)
 end
 
 local seenNpc = {}
-local function walk(node, npc)
+skipNew = false -- (set per file)
+-- quest: the quest above; given: the quest whose g this is in; gone: never implemented or removed
+local function walk(node, npc, quest, given, gone)
   if type(node) ~= "table" then return end
   local kind = node.__kind
+  if node.u == 1 or node.u == 2 then gone = true end
+  if kind == "Quest" and type(node.__id) == "number" and node.__id > 0 then quest = node.__id end
   if kind == "NPC" and type(node.__id) == "number" and node.__id > 0 then
     npc = node.__id
     if not seenNpc[npc] and type(node.coords) == "table" then
@@ -94,8 +102,17 @@ local function walk(node, npc)
     if type(mr) == "table" and tonumber(mr[1]) and tonumber(mr[2]) then rep = mr[1] .. ":" .. standing(mr[2]) end
     __emit("V^" .. npc .. "^" .. item .. "^" .. copper .. "^" .. table.concat(costs, ",") .. "^" .. rep)
   end
+  if not skipNew and not gone and type(item) == "number" and item > 0 then
+    __emit("L^" .. item)
+    if given then __emit("R^" .. given .. "^" .. item)
+    elseif npc and not quest and node.cost == nil and node.minReputation == nil then __emit("D^" .. npc .. "^" .. item) end
+  end
   for k, v in pairs(node) do
-    if type(v) == "table" and k ~= "coords" and k ~= "cost" and k ~= "minReputation" and k ~= "maxReputation" then walk(v, npc) end
+    if type(v) == "table" and k ~= "coords" and k ~= "cost" and k ~= "minReputation" and k ~= "maxReputation" then
+      -- a quest's g: what it gives; plain lists in between pass that on
+      local g = (kind == "Quest" and k == "g" and quest) or (kind == nil and given) or nil
+      walk(v, npc, quest, g, gone)
+    end
   end
 end
 
@@ -114,15 +131,22 @@ if (lauxlib.luaL_dostring(L, to_luastring(driver)) !== lua.LUA_OK) throw new Err
 for (const name of ATT_FILES) {
   currentFile = name;
   if (!fs.existsSync(inputPath("att" + name))) throw new Error(`missing ${inputPath("att" + name)} (run fetch.mjs)`);
+  lua.lua_pushboolean(L, name === "NeverImplemented" || name === "HiddenQuestTriggers");
+  lua.lua_setglobal(L, to_luastring("skipNew"));
   lua.lua_getglobal(L, to_luastring("__runFile"));
   if (lua.lua_pcall(L, 0, 0, 0) !== lua.LUA_OK) throw new Error(`${name}: ` + to_jsstring(lua.lua_tostring(L, -1)));
 }
 
 const vendors = {};
+const listed = new Set(), rewards = {}, drops = {};
+const addTo = (map, k, id) => { const l = (map[k] ||= []); if (!l.includes(id)) l.push(id); };
 let pairs = 0, withRep = 0, withCost = 0;
 for (const line of out) {
   const f = line.split("^");
-  if (f[0] === "P") {
+  if (f[0] === "L") listed.add(Number(f[1]));
+  else if (f[0] === "R") addTo(rewards, f[1], Number(f[2]));
+  else if (f[0] === "D") addTo(drops, f[1], Number(f[2]));
+  else if (f[0] === "P") {
     const v = (vendors[f[1]] ||= { coords: {}, items: {} });
     (v.coords[f[2]] ||= []).push([Number(f[3]), Number(f[4])]);
   } else if (f[0] === "V") {
@@ -138,5 +162,6 @@ for (const line of out) {
 }
 for (const [npc, v] of Object.entries(vendors)) if (!Object.keys(v.items).length) delete vendors[npc]; // positions only for sellers
 const file = path.join(CACHE, "att.json");
-fs.writeFileSync(file, JSON.stringify({ tag: ATT_TAG, vendors }));
-console.log(`att: ${Object.keys(vendors).length} NPCs, ${pairs} vendor items (${withCost} with item/currency costs, ${withRep} with a reputation) -> ${file} in ${Date.now() - t0} ms`);
+fs.writeFileSync(file, JSON.stringify({ tag: ATT_TAG, vendors, listed: [...listed].sort((a, b) => a - b), rewards, drops }));
+console.log(`att: ${Object.keys(vendors).length} NPCs, ${pairs} vendor items (${withCost} with item/currency costs, ${withRep} with a reputation), ` +
+  `${listed.size} items, rewards of ${Object.keys(rewards).length} quests, drops of ${Object.keys(drops).length} NPCs -> ${file} in ${Date.now() - t0} ms`);

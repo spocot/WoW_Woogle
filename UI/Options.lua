@@ -35,6 +35,7 @@ Options.DEFAULTS = {
   -- recorder
   recordFishing = true,
   recordVendors = true,
+  recordSeen = true,
   minSamples = 10,             -- corpses before your own rate replaces the Classic one
   -- sharing (Recorder/Sync.lua)
   syncShare = false,           -- answer other players' requests for your recorded data
@@ -69,6 +70,23 @@ function Options.Set(key, value)
   if value == Options.DEFAULTS[key] then s[key] = nil else s[key] = value end -- keep the file small
   if ns.Tooltip and ns.Tooltip.Forget then ns.Tooltip.Forget() end -- tooltips show it at once
   Options.Apply(key)
+end
+
+-- "Forget all" under Other players' data: asks first, saying how many players that is. Nothing stored:
+-- says so instead; a client without popups deletes nothing (/woogle sync forget all still does).
+function Options.AskForgetPeers()
+  local function say(text) if DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage("|cff33ccffWoogle|r: " .. text) end end
+  local function players(n) return n .. (n == 1 and " player" or " players") end
+  local n = ns.Sync and #ns.Sync.List() or 0
+  if n == 0 then say("no data from other players is stored") return end
+  if not (StaticPopup_Show and StaticPopupDialogs) then say("type /woogle sync forget all to delete the data of " .. players(n)) return end
+  StaticPopupDialogs.WOOGLE_FORGET_PEERS = StaticPopupDialogs.WOOGLE_FORGET_PEERS or {
+    text = "Delete the data Woogle has from %s? Your own recorded data stays. This can't be undone, but players who share can send theirs again.",
+    button1 = "Forget all", button2 = CANCEL or "Cancel",
+    OnAccept = function() say("forgot the data of " .. players(ns.Sync.Forget("all"))) end,
+    timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+  }
+  StaticPopup_Show("WOOGLE_FORGET_PEERS", players(n))
 end
 
 -- The options page's settings (UI/Options.lua's controls), by option key; Refresh redraws their
@@ -257,7 +275,7 @@ function Options.BuildPanel()
     { default = true }, minimapShown,
     function(v) if ns.MinimapButton and minimapShown() ~= v then ns.MinimapButton.Toggle() end end)
   addControl("dropdown", "openView", "Open on", "Which view the window opens on from the minimap button or /woogle.",
-    { choices = { { "last", "The last one used" }, { "all", "All (search everything)" }, { "items", "Items" }, { "mobs", "My Loot" }, { "quests", "Quests" }, { "npcs", "NPCs" }, { "zones", "Zones" }, { "objects", "Objects" }, { "spells", "Spells" }, { "factions", "Factions" }, { "lists", "Lists" } } })
+    { choices = { { "last", "The last one used" }, { "all", "All (search everything)" }, { "items", "Items" }, { "mobs", "My Data" }, { "quests", "Quests" }, { "npcs", "NPCs" }, { "zones", "Zones" }, { "objects", "Objects" }, { "spells", "Spells" }, { "factions", "Factions" }, { "lists", "Lists" } } })
   addControl("slider", "scale", "Window scale", "Size of the Woogle window.",
     { min = 0.7, max = 1.3, step = 0.05, fmt = function(v) return string.format("%d%%", math.floor(v * 100 + 0.5)) end })
   addControl("check", "escapeCloses", "Close with Escape", "Pressing Escape closes the Woogle window.")
@@ -280,10 +298,11 @@ function Options.BuildPanel()
 
   addHeader(layout, "Loot recorder")
   local recordOn = addControl("check", "recordLoot", "Record your loot",
-    "Record what you loot, skin, pickpocket and gather, and where (My Loot). Your own drop rates then replace the Classic ones.",
+    "Record what you loot, skin, pickpocket and gather, and where (My Data). Your own drop rates then replace the Classic ones.",
     { default = true }, recorderOn, function(v) if ns.Recorder then ns.Recorder.SetEnabled(v) end end)
   dependsOn(addControl("check", "recordFishing", "Record fishing", "Record what you catch, per zone."), recordOn, recorderOn)
   dependsOn(addControl("check", "recordVendors", "Record vendors", "Record what vendors sell and what you paid."), recordOn, recorderOn)
+  dependsOn(addControl("check", "recordSeen", "Record what you come across", "Keep a log of every NPC you see and every item you get, with when you first and last did (My Data)."), recordOn, recorderOn)
   addControl("slider", "minSamples", "Use your own rates after",
     "How many corpses (or catches) of a source you need to have looted before your own drop rate replaces the Classic one.",
     { min = 5, max = 50, step = 5, fmt = function(v) return string.format("%d", v) end })
@@ -306,10 +325,7 @@ function Options.BuildPanel()
   if layout and CreateSettingsButtonInitializer then
     pcall(function()
       layout:AddInitializer(CreateSettingsButtonInitializer("Other players' data", "Forget all",
-        function()
-          local n = ns.Sync and ns.Sync.Forget("all") or 0
-          if DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage("|cff33ccffWoogle|r: forgot the data of " .. n .. " players") end
-        end,
+        Options.AskForgetPeers,
         "Delete every other player's data Woogle has stored (/woogle sync lists them; /woogle sync forget <name> removes one).", true))
     end)
   end

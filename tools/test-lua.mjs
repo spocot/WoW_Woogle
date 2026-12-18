@@ -375,12 +375,15 @@ run(`
 local DB = Woogle.DB
 local function check(cond, msg) if not cond then error("quest xp test: " .. msg, 2) end end
 -- Kobold Camp Cleanup, level 2, 170: in full up to 7, then 80, 60, 40, 20 and 10%
-local want = { [1] = 170, [7] = 170, [8] = 136, [9] = 102, [10] = 68, [11] = 34, [12] = 17, [60] = 17 }
+-- (rounded as the client does: to 5 up to 100, 10 up to 500)
+local want = { [1] = 170, [7] = 170, [8] = 140, [9] = 100, [10] = 70, [11] = 35, [12] = 15, [60] = 15 }
 for level, xp in pairs(want) do
   local full, now, seen = DB.QuestXP(7, level)
   check(full == 170 and now == xp and seen == false, "at level " .. level .. ": " .. tostring(now))
 end
 check(select(2, DB.QuestXP(7)) == 170 and DB.QuestXP(999999) == nil, "no level: in full; unknown quest: nil")
+-- seen in game at level 22: 290 of a level 16 quest pays 230, 270 of a level 15 one 160
+check(select(2, DB.QuestXP(244, 22)) == 230 and select(2, DB.QuestXP(130, 22)) == 160 and DB.RoundXP(1612) == 1600 and DB.RoundXP(688) == 700, "rounded like the game")
 check(DB.GetQuest(7).xp == 170 and #DB.GetQuest(7).raceNames == 0, "on the quest")
 check(DB.GetQuest(26).raceNames[1] == "Tauren" and DB.GetQuest(27).raceNames[1] == "Night Elf", "A Lesson to Learn, one per race")
 -- limits: each refuses only who it should
@@ -902,7 +905,7 @@ check(DB.GetItem(2041).isQuestReward, "quest reward flag (VanCleef chain reward)
 check(WoogleDB.rec.objs[1731] and WoogleDB.rec.objs[1731].n == 1, "object loot recorded")
 local st = R.Stats()
 check(st.corpses == 22 and st.newNpcs == 1, "stats corpses=" .. tostring(st.corpses))
--- My Loot listing and ranking
+-- My Data listing and ranking
 local list = R.ListSources()
 local byKey = {}
 for _, s in ipairs(list) do byKey[s.kind .. s.id] = s end
@@ -1268,18 +1271,18 @@ do
   local said, real = {}, DEFAULT_CHAT_FRAME.AddMessage
   DEFAULT_CHAT_FRAME.AddMessage = function(_, t) said[#said + 1] = t end
   SlashCmdList.WOOGLE("mem")
-  check(not table.concat(said, " / "):find("after a full garbage collection", 1, true), "plain /woogle mem runs no full garbage collection")
+  check(not table.concat(said, " / "):find("before clearing out", 1, true), "plain /woogle mem runs no full garbage collection")
   local plain = #said
   SlashCmdList.WOOGLE("mem full")
-  check(said[plain + 1]:find("after a full garbage collection$"), "/woogle mem full: " .. said[plain + 1])
+  check(said[plain + 1]:find("before clearing out leftovers%)$") and said[plain + 4]:find("/woogle mem clear", 1, true), "/woogle mem full: " .. said[plain + 1])
   while #said > plain do table.remove(said) end
   SlashCmdList.WOOGLE("mem clear")
   DEFAULT_CHAT_FRAME.AddMessage = real
   local all = table.concat(said, " / ")
-  check(#said == 7 and all:find("after a full garbage collection", 1, true) and all:find("caches %(entries%): [%a ]+ %d")
-    and all:find("indexes built:", 1, true) and all:find("(caches and indexes emptied first)", 1, true), "/woogle mem: " .. all)
-  check(said[6]:find("caches %(entries%): none"), "/woogle mem clear: caches empty: " .. said[6])
-  check(said[7]:find("indexes built: none"), "/woogle mem clear: indexes released: " .. said[7])
+  check(#said == plain + 3 and all:find("/woogle mem full|r: ", 1, true) and all:find("recorded data and settings are never touched", 1, true) and all:find("caches %(entries%): [%a ]+ %d")
+    and all:find("indexes built:", 1, true) and all:find("before freeing what it had loaded)", 1, true), "/woogle mem: " .. all)
+  check(said[plain + 2]:find("caches %(entries%): none"), "/woogle mem clear: caches empty: " .. said[plain + 2])
+  check(said[plain + 3]:find("indexes built: none"), "/woogle mem clear: indexes released: " .. said[plain + 3])
   -- released indexes come back on first use, with the same answers
   check(#Woogle.Search.Find("linen", 10) > 0 and DB.GetFaction(576) and #DB.GetZones() > 0 and Woogle.Search.FindNpcs("hogger")[1].id == 448,
     "lookups after releasing the indexes")
@@ -1412,7 +1415,7 @@ for _, f in ipairs(DB.GetFished(6303)) do if f.id == 14 then mine = f end end
 check(mine and mine.fromRecord and mine.seen == 6 and mine.looted == 12 and mine.chance == 50 and mine.classicChance == 98, "your catches replace the Classic rate for the zone")
 local listed = false
 for _, s in ipairs(R.ListSources()) do if s.kind == "fish" and s.id == 1411 and s.looted == 12 then listed = true end end
-check(listed and R.Stats().catches == 12, "fishing zone listed in My Loot")
+check(listed and R.Stats().catches == 12, "fishing zone listed in My Data")
 -- options: fishing and vendor recording can be turned off; the sample size comes from options
 local O = Woogle.Options
 O.Set("recordFishing", false)

@@ -3,7 +3,7 @@
 A backlog of features, lookups and data Woogle could add. Brainstormed 2026-12-01, after 0.12.0;
 the Filtering (25-46), Memory (47-54) and More to look up (55-62) sections added 2026-12-12, Data quality (63-64) on 2026-12-13.
 Only what is still open is here; what has been built is in `FEATURES.md` (idea numbers are kept,
-so gaps in the numbering are done ideas: 1-7, 9, 11, 12, 16, 17, 23, 25-27, 29, 33-36, 39, 40, 43, 44, 47-52, 58, 60).
+so gaps in the numbering are done ideas: 1-7, 9, 11, 12, 16, 17, 23, 25-27, 29, 33-36, 39-41, 43, 44, 47-52, 58, 60).
 
 Effort: **S** = a few hours, **M** = about one session, **L** = several sessions.
 
@@ -51,8 +51,8 @@ add-ons last. Within a phase, top to bottom. Move an idea up when players ask fo
 23. Shopping list (14), then What a vendor sells (38).
 24. Leveling path (15).
 
-**Phase 6: My Loot and sharing**
-25. ~~Zone (40)~~, Contains an item (41), Rate differs from Classic (42).
+**Phase 6: My Data and sharing**
+25. ~~Zone (40), Contains an item (41)~~, Rate differs from Classic (42).
 26. Recorded quests over sync (13), Shared drop rates, the export (21), and Lists, sharing over sync (24).
 
 **Phase 7: big changes and extras**
@@ -140,9 +140,8 @@ each view filters by is in `FEATURES.md`. Ideas to take filtering further, per v
 38. **What a vendor sells** (M). Recipes, limited stock, reagents, ammo, food and drink: a scan of
     the vendor's wares (`DB.GetNpcWares`).
 
-### My Loot
+### My Data
 
-41. **Contains an item** (M). Type an item name to list where you have looted it.
 42. **Rate differs from Classic** (M). Sort or filter by how far your rate is from Classic
     data's: surfaces Forever loot changes worth sharing.
 

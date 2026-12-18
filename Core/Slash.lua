@@ -329,13 +329,13 @@ local function statLine(list)
 end
 local function memCommand(arg)
   local before, who = addonMemory()
-  if arg == "clear" then DB.ReleaseIndexes() Search.ReleaseIndexes() end
+  if arg == "clear" then DB.ReleaseIndexes() Search.ReleaseIndexes() ns.MyData.Release() end
   if arg == "clear" or arg == "full" then
     pcall(collectgarbage, "collect")
-    msg(string.format("%s memory %s, %s after a full garbage collection%s", who, fmtMB(before), fmtMB((addonMemory())),
-      arg == "clear" and " (caches and indexes emptied first)" or ""))
+    msg(string.format("%s: %s in use (%s before %s)", who, fmtMB((addonMemory())), fmtMB(before),
+      arg == "clear" and "freeing what it had loaded" or "clearing out leftovers"))
   else
-    msg(string.format("%s memory %s, garbage not collected yet included", who, fmtMB(before)))
+    msg(string.format("%s: %s in use, counting leftovers the game hasn't cleared out yet", who, fmtMB(before)))
   end
   local caches, indexes = DB.MemoryStats()
   for _, s in ipairs(Search.MemoryStats()) do indexes[#indexes + 1] = s end
@@ -343,8 +343,11 @@ local function memCommand(arg)
   msg("indexes built: " .. statLine(indexes))
   local cleanup = ns.UI and ns.UI.CleanupStatus and ns.UI.CleanupStatus() -- when it happens by itself
   if cleanup then msg(cleanup) end
+  -- what the other forms do, a line each
+  if arg == "" then msg("|cffffd100/woogle mem full|r: clears out the leftovers first, to show what Woogle really needs") end
   if arg ~= "clear" then
-    msg("/woogle mem full collects garbage first, clear also empties the caches and indexes (both freeze the game for a moment)")
+    msg("|cffffd100/woogle mem clear|r: also frees the data Woogle has loaded; it loads again when you next need it")
+    msg("The game pauses for a moment. Your recorded data and settings are never touched.")
   end
 end
 
@@ -364,7 +367,7 @@ local HELP = {
     { "/woogle object [name]", "Objects: chests, herbs, veins" },
     { "/woogle spell [name]", "Spells: trainer spells and recipes" },
     { "/woogle rep [faction]", "Factions: where to gain reputation" },
-    { "/woogle loot [mob]", "My Loot" },
+    { "/woogle data [name]", "My Data: everything you have recorded (also /woogle loot)" },
     { "/woogle lists [name]", "your lists" },
   } },
   { "Lists", {
@@ -378,7 +381,7 @@ local HELP = {
     { "/woogle recorder [on or off]", "loot and vendor recorder status, or turn it on or off" },
     { "/woogle sync", "what other players shared (sync forget <name>: remove one)" },
     { "/woogle stats", "data counts" },
-    { "/woogle mem [full | clear]", "memory use (full: without garbage, clear: free the caches and indexes)" },
+    { "/woogle mem [full | clear]", "memory use (full: leftovers cleared out first, clear: also free what is loaded)" },
   } },
 }
 local function showHelp()
@@ -492,7 +495,7 @@ local function handler(input)
     if ns.UI and ns.UI.OpenNpcs then ns.UI.OpenNpcs(npcQuery) else msg("the window is not available") end
     return
   end
-  local lootQuery = input:match("^loot%s*(.*)$")
+  local lootQuery = input:match("^loot%s*(.*)$") or input:match("^data%s+(.*)$") or (input == "data" and "") or nil
   if lootQuery then
     if ns.UI then ns.UI.OpenLoot(lootQuery) else msg("the window is not available") end
     return

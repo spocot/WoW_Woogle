@@ -9,8 +9,35 @@ stay in `IMPROVEMENTS.md`.
 
 Built on branch `feature/next-release` after 0.14.0.
 
+### 2026-12-17
+
+- **Data refresh**: Forever client build 1.60.1.71427 (was 71346), AllTheThings 5.5.8 (was 5.5.5),
+  Classic Era 1.15.9.71313 for telling recipes apart, QuestieDB's latest Forever data: 14 more quests,
+  10 more NPCs, 6 more recipes, about 530 more drops; CMaNGOS classic-db unchanged.
+- **More Forever items and quest rewards from AllTheThings**: about 1,300 Forever items the client's
+  item tables don't name yet (added by hotfix) are now in Woogle when AllTheThings lists them and
+  QuestieDB names them (e.g. Operator's Gloves); their quality comes from the game. Quests get the
+  rewards Forever added that the open data lacks (about 720, e.g. Gyrodrillmatic Excavationators,
+  Wanted: "Hogger"), and new items the mobs AllTheThings says drop them (`att.mjs`, `build.mjs`).
+- **My Data names quest rewards**: rewards Woogle's data doesn't have keep their name and quality
+  from the quest window; ones recorded before are named by asking the game.
+
 ### 2026-12-15
 
+- **My Data** (was My Loot; 41): everything the recorder captured, whether or not Woogle's data has it
+  (`Core/MyData.lua`, pure: `MyData.Search`, `Totals`).
+  - Types: NPCs, looted mobs, items, quests, nodes and chests, vendors, fishing. "All activity" is
+    everything, what you came across last (hovering counts) at the top; it keeps up while the window
+    is open (`UI.mineTick`). Filter: Not in Woogle's data.
+  - Pages of their own for items (where you got it with your own rates, who sold it, quests that gave
+    it) and quests (rewards, experience, giver and ender as you saw them); NPCs say when you first and
+    last saw them. Nothing selected: an overview with a count per type.
+  - Right-click, Forget this: deletes one thing from the record (`Recorder.Forget`).
+  - The recorder keeps a log of what you come across (`rec.seen`, `Recorder.See`: every NPC targeted,
+    moused over or whose nameplate shows, every item looted, carried, on sale or offered; one number
+    each, first and last time), and every quest, not only Forever's. Drop counts stay per source, as
+    before: an item's rate needs the corpses that didn't have it. Option: Record what you come across.
+- **Experience rounded as the client does** (`DB.RoundXP`), checked against amounts seen in game.
 - **Quests: what can I do now** (11, 33, 35), filters of every quest:
   - Available now (`questAvailable` in `Core/DB.lua`): your faction, class, level and profession
     skill, not in your log or completed, every quest before it done (`DB.QuestUnlocked`), and

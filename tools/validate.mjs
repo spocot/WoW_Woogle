@@ -205,9 +205,12 @@ function checkSources(str, table, label, id) {
     if (!table.has(+m[1])) { if (table === npcs) danglingNpc++; else danglingObj++; }
   }
 }
+let noQuality = 0;
 for (const [id, row] of items) {
   check(typeof row[0] === "string" && row[0].length > 0, `item ${id}: no name`);
-  check(Number.isInteger(row[1]) && row[1] >= 0 && row[1] <= 7, `item ${id}: bad quality ${row[1]}`);
+  // (Forever items added from AllTheThings and QuestieDB have none: the addon asks the game)
+  if (row[1] == null && row[25] === 2) noQuality++;
+  else check(Number.isInteger(row[1]) && row[1] >= 0 && row[1] <= 7, `item ${id}: bad quality ${row[1]}`);
   checkSources(row[6], npcs, "drops", id);
   checkSources(row[7], objects, "objs", id);
   checkSources(row[8], npcs, "skin", id);
@@ -380,6 +383,10 @@ const croc = npcs.get(1152);
 check(croc && /(^|;)1434:/.test(croc[4] || ""), "Snapjaw Crocolisk should spawn on Stranglethorn Vale (UiMap 1434)");
 check(items.get(12640) && !items.get(12640)[6], "Lionheart Helm (crafted) should have no drop sources");
 check(items.get(270000) && items.get(270000)[0] === "Apprentice Wizard's Gown", "Forever-new item 270000 should be present from ItemSparse");
+// ItemSparse lacks some Forever items: AllTheThings lists them, QuestieDB names them, quality unknown
+check(items.get(270045) && items.get(270045)[0] === "Operator's Gloves" && items.get(270045)[1] == null, "Operator's Gloves added from ATT and QuestieDB");
+check(noQuality > 500 && noQuality < 3000, `items without a quality: ${noQuality}`);
+check(/(^|;)r:270045:0/.test(quests.get(2928)?.[14] || ""), "Gyrodrillmatic Excavationators gives Operator's Gloves (ATT)");
 const copper = [...objects.values()].filter((o) => o[0] === "Copper Vein");
 check(copper.length > 0 && copper.some((o) => o[1]), "Copper Vein objects with spawns expected");
 check(instances.get(1581) && instances.get(1581)[0] === "The Deadmines", "Deadmines instance entry expected");
