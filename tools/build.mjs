@@ -2074,7 +2074,7 @@ const meta = {
   foreverBuild: FOREVER_BUILD,
   sources: ["cmangos/classic-db (GPLv3)", "Questie/QuestieDB data/Forever (GPLv3)", "wago.tools ItemSparse/Item/UiMap/Spell*/SkillLine*/AreaTable/WorldMapOverlay " + FOREVER_BUILD,
             ...(att.tag ? ["AllTheThings db/Camelot " + att.tag + " (MIT)"] : []),
-            ...(woogle && woogle.submitters ? [`Woogle players' recordings (${woogle.submitters} submitters)`] : [])],
+            ...(woogle && woogle.submitters ? [`Woogle players' recordings (${woogle.submitters} submitter${woogle.submitters === 1 ? "" : "s"})`] : [])],
   pruning: { minChance: MIN_CHANCE, keepTop: KEEP_TOP, maxSources: Number.isFinite(MAX_SOURCES) ? MAX_SOURCES : 0, prunedPairs, longestContainerList: countedMax }, // maxSources 0 = no cap
   counts: { items: items.size, itemsWithAnySource, dropPairs, directPairs, ...poolStats, npcs: npcs.size, npcWithSpawns, npcQuestieOnly, objects: objects.size, classicOnlyItems, orphanLootItems: orphanItems.length, itemsUsedInRecipes, itemsCrafted, npcForeverNew, objectNames: objectNames.size, ...recipeStats, ...questStats, ...vendorStats, ...questieStats, itemsSoldEmitted: itemsSold, ...sourceStats, ...eventStats, ...trainerStats, ...originStats, ...subzoneStats, ...attStats, ...bossStats, ...itemSetStats, ...mobStats, npcServices: serviceStats, ...woogleStats },
 };
