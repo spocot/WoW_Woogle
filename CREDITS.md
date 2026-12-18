@@ -30,7 +30,9 @@ The lookup tables in `Data/` are generated from the projects below by the pipeli
 
 - What Woogle uses: from AllTheThings' WoW: Forever database (`db/Camelot`, at a pinned tag),
   the vendor items the open data lacks: which NPC sells an item, what it costs in items or
-  currency, and the reputation it needs (Forever's vendor-gated reputation rewards).
+  currency, and the reputation it needs (Forever's vendor-gated reputation rewards); which items
+  are in the game at all (Forever items the client's item tables don't name yet), the items quests
+  give that the open data lacks, and who drops Forever's new items.
 - Source: <https://github.com/ATTWoWAddon/AllTheThings>
 - Licence: MIT. Its notice, which applies to the parts of Woogle's data derived from it:
 
@@ -53,12 +55,20 @@ The lookup tables in `Data/` are generated from the projects below by the pipeli
   > DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
   > OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+## Woogle players' recordings
+
+- What Woogle uses: what players recorded with Woogle and sent in (`/woogle export`): drop, skinning,
+  pickpocketing and gathering counts, vendor inventories and prices, quest rewards, givers and
+  experience, and NPCs, items and places the other sources lack. Anonymous: only counts and how many
+  players back each fact are kept (`tools/woogle-source.json`).
+
 ## World of Warcraft client data (via wago.tools)
 
 - What Woogle uses: item names, quality, item classes, equip slots, class restrictions, the
   reputation an item needs and vendor prices; map names; recipe
   reagents and skill levels; spell names and ranks; zone, subzone, quest category and faction
-  names; subzone outlines from the world map's explored-area overlays (WoW: Forever client tables).
+  names; subzone outlines from the world map's explored-area overlays; dungeon and raid bosses and
+  their order; item sets (WoW: Forever client tables).
 - Source: <https://wago.tools>
 - World of Warcraft and its game data are the property of Blizzard Entertainment.
 

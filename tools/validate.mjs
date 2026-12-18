@@ -10,13 +10,31 @@ const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "Data"
 const failures = [];
 const check = (cond, msg) => { if (!cond) failures.push(msg); };
 
-function loadTable(file, prefix) {
+// Item files: rows hold fields 1-15; fields 16-28 are "X<n>[id]=value" lines after them (one
+// table per field in game, WoogleData.itemX). `extras` (field number -> Map id -> value) gets those.
+const ITEM_ROW_FIELDS = 15, ITEM_FIELDS = 28;
+function loadTable(file, prefix, extras) {
   const out = new Map();
   const text = fs.readFileSync(path.join(dir, file), "utf8");
   const lines = text.split(/\r?\n/); // git (autocrlf) checks Data/ out with CRLF; build.mjs writes LF
-  check(lines[0].startsWith(`local ${prefix} = WoogleData.`), `${file}: bad header`);
-  for (const line of lines.slice(1)) {
+  // (a file can hold more tables: "local E, ET = WoogleData.events, ..."; their lines are skipped)
+  const head = new RegExp(`^local ${prefix}((?:, \\w+)*) = WoogleData\\.`).exec(lines[0]);
+  check(head, `${file}: bad header`);
+  const others = head ? head[1].split(", ").filter(Boolean) : [];
+  let body = lines.slice(1).filter((l) => !others.some((o) => l.startsWith(o + "[")));
+  if (extras) {
+    check(/^local X16, .*X28 = WoogleData\.itemX\[16\]/.test(body[0] || ""), `${file}: bad item field header`);
+    body = body.slice(1);
+  }
+  for (const line of body) {
     if (!line) continue;
+    const x = extras && /^X(\d+)\[(\d+)\]=(.*)$/.exec(line);
+    if (x) {
+      const n = +x[1];
+      if (n <= ITEM_ROW_FIELDS || n > ITEM_FIELDS) { failures.push(`${file}: bad item field ${n}`); continue; }
+      try { (extras.get(n) || extras.set(n, new Map()).get(n)).set(+x[2], parseLua(x[3])); } catch (e) { failures.push(`${file}: ${e.message}`); }
+      continue;
+    }
     const m = new RegExp(`^${prefix}\\[(\\d+)\\]=(.*)$`).exec(line);
     if (!m) { failures.push(`${file}: unparsable line: ${line.slice(0, 80)}`); continue; }
     if (/^D\[\d+\]$/.test(m[2])) { out.set(+m[1], out.get(+m[2].slice(2, -1))); continue; }
@@ -32,9 +50,28 @@ for (const f of onDisk) check(listed.includes(f), `Data.xml missing ${f}`);
 for (const f of listed) check(onDisk.includes(f), `Data.xml lists absent ${f}`);
 check(listed.indexOf("Meta.lua") === listed.length - 1, "Meta.lua should load last");
 
+// Items come back as whole rows (fields 16-28 put back in place), so the checks below index them
+// as before.
 const items = new Map();
-for (const f of listed.filter((f) => f.startsWith("Items_"))) for (const [k, v] of loadTable(f, "I")) items.set(k, v);
+{
+  const extras = new Map();
+  for (const f of listed.filter((f) => f.startsWith("Items_"))) for (const [k, v] of loadTable(f, "I", extras)) items.set(k, v);
+  let rowsTooLong = 0, orphans = 0;
+  for (const row of items.values()) if (row.length > ITEM_ROW_FIELDS) rowsTooLong++;
+  for (const [n, m] of extras) {
+    for (const [id, v] of m) {
+      const row = items.get(id);
+      if (!row) { orphans++; continue; }
+      while (row.length < n) row.push(null);
+      row[n - 1] = v;
+    }
+  }
+  check(rowsTooLong === 0, `${rowsTooLong} item rows have more than ${ITEM_ROW_FIELDS} fields (fields 16+ go in X tables)`);
+  check(orphans === 0, `${orphans} item field values (X tables) for items without a row`);
+}
 const npcs = loadTable("Npcs.lua", "N");
+// services in NPC field 8: Thor is a flight master (8), Innkeeper Farley an innkeeper (16)
+check(((npcs.get(523)?.[7] || 0) & 8) && ((npcs.get(295)?.[7] || 0) & 16), "NPC services: Thor flies, Farley keeps an inn");
 const objects = loadTable("Objects.lua", "O");
 const instances = loadTable("Instances.lua", "D");
 const uiMaps = loadTable("UiMaps.lua", "M");
@@ -93,6 +130,21 @@ const factions = new Map(), repRewards = new Map();
   check(costs.size > 50 && bad === 0, `vendor costs: ${costs.size}, ${bad} bad`);
   check(costs.get(262801) === "i:263439:15" && (items.get(262801)?.[15] || "").split(";").includes("256629"),
     "Barkskin Satchel: Dala Fairmaw (256629, AllTheThings) for 15 Deadwood Tribal Beads (263439)");
+}
+
+{
+  // quest experience and limits (QuestXP.lua, QuestLimits.lua)
+  const xp = loadTable("QuestXP.lua", "XQ"), limits = loadTable("QuestLimits.lua", "QL");
+  let bad = 0;
+  for (const v of xp.values()) if (!Number.isInteger(v) || v <= 0 || v > 20000) bad++;
+  check(xp.size > 3000 && bad === 0, `quest experience: ${xp.size}, ${bad} bad`);
+  check(xp.get(7) === 170 && xp.get(176) === 875, "Kobold Camp Cleanup (7) gives 170 experience, WANTED: Hogger (176) 875");
+  bad = 0;
+  for (const v of limits.values()) for (const tok of String(v).split(";")) {
+    if (!/^(r:\d+(,\d+)*|x:\d+(,\d+)*|[mM]:\d+:-?\d+|l:\d+|s:-?\d+)$/.test(tok)) bad++;
+  }
+  check(limits.size > 800 && bad === 0, `quest limits: ${limits.size}, ${bad} bad`);
+  check(limits.get(26)?.startsWith("r:6") && limits.get(27)?.startsWith("r:4"), "A Lesson to Learn: 26 for Tauren, 27 for Night Elves");
 }
 
 // Quests: structure and cross-references
@@ -158,9 +210,12 @@ function checkSources(str, table, label, id) {
     if (!table.has(+m[1])) { if (table === npcs) danglingNpc++; else danglingObj++; }
   }
 }
+let noQuality = 0;
 for (const [id, row] of items) {
   check(typeof row[0] === "string" && row[0].length > 0, `item ${id}: no name`);
-  check(Number.isInteger(row[1]) && row[1] >= 0 && row[1] <= 7, `item ${id}: bad quality ${row[1]}`);
+  // (Forever items added from AllTheThings and QuestieDB have none: the addon asks the game)
+  if (row[1] == null && row[25] === 2) noQuality++;
+  else check(Number.isInteger(row[1]) && row[1] >= 0 && row[1] <= 7, `item ${id}: bad quality ${row[1]}`);
   checkSources(row[6], npcs, "drops", id);
   checkSources(row[7], objects, "objs", id);
   checkSources(row[8], npcs, "skin", id);
@@ -333,9 +388,59 @@ const croc = npcs.get(1152);
 check(croc && /(^|;)1434:/.test(croc[4] || ""), "Snapjaw Crocolisk should spawn on Stranglethorn Vale (UiMap 1434)");
 check(items.get(12640) && !items.get(12640)[6], "Lionheart Helm (crafted) should have no drop sources");
 check(items.get(270000) && items.get(270000)[0] === "Apprentice Wizard's Gown", "Forever-new item 270000 should be present from ItemSparse");
+// ItemSparse lacks some Forever items: AllTheThings lists them, QuestieDB names them, quality unknown
+// (their quality: none, or players' recordings')
+check(items.get(270045) && items.get(270045)[0] === "Operator's Gloves" && (items.get(270045)[1] == null || items.get(270045)[1] === 2), "Operator's Gloves added from ATT and QuestieDB");
+check(noQuality > 300 && noQuality < 3000, `items without a quality: ${noQuality}`);
+check(/(^|;)r:270045:0/.test(quests.get(2928)?.[14] || ""), "Gyrodrillmatic Excavationators gives Operator's Gloves (ATT)");
 const copper = [...objects.values()].filter((o) => o[0] === "Copper Vein");
 check(copper.length > 0 && copper.some((o) => o[1]), "Copper Vein objects with spawns expected");
 check(instances.get(1581) && instances.get(1581)[0] === "The Deadmines", "Deadmines instance entry expected");
+// per-vendor rows: well formed, vendors known
+{
+  const t = fs.readFileSync(path.join(dir, "VendorCosts.lua"), "utf8");
+  let rows = 0, bad = 0;
+  for (const m of t.matchAll(/^VV\[(\d+)\]="([^"]*)"/gm)) {
+    for (const tok of m[2].split(";")) { rows++; const f = tok.split("|"); if (f.length !== 4 || !npcs.has(+f[0])) bad++; }
+  }
+  check(bad === 0, `${bad} bad per-vendor rows of ${rows}`);
+  // where the sources disagree (build-summary.json): reported, not an error
+  const summary = path.join(path.dirname(fileURLToPath(import.meta.url)), ".cache", "build-summary.json");
+  if (fs.existsSync(summary)) {
+    const dis = JSON.parse(fs.readFileSync(summary, "utf8")).disagreements || {};
+    const parts = Object.entries(dis).map(([k, d]) => `${k} ${d.count}`);
+    console.log("sources disagree: " + (parts.join(", ") || "nowhere") + " (examples in tools/.cache/build-summary.json)");
+  }
+}
+// mob details (Classic's): VanCleef is a Humanoid immune to fear; every spell named
+{
+  const t = fs.readFileSync(path.join(dir, "MobDetails.lua"), "utf8");
+  const md = [...t.matchAll(/^MD\[(\d+)\]="([^"]*)"/gm)], ms = new Set([...t.matchAll(/^MS\[(\d+)\]=/gm)].map((m) => +m[1]));
+  let unnamed = 0;
+  for (const m of md) for (const s of (m[2].split(";")[5] || "").split(",").filter(Boolean)) if (!ms.has(+s)) unnamed++;
+  check(md.length > 9000 && /^MD\[639\]="7;\d+/m.test(t) && unnamed === 0, `mob details: ${md.length}, ${unnamed} spells without a name`);
+}
+// item sets (the client's ItemSet and ItemSetSpell)
+{
+  const sets = loadTable("ItemSets.lua", "S");
+  const dread = [...sets.values()].find((s) => s[0] === "Dreadmist Raiment" && s[1].includes("16702"));
+  check(sets.size > 150 && dread && dread[1].split(";").length === 8 && dread[2]?.some((b) => /^3:\d+:.*up to 18/.test(b)), `item sets: ${sets.size}, Dreadmist Raiment`);
+  let bad = 0;
+  for (const s of sets.values()) for (const b of s[2] || []) if (!/^~?\d+:\d+:/.test(b) || /\$/.test(b)) bad++;
+  check(bad === 0, `${bad} malformed set bonuses`);
+}
+// bosses in fight order (the client's DungeonEncounter), and what it takes to enter (CMaNGOS)
+check(/^644;.*;639$/.test(instances.get(1581)?.[3] || "") && instances.get(1581)?.[4] === "l:10", "Deadmines: Rhahk'Zor first, VanCleef last; level 10");
+check(/i:16309/.test(instances.get(2159)?.[4] || ""), "Onyxia's Lair needs the Drakefire Amulet");
+{
+  let withBosses = 0, bossIds = 0, danglingBoss = 0;
+  for (const row of instances.values()) {
+    if (!row[3]) continue;
+    withBosses++;
+    for (const t of row[3].split(";")) if (!t.startsWith("=")) { bossIds++; if (!npcs.has(+t)) danglingBoss++; }
+  }
+  check(withBosses >= 30 && bossIds >= 250 && danglingBoss === 0, `bosses: ${withBosses} instances, ${bossIds} NPCs, ${danglingBoss} missing`);
+}
 
 // Vendors: item field 16 "npc[:max:restock][~cond];...", 17 price, 18 stack
 {
@@ -345,7 +450,7 @@ check(instances.get(1581) && instances.get(1581)[0] === "The Deadmines", "Deadmi
     if (!row[15]) continue;
     if (row[16] == null) noPrice++;
     for (const tok of row[15].split(";")) {
-      const m = /^(\d+)(?::(\d+):(\d+))?(?:~(\d+))?$/.exec(tok);
+      const m = /^(\d+)(?::(\d+):(\d+)|:L)?(?:~(\d+))?$/.exec(tok);
       if (!m) { badVendor++; continue; }
       vendorPairs++;
       if (!npcs.has(+m[1])) unknownVendor++;
@@ -373,6 +478,9 @@ check(instances.get(1581) && instances.get(1581)[0] === "The Deadmines", "Deadmi
   const areas = loadTable("Areas.lua", "A");
   const des = loadTable("Disenchant.lua", "DE");
   const events = loadTable("Events.lua", "E");
+  // Classic's schedule: Midsummer is holiday 341, yearly, two weeks
+  const evText = fs.readFileSync(path.join(dir, "Events.lua"), "utf8");
+  check(/^ET\[1\]="341;\d+;525600;20160"/m.test(evText) && (evText.match(/^ET\[/gm) || []).length >= 20, "event schedules (Midsummer: holiday 341, yearly, 14 days)");
   const counted = /^\d+:\d+(\.\d+)?q?(x\d+(-\d+)?)?$|^\+\d+$/;
   let badTok = 0, unknownArea = 0, unknownItem = 0, unknownDe = 0, unknownEvent = 0, fishedItems = 0, containerPairs = 0, deItems = 0;
   for (const [id, row] of items) {

@@ -101,11 +101,7 @@ function Tracker.Opts()
   return {
     count = ns.Lists.ItemCount,
     status = UI and UI.QuestStatus,
-    known = function(id)
-      local ok, v = pcall(function() return (IsPlayerSpell and IsPlayerSpell(id)) or (IsSpellKnown and IsSpellKnown(id)) end)
-      if not ok or (type(issecretvalue) == "function" and issecretvalue(v)) then return false end
-      return v == true
-    end,
+    known = function(id) return ns.DB.IsSpellKnown(id) == true end,
     from = ns.DB.PlayerPosition(),
     hideDone = ui().trackerHideDone and true or false,
   }

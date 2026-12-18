@@ -33,6 +33,8 @@
   <Script file="Quests_08.lua"/>
   <Script file="Quests_09.lua"/>
   <Script file="Quests_10.lua"/>
+  <Script file="QuestXP.lua"/>
+  <Script file="QuestLimits.lua"/>
   <Script file="VendorConds.lua"/>
   <Script file="VendorCosts.lua"/>
   <Script file="Factions.lua"/>
@@ -41,6 +43,8 @@
   <Script file="Trainers.lua"/>
   <Script file="Disenchant.lua"/>
   <Script file="Instances.lua"/>
+  <Script file="ItemSets.lua"/>
+  <Script file="MobDetails.lua"/>
   <Script file="Subzones.lua"/>
   <Script file="Recipes.lua"/>
   <Script file="UiMaps.lua"/>

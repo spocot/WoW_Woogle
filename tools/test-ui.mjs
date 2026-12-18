@@ -36,6 +36,7 @@ Methods.Show = function(self) self._shown = true end
 Methods.Hide = function(self) self._shown = false end
 Methods.SetShown = function(self, v) self._shown = v and true or false end
 Methods.IsShown = function(self) return self._shown end
+Methods.IsVisible = Methods.IsShown -- (parents aren't followed)
 Methods.SetScript = function(self, n, fn) self._scripts[n] = fn end
 Methods.GetScript = function(self, n) return self._scripts[n] end
 Methods.HookScript = function(self, n, fn)
@@ -171,10 +172,12 @@ end
 local function click(row) row._scripts.OnClick(row) end
 local function hover(row) row._scripts.OnEnter(row) end
 
--- 1. My Loot view, empty search lists every looted source by corpses
+-- 1. My Data view, empty search lists every looted source by corpses
 UI.OpenLoot("")
 F = WoogleFrame
-local res = visibleRows(F.results)
+-- (My Data lists the items too, test 49: here only where they came from)
+local function sourceRows() local out = {} for _, r in ipairs(visibleRows(F.results)) do if r.src.kind ~= "item" then out[#out + 1] = r end end return out end
+local res = sourceRows()
 if #res ~= 2 then fail("expected 2 looted sources, got " .. #res) end
 if not strip(res[1].left._text):find("Test Murloc") then fail("most-looted first, got " .. strip(res[1].left._text)) end
 if not strip(res[1].left._text):find("12 looted") or strip(res[1].right._text) ~= "now" then fail("count and time: " .. strip(res[1].left._text) .. " | " .. strip(res[1].right._text)) end
@@ -190,7 +193,7 @@ if not strip(rows[1].left._text):find("Linen Cloth") or strip(rows[1].right._tex
   fail("linen row: " .. strip(rows[1].left._text) .. " | " .. strip(rows[1].lvl._text) .. " | " .. strip(rows[1].mid._text) .. " | " .. strip(rows[1].right._text))
 end
 if not strip(rows[2].left._text):find("Test Fin") or strip(rows[2].right._text) ~= "25%" then fail("fin row") end
-if F.zoneDropdown._shown then fail("zone dropdown should be hidden in My Loot") end
+if F.zoneDropdown._shown then fail("zone dropdown should be hidden in My Data") end
 if strip(F.columns[1].text._text) ~= "Drop %" then fail("column label " .. strip(F.columns[1].text._text)) end
 hover(rows[1])
 
@@ -202,7 +205,7 @@ if not (strip(F.header.name._text) == "Edwin VanCleef") then fail("single match 
 F.search:SetText("Test Murloc"); F.search._scripts.OnTextChanged(F.search, true)
 if strip(F.header.name._text) ~= "Test Murloc" then fail("exact match should select") end
 
--- 4. click Linen Cloth -> Items view with that item; back returns to the murloc in My Loot
+-- 4. click Linen Cloth -> Items view with that item; back returns to the murloc in My Data
 rows = visibleRows(F.sources)
 click(rows[1])
 if strip(F.header.name._text) ~= "Linen Cloth" then fail("item view header " .. strip(F.header.name._text)) end
@@ -220,8 +223,8 @@ if F.search:GetText() ~= "Test Murloc" then fail("back should restore the mob se
 -- 5. view buttons keep each view's state
 F.viewButtons[1]._scripts.OnClick(F.viewButtons[1]) -- Items
 if strip(F.header.name._text) ~= "Linen Cloth" then fail("Items view should keep Linen Cloth") end
-F.viewButtons[2]._scripts.OnClick(F.viewButtons[2]) -- My Loot
-if strip(F.header.name._text) ~= "Test Murloc" then fail("My Loot view should keep the murloc") end
+F.viewButtons[2]._scripts.OnClick(F.viewButtons[2]) -- My Data
+if strip(F.header.name._text) ~= "Test Murloc" then fail("My Data view should keep the murloc") end
 
 -- 6. Items view tabs and recipe tabs still work; Hide SoD toggles the right filter on Created By
 UI.Open("bolt of silk cloth")
@@ -284,7 +287,10 @@ if #t ~= 1 or not t[1]:find("Huge Gnoll Claw") or not t[1]:find("x1$") or not t[
 t = texts(d.giv)
 if #t ~= 3 or not t[1]:find("^Wanted Poster") or not t[1]:find("Start$") or not t[3]:find("^Marshal Dughan") or not t[3]:find("End$") then fail("givers: " .. table.concat(t, " / ")) end
 t = texts(d.rew)
-if #t ~= 4 or not t[1]:find("^Footman Tunic | Choice | x1") or t[4] ~= "Stormwind | Reputation | +100" then fail("rewards: " .. table.concat(t, " / ")) end
+-- (Forever added a fourth item, from AllTheThings: whether it is a choice and how many isn't known;
+-- the reputation row is below the panel's five)
+if #t ~= 5 or not t[1]:find("^Footman Tunic | Choice | x1") or not t[4]:find("^Apprentice Wizard's Gown") or t[5] ~= "Experience | XP | 875" then
+  fail("rewards: " .. table.concat(t, " / ")) end
 if not strip(d.rew.panel.title._text):find("Classic data") then fail("rewards title notes Classic data") end
 if strip(d.chain.panel.title._text):find("steps") then fail("Hogger is not in a chain") end
 hover(d.giv.rows[1])
@@ -327,9 +333,15 @@ if strip(F.header.name._text) ~= "Sharptalon's Claw" then fail("back from chain"
 UI.OpenQuests("an ancient grudge")
 if not strip(F.header.name._text):find("An Ancient Grudge") or not strip(F.header.name._text):find("New in Forever") then fail("forever quest header") end
 t = texts(details().rew)
-if #t ~= 1 or not t[1]:find("Not in any open data yet") then fail("forever reward note: " .. table.concat(t, " / ")) end
-click(details().rew.rows[1]) -- info rows do nothing
-if not strip(F.header.name._text):find("An Ancient Grudge") then fail("info row click must not navigate") end
+-- (its rewards come from AllTheThings)
+if #t < 2 or not t[1]:find("^Deepgrave Trousers New | Reward") then fail("forever quest rewards: " .. table.concat(t, " / ")) end
+UI.OpenQuests("490")
+t = texts(details().rew)
+local note
+for i, s in ipairs(t) do if s:find("^Items not in any open data yet") then note = i end end
+if not note then fail("forever reward note: " .. table.concat(t, " / ")) end
+click(details().rew.rows[note]) -- info rows do nothing
+if not strip(F.header.name._text):find("Gnarlpine Furbolg") then fail("info row click must not navigate") end
 UI.OpenQuests("defias")
 res = visibleRows(F.results)
 if #res < 2 then fail("defias quest search") end
@@ -370,12 +382,12 @@ for _, line in ipairs(rowTexts()) do if line:find("%*") then starred = true end 
 if not starred then fail("requirement marker on reputation vendors") end
 hover(visibleRows(F.sources)[1])
 
--- 14. merchant recording shows in My Loot (Sells) and in Sold by
+-- 14. merchant recording shows in My Data (Sells) and in Sold by
 R.RecordMerchant({ npcId = 66, name = "Tharynn Bouden", full = true, items = {
   { itemId = 2320, price = 12, numAvailable = -1 }, { itemId = 6270, price = 200, numAvailable = 1 } } })
 UI.OpenLoot("tharynn")
 res = visibleRows(F.results)
-if #res ~= 1 or not strip(res[1].left._text):find("sells 2$") then fail("vendor in My Loot results: " .. (res[1] and strip(res[1].left._text) or "none")) end
+if #res ~= 1 or not strip(res[1].left._text):find("sells 2$") then fail("vendor in My Data results: " .. (res[1] and strip(res[1].left._text) or "none")) end
 if strip(F.header.name._text) ~= "Tharynn Bouden" or not strip(F.header.info._text):find("sells 2 items") then fail("vendor header " .. strip(F.header.info._text)) end
 if not tab("vend") or strip(tab("vend")._text) ~= "Sells" then fail("Sells tab") end
 if tab("drops") then fail("no Loot tab for a vendor you never looted") end
@@ -427,7 +439,7 @@ F._w = 1000
 F._scripts.OnSizeChanged(F)
 local div = F.divider
 div._scripts.OnMouseDown(div)
-__cursorX = 20 + 8 + 350 -- frame left 0 + padding + half gap + desired width
+__cursorX = 62 + 8 + 350 -- frame left 0 + padding + half gap + desired width
 div._scripts.OnUpdate(div)
 div._scripts.OnMouseUp(div)
 if F.resultsPanel._w ~= 350 or WoogleDB.window.sidebar ~= 350 or F.search._w ~= 316 then fail("drag to 350: panel " .. tostring(F.resultsPanel._w) .. " saved " .. tostring(WoogleDB.window.sidebar)) end
@@ -435,7 +447,7 @@ div._scripts.OnMouseDown(div)
 __cursorX = 5000
 div._scripts.OnUpdate(div)
 div._scripts.OnMouseUp(div)
-if F.resultsPanel._w ~= 1000 - 20 - 20 - 16 - 440 then fail("drag is clamped to leave room for details: " .. tostring(F.resultsPanel._w)) end
+if F.resultsPanel._w ~= 1000 - 62 - 20 - 16 - 440 then fail("drag is clamped to leave room for details: " .. tostring(F.resultsPanel._w)) end
 div._scripts.OnMouseDown(div)
 __cursorX = 10
 div._scripts.OnUpdate(div)
@@ -445,6 +457,80 @@ div._scripts.OnDoubleClick(div)
 if F.resultsPanel._w ~= 270 then fail("double-click resets: " .. tostring(F.resultsPanel._w)) end
 F._w = 560
 F._scripts.OnSizeChanged(F)
+
+-- 17b. the view strip: an icon per view, a tooltip naming it, only the view shown marked
+do
+  if #F.viewButtons ~= 13 or #UI.NAV ~= 13 then fail("view strip: " .. #F.viewButtons .. " buttons") end
+  local function marked()
+    local on = {}
+    for _, b in ipairs(F.viewButtons) do
+      if b.active ~= b.bar._shown then fail("view strip: the bar follows the mark: " .. b.view) end
+      if b.active then on[#on + 1] = b.view end
+    end
+    return table.concat(on, ",")
+  end
+  for _, b in ipairs(F.viewButtons) do
+    b._scripts.OnClick(b)
+    if marked() ~= b.view then fail("view strip: " .. b.view .. " clicked, marked: " .. marked()) end
+    if F.title._shown ~= (b.view ~= "all") then fail("the window title hides only on the All page: " .. b.view) end
+    b._scripts.OnEnter(b)
+    b._scripts.OnLeave(b)
+  end
+  F.viewButtons[1]._scripts.OnClick(F.viewButtons[1])
+end
+
+-- 17c. nothing selected: the view's page with a hint and what you looked up last, no filter row or
+-- column headers; a recent row opens; the title bar names the view; chance bars; the tab chosen
+do
+  local D = Woogle.DB
+  UI.ShowItem(2589)
+  if F.empty._shown or not F.filterRow._shown or not F.colRow._shown then fail("an item shown: no empty page") end
+  if strip(F.viewName._text) ~= "Items" then fail("title bar: " .. strip(F.viewName._text)) end
+  UI.ShowItem(2592)
+  local r = WoogleDB.ui.recent
+  if r[1].k ~= "item" or r[1].i ~= 2592 or r[1].n ~= "Wool Cloth" or r[2].i ~= 2589 then fail("recent lookups, newest first") end
+  UI.ShowItem(2589)
+  local seen = 0
+  for _, x in ipairs(WoogleDB.ui.recent) do if x.k == "item" and x.i == 2589 then seen = seen + 1 end end
+  if seen ~= 1 or WoogleDB.ui.recent[1].i ~= 2589 then fail("looked up again: moved to the front, once") end
+  clickTab("drops")
+  local active = {}
+  for _, t in ipairs(F.tabs) do if t.active then active[#active + 1] = t.kind end end
+  if #active ~= 1 or active[1] ~= "drops" then fail("one tab marked: " .. table.concat(active, ",")) end
+  local rows, full = visibleRows(F.sources), 0
+  for _, row in ipairs(rows) do
+    if row.entry.chance > 0 then
+      if not row.bar or not row.bar._shown or row.bar._w > row.barBack._w then fail("a chance bar, at most full: " .. row.left._text) end
+      if row.bar._w == row.barBack._w then full = full + 1 end
+    end
+  end
+  -- an unknown item: nothing selected
+  UI.ShowItem(987654321)
+  if F.header._shown or not F.empty._shown or F.filterRow._shown or F.colRow._shown then fail("nothing selected: the empty page") end
+  if strip(F.empty.title._text) ~= "Items" or not F.empty.recent._shown then fail("empty page: the view and its recent lookups") end
+  local first = F.empty.rows[1]
+  if not first._shown or strip(first.left._text) ~= "Linen Cloth" then fail("recent row: " .. strip(first.left._text)) end
+  for _, b in ipairs(F.empty.rows) do if b._shown and b.entry.kind ~= "item" then fail("only items on the Items page") end end
+  first._scripts.OnEnter(first)
+  first._scripts.OnClick(first)
+  if strip(F.header.name._text) ~= "Linen Cloth" or F.empty._shown then fail("a recent row opens") end
+  -- never more than RECENT_MAX of a kind
+  for _, id in ipairs({ 117, 159, 774, 2070, 2318, 2447, 2449, 2770, 2835, 765, 4306, 4338 }) do if D.GetItem(id) then UI.ShowItem(id) end end
+  if #UI.recents("item", 99) ~= UI.RECENT_MAX then fail("recent lookups kept: " .. #UI.recents("item", 99)) end
+  -- the All page with no query lists them too, every kind
+  UI.OpenAll("")
+  local P = Woogle.SearchPage.frame
+  local header, entries = false, 0
+  for _, b in ipairs(P.rows) do
+    if b._shown and b.row and b.row.header == "Recent" then header = true end
+    if b._shown and b.row and b.row.entry then entries = entries + 1 end
+  end
+  if not header or entries < 1 then fail("All page: recent lookups") end
+  F.credit._scripts.OnEnter(F.credit)
+  F.clearPins._scripts.OnEnter(F.clearPins)
+  F.clearPins._scripts.OnClick(F.clearPins)
+  F.viewButtons[1]._scripts.OnClick(F.viewButtons[1])
+end
 
 -- 18. word search in the window: "thick clam" lists Thick-shelled Clam
 UI.Open("thick clam")
@@ -616,7 +702,7 @@ if strip(F.columns[1].text._text) ~= "Chance" then fail("Dropped by keeps the Ch
 local arrowKey
 for _, h in ipairs(F.columns) do if h.arrow._shown then arrowKey = h.key end end
 if arrowKey ~= "chance" then fail("Dropped by still sorts by chance by default, got " .. tostring(arrowKey)) end
--- My Loot lists items, not places: no Dist column
+-- My Data lists items, not places: no Dist column
 UI.OpenLoot("tharynn")
 clickTab("vend")
 if colShown("dist") or visibleRows(F.sources)[1].dist._shown then fail("no Dist column in Sells") end
@@ -628,6 +714,8 @@ F._w, F._h = 900, 2000 -- saved taller than the screen, so the grip was off scre
 F._scripts.OnShow(F)
 if F._setW ~= 900 or F._setH ~= 884 then fail("oversized window shrinks to the screen: " .. tostring(F._setW) .. "x" .. tostring(F._setH)) end
 if not F._bounds or F._bounds[3] ~= 1584 or F._bounds[4] ~= 884 then fail("resize bounds stop at the screen") end
+-- the least height keeps the whole view strip above the bottom bar (What's new and Options included)
+if F._bounds[2] < UI.navBottom() + UI.FOOT_TOP or UI.navBottom() < 13 * 30 then fail("minimum height fits the view strip: " .. tostring(F._bounds[2])) end
 F._setW, F._setH = false, false
 F._w, F._h = 900, 600
 F._scripts.OnShow(F)
@@ -693,7 +781,7 @@ F.back._scripts.OnClick(F.back)
 F.back._scripts.OnClick(F.back)
 if strip(F.header.name._text) ~= "Strange Dust" or F.search:GetText() ~= "strange dust" then fail("back returns to the Strange Dust search: " .. F.search:GetText()) end
 local deItem
-for id, row in pairs(WoogleData.items) do if row[22] == 1 then deItem = id break end end
+for id, de in pairs(WoogleData.itemX[22]) do if de == 1 then deItem = id break end end
 UI.Open(tostring(deItem))
 clickTab("de")
 t = rowTexts()
@@ -709,14 +797,14 @@ UI.Open("oily blackmouth")
 local fishTag
 for _, r in ipairs(visibleRows(F.results)) do if strip(r.left._text) == "Oily Blackmouth" then fishTag = strip(r.right._text) end end
 if fishTag ~= "fished" then fail("Oily Blackmouth tagged fished, got " .. tostring(fishTag)) end
--- My Loot: your catches per zone
+-- My Data: your catches per zone
 for i = 1, 3 do
   R.Record({ fishing = true, pos = { uiMap = 1429, x = 40, y = 60 },
              slots = { { itemId = 6303, name = "Raw Slitherskin Mackerel", quality = 1, sources = { { guid = "GameObject-0-1-2-3-35591-" .. i } } } } })
 end
 UI.OpenLoot("fishing")
 res = visibleRows(F.results)
-if #res ~= 1 or not strip(res[1].left._text):find("Fishing: Elwynn Forest") or not strip(res[1].left._text):find("3 caught") then fail("fishing zone in My Loot: " .. (res[1] and strip(res[1].left._text) or "none")) end
+if #res ~= 1 or not strip(res[1].left._text):find("Fishing: Elwynn Forest") or not strip(res[1].left._text):find("3 caught") then fail("fishing zone in My Data: " .. (res[1] and strip(res[1].left._text) or "none")) end
 hover(res[1])
 if strip(F.header.name._text) ~= "Fishing: Elwynn Forest" or not strip(F.header.info._text):find("3 catches") then fail("fishing header: " .. strip(F.header.info._text)) end
 if not tab("fish") or strip(tab("fish")._text) ~= "Caught" then fail("Caught tab") end
@@ -739,39 +827,42 @@ R.Record({ fishing = true, pos = { uiMap = 1429, x = 40, y = 60 },
            slots = { { itemId = 6358, name = "Oily Blackmouth", quality = 1, sources = { { guid = "GameObject-0-1-2-3-35591-5" } } } } })
 F.lootWatch._scripts.OnEvent(F.lootWatch, "LOOT_CLOSED")
 if not strip(F.header.info._text):find("5 catches") or not strip(visibleRows(F.results)[1].left._text):find("5 caught") then
-  fail("closing the loot window refreshes My Loot: " .. strip(F.header.info._text))
+  fail("closing the loot window refreshes My Data: " .. strip(F.header.info._text))
 end
 
--- 26. My Loot: newest first with last-updated times; type and time filters; sort; saved choices
+-- 26. My Data: newest first with last-updated times; type and time filters; sort; saved choices
 local T = os.time()
 WoogleDB.rec.drops[999001].t = T - 2 * 86400 -- Test Murloc: 2 days ago
 WoogleDB.rec.drops[639].t = T - 600           -- Edwin VanCleef: 10 minutes ago
 WoogleDB.rec.vend[66].t = T - 40 * 86400      -- Tharynn Bouden: 40 days ago
 WoogleDB.rec.vend[777].t = T - 3 * 3600       -- Amy Davenport: 3 hours ago
 WoogleDB.rec.fish[1429].t = T                 -- Fishing: Elwynn Forest: now
+WoogleDB.rec.seen = { n = {}, i = {} } -- (else all were seen just now)
+Woogle.MyData.Release() -- (edited behind the recorder's back)
 local LF = F.lootFilters
 UI.OpenLoot("")
-if not LF._shown then fail("My Loot shows its filters") end
-local function names() local out = {} for _, r in ipairs(visibleRows(F.results)) do out[#out + 1] = strip(r.left._text):match("^(.-) [%d|s]") or strip(r.left._text) end return table.concat(out, ",") end
-local function ages() local out = {} for _, r in ipairs(visibleRows(F.results)) do out[#out + 1] = strip(r.right._text) end return table.concat(out, ",") end
+if not LF._shown then fail("My Data shows its filters") end
+local function names() local out = {} for _, r in ipairs(sourceRows()) do local x = strip(r.left._text):gsub(" %*", "") out[#out + 1] = x:match("^(.-) [%d|s]") or x end return table.concat(out, ",") end
+local function ages() local out = {} for _, r in ipairs(sourceRows()) do out[#out + 1] = strip(r.right._text) end return table.concat(out, ",") end
 if names() ~= "Fishing: Elwynn Forest,Edwin VanCleef,Amy Davenport,Test Murloc,Tharynn Bouden" then fail("newest first: " .. names()) end
 if ages() ~= "now,10m ago,3h ago,2d ago,5w ago" then fail("last-updated column: " .. ages()) end
-if strip(LF.count._text) ~= "5 sources" or strip(LF.sort._text) ~= "Sort: Recent" then fail("count and sort: " .. strip(LF.count._text) .. " / " .. strip(LF.sort._text)) end
-hover(visibleRows(F.results)[2])
-click(visibleRows(F.results)[2])
+if not strip(LF.count._text):find("^%d+ records$") or strip(LF.sort._text) ~= "Sort by recent" then fail("count and sort: " .. strip(LF.count._text) .. " / " .. strip(LF.sort._text)) end
+hover(sourceRows()[2])
+click(sourceRows()[2])
 if not strip(F.header.info._text):find("last 10m ago") then fail("header shows when it was last looted: " .. strip(F.header.info._text)) end
 -- type filter: Mobs, Nodes & chests (none), Vendors, Fishing, back to All
 local function cycle(b) b._scripts.OnClick(b) end
-cycle(LF.kind)
-if strip(LF.kind._text) ~= "Mobs" or names() ~= "Edwin VanCleef,Test Murloc" or strip(LF.count._text) ~= "2 of 5 sources" then fail("Mobs: " .. names() .. " / " .. strip(LF.count._text)) end
-cycle(LF.kind)
+local function to(label) for _ = 1, 9 do if strip(LF.kind._text) == label then return end cycle(LF.kind) end fail("no type " .. label) end
+to("Looted mobs")
+if names() ~= "Edwin VanCleef,Test Murloc" or strip(LF.count._text) ~= "2 records" then fail("Mobs: " .. names() .. " / " .. strip(LF.count._text)) end
+to("Nodes & chests")
 if #visibleRows(F.results) ~= 0 or not F.resultsEmpty._shown or strip(F.resultsEmpty._text) ~= "Nothing recorded matches these filters." then fail("no nodes recorded: " .. strip(F.resultsEmpty._text)) end
-cycle(LF.kind)
+to("Vendors")
 if names() ~= "Amy Davenport,Tharynn Bouden" then fail("Vendors: " .. names()) end
-cycle(LF.kind)
+to("Fishing")
 if names() ~= "Fishing: Elwynn Forest" then fail("Fishing: " .. names()) end
-cycle(LF.kind)
-if strip(LF.kind._text) ~= "All types" then fail("type filter cycles back to All") end
+to("All activity")
+if strip(LF.kind._text) ~= "All activity" then fail("type filter cycles back to All") end
 -- time filter: last hour, then last 24 hours
 cycle(LF.within)
 if strip(LF.within._text) ~= "Last hour" or names() ~= "Fishing: Elwynn Forest,Edwin VanCleef" then fail("Last hour: " .. names()) end
@@ -779,28 +870,28 @@ cycle(LF.within)
 if names() ~= "Fishing: Elwynn Forest,Edwin VanCleef,Amy Davenport" then fail("Last 24 hours: " .. names()) end
 -- the search still narrows within the filters
 F.search:SetText("amy"); F.search._scripts.OnTextChanged(F.search, true)
-if names() ~= "Amy Davenport" or strip(LF.count._text) ~= "1 of 5 sources" then fail("search within filters: " .. names()) end
+if names() ~= "Amy Davenport" or not strip(LF.count._text):find("^1 of %d+ records$") then fail("search within filters: " .. names()) end
 F.search:SetText(""); F.search._scripts.OnTextChanged(F.search, true)
 for _ = 1, 3 do cycle(LF.within) end -- back to Any time
 if strip(LF.within._text) ~= "Any time" then fail("time filter cycles back: " .. strip(LF.within._text)) end
 -- sort: Most looted, then Name, then Recent
 cycle(LF.sort)
-if strip(LF.sort._text) ~= "Sort: Most looted" or not names():find("^Test Murloc,Fishing: Elwynn Forest,Edwin VanCleef") then fail("Most looted: " .. names()) end
+if strip(LF.sort._text) ~= "Sort by most looted" or not names():find("^Test Murloc,Fishing: Elwynn Forest,Edwin VanCleef") then fail("Most looted: " .. names()) end
 cycle(LF.sort)
 if names() ~= "Amy Davenport,Edwin VanCleef,Fishing: Elwynn Forest,Test Murloc,Tharynn Bouden" then fail("Name: " .. names()) end
 if WoogleDB.ui.lootSort ~= "name" or WoogleDB.ui.lootKind ~= "all" or WoogleDB.ui.lootWithin ~= 0 then fail("filter choices are saved") end
 cycle(LF.sort)
-hover(LF.sort)
+hover(LF.min)
 -- other views give the results their space back
 UI.Open("coarse thread")
-if LF._shown then fail("filters only in My Loot") end
+if LF._shown then fail("filters only in My Data") end
 
 -- 27. NPCs view: search, header, Trains / Drops / Sells / Quests tabs, filters, links from other views
 local NB = F.viewButtons[4]
-if strip(NB._text) ~= "NPCs" then fail("fourth view button is NPCs") end
+if NB.view ~= "npcs" then fail("fourth view button is NPCs") end
 NB._scripts.OnClick(NB)
 if strip(F.search.Instructions._text) ~= "NPC name or title" or not F.npcFilters._shown or F.lootFilters._shown then fail("NPCs view sidebar") end
-if not F.resultsEmpty._shown or not strip(F.resultsEmpty._text):find("pick Vendors, Trainers") then fail("NPCs empty hint: " .. strip(F.resultsEmpty._text)) end
+if not F.resultsEmpty._shown or not strip(F.resultsEmpty._text):find("open Filters to list") then fail("NPCs empty hint: " .. strip(F.resultsEmpty._text)) end
 F.search:SetText("khelden"); F.search._scripts.OnTextChanged(F.search, true)
 if not strip(F.header.name._text):find("^Khelden Bremen") or not strip(F.header.name._text):find("<Mage Trainer>") then fail("NPC header: " .. strip(F.header.name._text)) end
 if not strip(F.header.info._text):find("Mage trainer") or not strip(F.header.info._text):find("Elwynn Forest") then fail("NPC info: " .. strip(F.header.info._text)) end
@@ -1053,8 +1144,24 @@ F._setW = false
 button("Window size and position").click()
 if F._setW ~= 900 then fail("Reset button resets the window: " .. tostring(F._setW)) end
 WoogleDB.sync = { peers = { ["X-Realm"] = Woogle.Sync.NewPeer("X-Realm") } }
-button("Other players' data").click()
-if next(WoogleDB.sync.peers) ~= nil then fail("Forget all clears other players' data") end
+-- Forget all asks first: nothing goes until the popup is accepted
+do
+  local asked
+  StaticPopupDialogs = {}
+  StaticPopup_Show = function(which, arg) asked = StaticPopupDialogs[which] asked.arg = arg end
+  button("Other players' data").click()
+  if not asked or asked.arg ~= "1 player" or next(WoogleDB.sync.peers) == nil then fail("Forget all asks before it deletes") end
+  asked.OnAccept()
+  if next(WoogleDB.sync.peers) ~= nil then fail("Forget all clears other players' data") end
+  asked = nil
+  button("Other players' data").click()
+  if asked then fail("nothing stored: nothing to ask") end
+  StaticPopup_Show, StaticPopupDialogs = nil, nil
+  WoogleDB.sync = { peers = { ["X-Realm"] = Woogle.Sync.NewPeer("X-Realm") } }
+  button("Other players' data").click()
+  if next(WoogleDB.sync.peers) == nil then fail("no popups: nothing is deleted unasked") end
+  WoogleDB.sync = { peers = {} }
+end
 UIParent._w, UIParent._h = 560, 286
 -- proxied: minimap button and recorder switch keep their own saved values
 if S("MINIMAP").get() ~= true then fail("minimap shown") end
@@ -1155,37 +1262,37 @@ F.back._scripts.OnClick(F.back)
 if strip(F.header.name._text) ~= npcName or not F.npcFilters._shown then fail("back returns to the NPC: " .. strip(F.header.name._text)) end
 F.nameFilter:SetText(""); F.nameFilter._scripts.OnTextChanged(F.nameFilter)
 
--- 31. one NPC in My Loot and in NPCs: right-click (a sidebar row or the header) crosses over, back returns
+-- 31. one NPC in My Data and in NPCs: right-click (a sidebar row or the header) crosses over, back returns
 WoogleDB.rec.drops[448] = { n = 7, t = (time or os.time)() - 7200, i = { [1931] = { 2, 2 } } }
 R.Init(WoogleDB)
 UI.OpenLoot("hogger")
 if strip(F.header.name._text) ~= "Hogger" or not strip(F.header.info._text):find("right%-click: NPC details") then
-  fail("My Loot header for Hogger: " .. strip(F.header.name._text) .. " / " .. strip(F.header.info._text))
+  fail("My Data header for Hogger: " .. strip(F.header.name._text) .. " / " .. strip(F.header.info._text))
 end
 local lootRow
 for _, r in ipairs(visibleRows(F.results)) do if strip(r.left._text):find("^Hogger") then lootRow = r end end
-if not lootRow then fail("Hogger in the My Loot list") end
+if not lootRow then fail("Hogger in the My Data list") end
 hover(lootRow)
 lootRow._scripts.OnClick(lootRow, "RightButton")
-if not F.npcFilters._shown or strip(F.header.name._text) ~= "Hogger" then fail("right-click in My Loot opens Hogger in NPCs") end
+if not F.npcFilters._shown or strip(F.header.name._text) ~= "Hogger" then fail("right-click in My Data opens Hogger in NPCs") end
 local npcInfo = strip(F.header.info._text)
-if not npcInfo:find("you looted 7, 2h ago") or not npcInfo:find("right%-click: My Loot") then fail("NPC header shows your record: " .. npcInfo) end
+if not npcInfo:find("you looted 7, 2h ago") or not npcInfo:find("right%-click: My Data") then fail("NPC header shows your record: " .. npcInfo) end
 F.back._scripts.OnClick(F.back)
-if not F.lootFilters._shown or strip(F.header.name._text) ~= "Hogger" then fail("back returns to My Loot") end
+if not F.lootFilters._shown or strip(F.header.name._text) ~= "Hogger" then fail("back returns to My Data") end
 F.header._scripts.OnClick(F.header, "RightButton")
-if not F.npcFilters._shown or strip(F.header.name._text) ~= "Hogger" then fail("header right-click: My Loot to NPCs") end
+if not F.npcFilters._shown or strip(F.header.name._text) ~= "Hogger" then fail("header right-click: My Data to NPCs") end
 F.header._scripts.OnClick(F.header, "RightButton")
-if not F.lootFilters._shown or strip(F.header.name._text) ~= "Hogger" then fail("header right-click: NPCs to My Loot") end
+if not F.lootFilters._shown or strip(F.header.name._text) ~= "Hogger" then fail("header right-click: NPCs to My Data") end
 -- an NPCs sidebar row: right-click opens its loot when you have some; otherwise it just selects
 UI.OpenNpcs("hogger")
 local npcRow = visibleRows(F.results)[1]
 hover(npcRow)
 npcRow._scripts.OnClick(npcRow, "RightButton")
-if not F.lootFilters._shown or strip(F.header.name._text) ~= "Hogger" then fail("NPCs row right-click opens My Loot") end
+if not F.lootFilters._shown or strip(F.header.name._text) ~= "Hogger" then fail("NPCs row right-click opens My Data") end
 WoogleDB.rec.drops[448] = nil
 R.Init(WoogleDB)
 UI.OpenNpcs("hogger")
-if strip(F.header.info._text):find("My Loot") then fail("no My Loot hint without a record") end
+if strip(F.header.info._text):find("My Data") then fail("no My Data hint without a record") end
 npcRow = visibleRows(F.results)[1]
 npcRow._scripts.OnClick(npcRow, "RightButton")
 if not F.npcFilters._shown or strip(F.header.name._text) ~= "Hogger" then fail("without loot, right-click just selects") end
@@ -1233,7 +1340,7 @@ local QF = F.questFilters
 if not QF._shown then fail("the Quests view shows its filters") end
 -- pick a filter value by clicking the (fallback cycling) dropdown until it reads the label
 local function pick(dd, label)
-  for _ = 1, 8 do if strip(dd._text) == label then return end dd._scripts.OnClick(dd) end
+  for _ = 1, 160 do if strip(dd._text) == label then return end dd._scripts.OnClick(dd) end
   fail("filter never reads " .. label .. ": " .. strip(dd._text))
 end
 local function setSearch(t) F.search:SetText(t); F.search._scripts.OnTextChanged(F.search, true) end
@@ -1242,7 +1349,7 @@ local function logList()
   for _, r in ipairs(visibleRows(F.results)) do out[#out + 1] = strip(r.left._text) end
   return out, table.concat(out, " / ")
 end
-pick(QF.scope, "My quest log")
+QF.scope:SetChecked(true) QF.scope._scripts.OnClick(QF.scope)
 if not QF.status._shown or not QF.zone._shown then fail("status and zone filters for the log") end
 local logRows, logText = logList()
 if logRows[1] ~= "Elwynn Forest" or not logRows[2]:find('WANTED: "Hogger"') or logRows[3] ~= "Westfall"
@@ -1267,7 +1374,7 @@ end
 setSearch("999999")
 if #visibleRows(F.results) ~= 2 then fail("a quest id finds the log quest") end
 setSearch("zzzz")
-if #visibleRows(F.results) ~= 0 or not strip(F.resultsEmpty._text):find("No quest in your log matches%. Choose All quests") then fail("no log match hint: " .. strip(F.resultsEmpty._text)) end
+if #visibleRows(F.results) ~= 0 or not strip(F.resultsEmpty._text):find("No quest in your log matches%. Untick In my quest log") then fail("no log match hint: " .. strip(F.resultsEmpty._text)) end
 setSearch("")
 -- status and zone filters
 pick(QF.status, "Ready to turn in")
@@ -1315,30 +1422,30 @@ if logRows[1] ~= "Westfall" or strip(QF.count._text) ~= "2 quests in your log" o
   fail("quest log after turning one in: " .. logText .. " / " .. strip(QF.count._text) .. " / " .. strip(QF.zone._text))
 end
 -- All quests: every quest is searched; the log's filters hide
-if QF._setH ~= 74 then fail("the log's filter strip has room for its zone row: " .. tostring(QF._setH)) end
-pick(QF.scope, "All quests")
+if QF._setH ~= QF.height() then fail("the log's filter strip has room for its zone row: " .. tostring(QF._setH)) end
+QF.scope:SetChecked(false) QF.scope._scripts.OnClick(QF.scope)
 if QF.status._shown or QF.zone._shown then fail("no log filters for All quests") end
 -- the strip shrinks to the results' top, so its count isn't covered by the first result
-if QF._setH ~= 48 then fail("All quests: the filter strip ends where the results begin: " .. tostring(QF._setH)) end
+if QF._setH ~= QF.height() then fail("All quests: the filter strip ends where the results begin: " .. tostring(QF._setH)) end
 setSearch("hogger")
 if not strip(visibleRows(F.results)[1].left._text):find("Hogger") then fail("All quests finds quests not in the log") end
 setSearch("")
 if #visibleRows(F.results) ~= 0 or not strip(F.resultsEmpty._text):find("Type a quest name") then fail("All quests with no search: " .. strip(F.resultsEmpty._text)) end
 -- an empty log
-pick(QF.scope, "My quest log")
+QF.scope:SetChecked(true) QF.scope._scripts.OnClick(QF.scope)
 logEntries = {}
 F.questWatch._scripts.OnEvent(F.questWatch, "QUEST_LOG_UPDATE")
 if #visibleRows(F.results) ~= 0 or not strip(F.resultsEmpty._text):find("Your quest log is empty") then fail("empty quest log hint: " .. strip(F.resultsEmpty._text)) end
 -- /woogle quest <name> searches every quest whatever the scope
 UI.OpenQuests("hogger")
-if strip(QF.scope._text) ~= "All quests" or not strip(visibleRows(F.results)[1].left._text):find("Hogger") then fail("/woogle quest searches all quests") end
+if QF.scope:GetChecked() or not strip(visibleRows(F.results)[1].left._text):find("Hogger") then fail("/woogle quest searches all quests") end
 if WoogleDB.ui.questScope ~= "log" then fail("the scope you picked is saved; an automatic switch is not: " .. tostring(WoogleDB.ui.questScope)) end
 C_QuestLog = nil
 
 -- 34. Zones view: zones by level (yours on top), a zone's quests, mobs, NPCs, gathering and fishing
 do
   local ZB = F.viewButtons[5]
-  if strip(ZB._text) ~= "Zones" then fail("fifth view button is Zones") end
+  if ZB.view ~= "zones" then fail("fifth view button is Zones") end
   C_Map.GetBestMapForUnit = function() return 1429 end
   C_QuestLog = { IsQuestFlaggedCompleted = function(id) return id == 176 end }
   ZB._scripts.OnClick(ZB)
@@ -1351,7 +1458,8 @@ do
   if not first:find("^> Elwynn Forest %[%d+%-%d+%]$") then fail("your zone leads the list: " .. first) end
   if not strip(F.zoneFilters.count._text):find("zones, lowest level first") then fail("zone count: " .. strip(F.zoneFilters.count._text)) end
   hover(visibleRows(F.results)[1])
-  for _, k in ipairs({ "zquests", "zmobs", "znpcs", "zgather", "zfish" }) do if not tab(k) then fail("Elwynn tab " .. k) end end
+  for _, k in ipairs({ "zquests", "zmobs", "znpcs", "zgather", "zfish", "zdrops" }) do if not tab(k) then fail("Elwynn tab " .. k) end end
+  if tab("zbosses") then fail("no Bosses tab outside instances") end
   if strip(tab("zquests")._text) ~= "Quests" or strip(tab("zgather")._text) ~= "Gathering" then fail("zone tab labels") end
   -- Quests: Starts at, Side; completed ones can be hidden
   clickTab("zquests")
@@ -1451,6 +1559,21 @@ do
   F.nameFilter:SetText("vancleef"); F.nameFilter._scripts.OnTextChanged(F.nameFilter)
   if rowsWith("Edwin VanCleef") ~= 1 then fail("Edwin VanCleef in the Deadmines") end
   F.nameFilter:SetText(""); F.nameFilter._scripts.OnTextChanged(F.nameFilter)
+  -- Bosses: fight order (Rhahk'Zor first, VanCleef last), each with its notable drops; the header
+  -- says the level to enter
+  if not strip(F.header.info._text):find("enter at 10") then fail("Deadmines entry level: " .. strip(F.header.info._text)) end
+  clickTab("zbosses")
+  local bossRows = rowTexts()
+  if colLabel("name") ~= "Boss" or #bossRows ~= 8 or not bossRows[1]:find("^Rhahk'Zor") or not bossRows[8]:find("^Edwin VanCleef")
+    or not bossRows[8]:find("items") then fail("Deadmines bosses: " .. table.concat(bossRows, " / ")) end
+  if not strip(F.sourceNote._text):find("bosses in fight order") then fail("bosses note: " .. strip(F.sourceNote._text)) end
+  -- Drops: Cruel Barb from VanCleef; world drops left out
+  clickTab("zdrops")
+  F.nameFilter:SetText("cruel barb"); F.nameFilter._scripts.OnTextChanged(F.nameFilter)
+  if rowsWith("Cruel Barb") ~= 1 or not rowTexts()[1]:find("Edwin VanCleef") or colLabel("zone") ~= "Dropped by" then
+    fail("Deadmines drops: " .. table.concat(rowTexts(), " / ")) end
+  F.nameFilter:SetText(""); F.nameFilter._scripts.OnTextChanged(F.nameFilter)
+  if #Woogle.DB.ZoneDrops(-1581) > 100 then fail("only this place's drops") end
   pick(F.zoneFilters.kind, "All zones")
   -- /woogle zone <name>, and /woogle zone for the one you are in
   SlashCmdList.WOOGLE("zone westfall")
@@ -1458,6 +1581,174 @@ do
   SlashCmdList.WOOGLE("zone")
   if strip(F.header.name._text) ~= "Elwynn Forest" then fail("/woogle zone: your zone") end
   C_Map.GetBestMapForUnit, C_QuestLog = nil, nil
+end
+
+-- 33b. NPC services: the NPCs view's filter lists flight masters with no name typed, said in the header
+do
+  UI.OpenNpcs("")
+  local NF = F.npcFilters
+  for _ = 1, 80 do if strip(NF.kind._text) == "Flight masters" then break end NF.kind._scripts.OnClick(NF.kind) end
+  local names = {}
+  for _, r in ipairs(visibleRows(F.results)) do names[#names + 1] = strip(r.left._text) end
+  local all = table.concat(names, "/")
+  if strip(NF.kind._text) ~= "Flight masters" or #names < 10 or not all:find("Thor") and not all:find("Dungar") and #names < 10 then
+    fail("Flight masters list: " .. all) end
+  for _ = 1, 80 do if strip(NF.kind._text) == "All NPCs" then break end NF.kind._scripts.OnClick(NF.kind) end
+  UI.OpenNpcs("innkeeper farley")
+  if not strip(F.header.name._text):find("^Innkeeper Farley") or not strip(F.header.info._text):find("Innkeeper") then
+    fail("services in the header: " .. strip(F.header.name._text) .. " / " .. strip(F.header.info._text)) end
+end
+
+-- 34a. An NPC's Abilities tab: immunities, then the spells it casts; type in the header
+do
+  UI.OpenNpcs("edwin vancleef")
+  if not strip(F.header.info._text):find("Humanoid") then fail("NPC type in the header: " .. strip(F.header.info._text)) end
+  clickTab("nabil")
+  local t = rowTexts()
+  if #t < 1 or not t[1]:find("^Immune to: Fear, Mind Control, Horror") then fail("Abilities: " .. table.concat(t, " / ")) end
+end
+
+-- 34e. Ctrl-click an item: the dressing room, as in your bags (Shift still links it); something you
+-- can't wear opens as a plain click would
+do
+  local dressed, linked
+  local realMod, realDress, realLink = IsModifiedClick, DressUpItemLink, ChatEdit_InsertLink
+  local held
+  IsModifiedClick = function(what) return what == held end
+  DressUpItemLink = function(link) dressed = link return link:find("item:2163") ~= nil end -- (Shadowblade: wearable)
+  ChatEdit_InsertLink = function(link) linked = link end
+  held = "DRESSUP"
+  if not Woogle.UI.itemModifiedClick(Woogle.DB.GetItem(2163)) or not dressed then fail("Ctrl-click: the dressing room") end
+  dressed = nil
+  if Woogle.UI.itemModifiedClick(Woogle.DB.GetItem(2589)) then fail("Ctrl-click on Linen Cloth falls through") end
+  dressed = nil
+  held = "CHATLINK"
+  if not Woogle.UI.itemModifiedClick(Woogle.DB.GetItem(2163)) or not linked or dressed then fail("Shift-click still links") end
+  held = nil
+  if Woogle.UI.itemModifiedClick(Woogle.DB.GetItem(2163)) then fail("a plain click isn't a modified one") end
+  IsModifiedClick, DressUpItemLink, ChatEdit_InsertLink = realMod, realDress, realLink
+end
+
+-- 34d. What's new and Options: pages over the window (not views); the options page sets the real
+-- options, a child greys out with its parent; the setup's steps set them too; the update popup
+do
+  local NB, OB = F.viewButtons[12], F.viewButtons[13]
+  if NB.view ~= "news" or OB.view ~= "options" then fail("page buttons") end
+  local viewBefore = Woogle.UI.CurrentView and Woogle.UI.CurrentView() or nil
+  NB._scripts.OnClick(NB)
+  local news = Woogle.UI.pageFrames.news
+  if not news or not news._shown or Woogle.UI.page ~= "news" or (news.lines or 0) < 20 or not NB.active then fail("What's new page: " .. tostring(news and news.lines)) end
+  OB._scripts.OnClick(OB)
+  local opt = Woogle.UI.pageFrames.options
+  if not opt._shown or news._shown or Woogle.UI.page ~= "options" then fail("Options page replaces What's new") end
+  local OP = Woogle.OptionsPage
+  local drops, tip = OP.Row(opt, "tipDrops"), OP.Row(opt, "tooltip")
+  if not drops or not tip or #opt.rows < 40 then fail("Options page rows: " .. #opt.rows) end
+  drops.control:SetChecked(false); drops.control._scripts.OnClick(drops.control)
+  if Woogle.Options.Get("tipDrops") ~= false then fail("a check sets its option") end
+  drops.control:SetChecked(true); drops.control._scripts.OnClick(drops.control)
+  tip.control:SetChecked(false); tip.control._scripts.OnClick(tip.control)
+  if Woogle.Options.Get("tooltip") ~= false or drops.control._enabled ~= false then fail("a child greys out with its parent") end
+  tip.control:SetChecked(true); tip.control._scripts.OnClick(tip.control)
+  if drops.control._enabled ~= true then fail("and comes back") end
+  OP.Row(opt, "tooltipModifier").Pick("shift")
+  if Woogle.Options.Get("tooltipModifier") ~= "shift" then fail("a dropdown sets its option") end
+  OP.Row(opt, "tooltipModifier").Pick("none")
+  OP.Row(opt, "tipDropLines").Set(5)
+  if Woogle.Options.Get("tipDropLines") ~= 5 then fail("a slider sets its option: " .. tostring(Woogle.Options.Get("tipDropLines"))) end
+  OP.Row(opt, "tipDropLines").Set(3)
+  -- a view switch leaves the page
+  F.viewButtons[1]._scripts.OnClick(F.viewButtons[1])
+  if Woogle.UI.page or opt._shown then fail("a view switch hides the page") end
+  -- the setup: steps, controls, finish
+  local W = Woogle.Welcome
+  W.Open()
+  local wf = W.frame
+  if not wf._shown or strip(wf.title._text) ~= "Welcome to Woogle" or wf.back._shown or #wf.rows ~= 0 then fail("setup step 1") end
+  wf.nextB._scripts.OnClick(wf.nextB)
+  if strip(wf.title._text) ~= "Tooltips" or #wf.rows < 5 or strip(wf.stepText._text) ~= "2 of 5" then fail("setup step 2: " .. #wf.rows) end
+  local r = wf.rows[2] -- Dropped by
+  r.control:SetChecked(false); r.control._scripts.OnClick(r.control)
+  if Woogle.Options.Get("tipDrops") ~= false then fail("the setup sets options") end
+  r.control:SetChecked(true); r.control._scripts.OnClick(r.control)
+  for _ = 1, 5 do wf.nextB._scripts.OnClick(wf.nextB) end
+  if wf._shown or not (WoogleDB.welcome and WoogleDB.welcome.done) then fail("Finish closes the setup and remembers it") end
+  W.ShowNews({ Woogle.Changelog[1] }, "0.15.0")
+  if not W.news._shown or not strip(W.news.text._text):find(Woogle.Changelog[1].highlights[1], 1, true) then fail("update popup") end
+  W.news.all._scripts.OnClick(W.news.all)
+  if W.news._shown or Woogle.UI.page ~= "news" then fail("All changes opens the What's new page") end
+  Woogle.UI.HidePage()
+end
+
+-- 34c. The Events view: on now first (the game's calendar when it has the holiday), what each brings
+do
+  local realTime, realDate, realCal = time, date, C_Calendar
+  local now = 1792000000 -- 14 Oct 2026
+  time = function(t) return t and os.time(t) or now end
+  date = os.date
+  local today = os.date("*t", now)
+  -- the calendar knows Hallow's End, on now (it isn't, by Classic's schedule)
+  C_Calendar = {
+    OpenCalendar = function() end,
+    GetMonthInfo = function(off) return { month = today.month, year = today.year, numDays = 31 } end,
+    GetNumDayEvents = function(off, day) return (off == 0 and day == today.day) and 1 or 0 end,
+    GetDayEvent = function() return { title = "Hallow's End", calendarType = "HOLIDAY",
+      startTime = { year = today.year, month = today.month, monthDay = today.day - 1, hour = 0, minute = 0 },
+      endTime = { year = today.year, month = today.month, monthDay = today.day + 3, hour = 0, minute = 0 } } end,
+  }
+  UI.OpenEvents("")
+  -- on now first; Hallow's End among them
+  local first, seenOff
+  for _, r in ipairs(visibleRows(F.results)) do
+    local isOn = strip(r.right._text):find("on now") ~= nil
+    if isOn and seenOff then fail("events: on now first") end
+    if not isOn then seenOff = true end
+    if strip(r.left._text) == "Hallow's End" then first = r end
+  end
+  if not first or not strip(first.right._text):find("on now") then fail("events: Hallow's End on now (calendar)") end
+  first._scripts.OnClick(first)
+  local info = strip(F.header.info._text)
+  if strip(F.header.name._text) ~= "Hallow's End" or not info:find("on now") or info:find("Classic") then fail("event header: " .. info) end
+  for _, k in ipairs({ "enpcs", "equests", "eobjs" }) do if not tab(k) then fail("event tab " .. k) end end
+  clickTab("enpcs")
+  if #rowTexts() < 5 or colLabel("name") ~= "NPC" then fail("Hallow's End NPCs: " .. table.concat(rowTexts(), " / ")) end
+  -- no calendar: Classic's schedule, said so
+  C_Calendar = nil
+  Woogle.UI.OpenEvents("midsummer")
+  local row = visibleRows(F.results)[1]
+  row._scripts.OnClick(row)
+  if not strip(F.header.info._text):find("Classic's schedule") then fail("Classic's schedule: " .. strip(F.header.info._text)) end
+  SlashCmdList.WOOGLE("events")
+  if strip(F.search:GetText() or "") ~= "" then fail("/woogle events") end
+  -- an event the data has nothing for (Edge of Madness), opened from another view's tab: no tabs, no error
+  Woogle.UI.OpenEvents("edge of madness")
+  row = visibleRows(F.results)[1]
+  row._scripts.OnClick(row)
+  if not strip(F.header.name._text):find("Edge of Madness") or tab("enpcs") or not strip(F.sourceNote._text):find("only with this event") then
+    fail("an event with nothing: " .. strip(F.header.name._text) .. " / " .. strip(F.sourceNote._text)) end
+  time, date, C_Calendar = realTime, realDate, realCal
+end
+
+-- 34b. An item's Set tab: every piece (yours marked, where each comes from), then the bonuses, green
+-- when you have enough pieces
+do
+  local realCount = C_Item and C_Item.GetItemCount
+  C_Item = C_Item or {}
+  C_Item.GetItemCount = function(id) return (id == 16702 or id == 16703) and 1 or 0 end
+  UI.Open("16702")
+  clickTab("iset")
+  local t = rowTexts()
+  if colLabel("name") ~= "Piece" or colLabel("level") ~= "Have" or #t < 9 then fail("Set tab: " .. table.concat(t, " / ")) end
+  local mine, bonus2, bonus3 = 0, nil, nil
+  for _, r in ipairs(visibleRows(F.sources)) do
+    if strip(r.lvl._text) == "yes" then mine = mine + 1 end
+    if r.left._text:find("%(2%)") then bonus2 = r.left._text end
+    if r.left._text:find("%(3%)") then bonus3 = r.left._text end
+  end
+  if mine ~= 2 or not (bonus2 and bonus2:find("33ff99")) or not (bonus3 and bonus3:find("888888")) then
+    fail("owned pieces and bonuses: " .. mine .. " " .. tostring(bonus2) .. " " .. tostring(bonus3)) end
+  if not strip(F.sourceNote._text):find("Dreadmist Raiment: 8 pieces, 2 yours") then fail("set note: " .. strip(F.sourceNote._text)) end
+  C_Item.GetItemCount = realCount
 end
 
 -- 35. Click to look up (UI/Lookup.lua): the chosen key with the left button opens an item or a quest
@@ -1929,7 +2220,7 @@ do
   local P = F.searchPage
   local AB
   for _, b in ipairs(F.viewButtons) do if b.view == "all" then AB = b end end
-  if not P or not AB or strip(AB._text) ~= "All" then fail("an All button and its page") end
+  if not P or not AB or AB.view ~= "all" then fail("an All button and its page") end
   local function pageRows()
     local out = {}
     for _, b in ipairs(P.rows) do if b._shown and b.row then out[#out + 1] = b end end
@@ -1982,6 +2273,33 @@ do
   if not P._shown then fail("Back from a lucky result") end
   SlashCmdList.WOOGLE("lucky hogger")
   if P._shown or strip(F.header.name._text) ~= "Hogger" then fail("/woogle lucky <text>") end
+  -- the first search after the indexes were released: "Searching..." while they are built a slice
+  -- per frame; Feeling Lucky opens its result once they are, unless the page was left meanwhile
+  do
+    local realAfter, queue, clock = C_Timer.After, {}, 0
+    C_Timer.After = function(_, fn) queue[#queue + 1] = fn end
+    GetTimePreciseSec = function() clock = clock + 0.001 return clock end
+    local function finish() while #queue > 0 do table.remove(queue, 1)() end end
+    UI.ReleaseIndexes()
+    SlashCmdList.WOOGLE("linen cloth")
+    if not P._shown or not find(function(r) return r.info == "Searching..." end) then fail("first search: Searching...") end
+    if find(function(r) return r.entry end) then fail("no results yet") end
+    finish()
+    if not find(function(r) return r.entry and r.entry.id == 2589 end) then fail("the results once the indexes are built") end
+    UI.ReleaseIndexes()
+    SlashCmdList.WOOGLE("lucky hogger")
+    if not P._shown then fail("lucky: waits on the page") end
+    finish()
+    if P._shown or strip(F.header.name._text) ~= "Hogger" then fail("lucky: opens when ready") end
+    UI.ReleaseIndexes()
+    SlashCmdList.WOOGLE("lucky linen cloth")
+    SlashCmdList.WOOGLE("item wool cloth")
+    local name = strip(F.header.name._text)
+    finish()
+    if P._shown or strip(F.header.name._text) ~= name then fail("lucky: dropped when the page was left") end
+    C_Timer.After, GetTimePreciseSec = realAfter, nil
+    SlashCmdList.WOOGLE("lucky hogger") -- (as before this block)
+  end
   -- an item link opens the item; /woogle item searches Items; a view button leaves the page
   SlashCmdList.WOOGLE("|cffffffff|Hitem:2592::::::::1:::::|h[Wool Cloth]|h|r")
   if P._shown or strip(F.header.name._text) ~= "Wool Cloth" then fail("a link opens the item directly") end
@@ -2019,9 +2337,9 @@ end
 do
   local OB, SB
   for _, b in ipairs(F.viewButtons) do if b.view == "objects" then OB = b elseif b.view == "spells" then SB = b end end
-  if not OB or strip(OB._text) ~= "Objects" or not SB or strip(SB._text) ~= "Spells" then fail("Objects and Spells view buttons") end
+  if not OB or OB.view ~= "objects" or not SB or SB.view ~= "spells" then fail("Objects and Spells view buttons") end
   local function choose(dd, label)
-    for _ = 1, 40 do if strip(dd._text) == label then return end dd._scripts.OnClick(dd) end
+    for _ = 1, 160 do if strip(dd._text) == label then return end dd._scripts.OnClick(dd) end
     fail("filter never reads " .. label .. ": " .. strip(dd._text))
   end
   local function results() local out = {} for _, r in ipairs(visibleRows(F.results)) do out[#out + 1] = strip(r.left._text) end return out end
@@ -2193,12 +2511,12 @@ end
 do
   local RB
   for _, b in ipairs(F.viewButtons) do if b.view == "factions" then RB = b end end
-  if not RB or strip(RB._text) ~= "Factions" then fail("Factions view button") end
+  if not RB or RB.view ~= "factions" then fail("Factions view button") end
   C_Reputation = { GetFactionDataByID = function(id)
     if id == 576 then return { reaction = 5, currentReactionThreshold = 3000, nextReactionThreshold = 9000, currentStanding = 4200 } end
   end }
   local function choose(dd, label)
-    for _ = 1, 10 do if strip(dd._text) == label then return end dd._scripts.OnClick(dd) end
+    for _ = 1, 160 do if strip(dd._text) == label then return end dd._scripts.OnClick(dd) end
     fail("filter never reads " .. label .. ": " .. strip(dd._text))
   end
   RB._scripts.OnClick(RB)
@@ -2318,7 +2636,7 @@ end
 -- a row that lists their kind's spells in Spells
 do
   local function choose(dd, label)
-    for _ = 1, 40 do if strip(dd._text) == label then return end dd._scripts.OnClick(dd) end
+    for _ = 1, 160 do if strip(dd._text) == label then return end dd._scripts.OnClick(dd) end
     fail("filter never reads " .. label .. ": " .. strip(dd._text))
   end
   local function results() local out = {} for _, r in ipairs(visibleRows(F.results)) do out[#out + 1] = strip(r.left._text) end return out end
@@ -2358,7 +2676,7 @@ end
 -- My level, My class and the armor type narrow it and a typed search
 do
   local function choose(dd, label)
-    for _ = 1, 60 do if strip(dd._text) == label then return end dd._scripts.OnClick(dd) end
+    for _ = 1, 160 do if strip(dd._text) == label then return end dd._scripts.OnClick(dd) end
     fail("filter never reads " .. label .. ": " .. strip(dd._text))
   end
   local function items() local out = {} for _, r in ipairs(visibleRows(F.results)) do out[#out + 1] = r.item end return out end
@@ -2367,7 +2685,7 @@ do
   UnitClass = function() return "Mage", "MAGE", 8 end
   F.viewButtons[1]._scripts.OnClick(F.viewButtons[1])
   local IF = F.itemFilters
-  if not IF or not IF._shown or not IF.slot or not IF.armor or not IF.myLevel or not IF.myClass then fail("the Items filters") end
+  if not IF or not IF._shown or not IF.slot or not IF.armor or not IF.level or not IF.myClass then fail("the Items filters") end
   setSearch("")
   if #items() ~= 0 then fail("no text, no slot: nothing listed") end
   choose(IF.slot, "Wands")
@@ -2376,7 +2694,7 @@ do
   for _, it in ipairs(wands) do if it.class ~= 2 or it.subclass ~= 19 then fail("only wands: " .. it.name) end end
   local first = visibleRows(F.results)[1]
   if not strip(first.right._text):find("^Lvl %d+$") then fail("browsing shows the required level: " .. strip(first.right._text)) end
-  tick(IF.myLevel, true)
+  choose(IF.level, "Up to my level")
   for _, it in ipairs(items()) do if (it.requiredLevel or 0) > 20 then fail("My level at 20: " .. it.name .. " " .. it.requiredLevel) end end
   if #items() == 0 then fail("wands up to level 20") end
   tick(IF.myClass, true)
@@ -2387,12 +2705,12 @@ do
   choose(IF.armor, "Plate")
   if #items() ~= 0 or not F.resultsEmpty._shown or not strip(F.resultsEmpty._text):find("known source") then fail("no plate for a mage") end
   tick(IF.myClass, false)
-  tick(IF.myLevel, false)
+  choose(IF.level, "Any level")
   local plate = items()
   if #plate == 0 then fail("plate chests") end
   for _, it in ipairs(plate) do if it.class ~= 4 or it.subclass ~= 4 or (it.slot ~= 5 and it.slot ~= 20) then fail("only plate chests: " .. it.name) end end
   choose(IF.armor, "Any armor")
-  choose(IF.slot, "Any slot")
+  choose(IF.slot, "Any slot or type")
   if WoogleDB.ui.itemSlot ~= nil or WoogleDB.ui.itemArmor ~= nil then fail("cleared filters are saved") end
   -- a typed search goes through them too
   tick(IF.myClass, true)
@@ -2403,6 +2721,39 @@ do
   tick(IF.myClass, false)
   setSearch("helm of might")
   if not strip(F.header.name._text):find("^Helm of Might") then fail("filters off: Helm of Might: " .. strip(F.header.name._text)) end
+  -- the Filters button: folded by default, unfolds the controls (remembered); folded, a tag per
+  -- filter that is on, and a click on it takes just that one off
+  setSearch("")
+  local function click(b) b._scripts.OnClick(b) end
+  local function tags() local out = {} for _, b in ipairs(IF.tags) do if b._shown then out[#out + 1] = b.field end end return table.concat(out, ",") end
+  local function tag(field) for _, b in ipairs(IF.tags) do if b._shown and b.field == field then return b end end fail("no tag " .. field .. ": " .. tags()) end
+  if IF.body._shown or (WoogleDB.ui.filtersOpen and WoogleDB.ui.filtersOpen.items) then fail("Filters start folded") end
+  if IF.button._text ~= "Filters" or tags() ~= "" or IF.clear._shown then fail("no filter on: " .. IF.button._text .. " " .. tags()) end
+  local bare = IF._setH
+  choose(IF.slot, "Wands")
+  choose(IF.quality, "Rare or better")
+  choose(IF.level, "Up to my level")
+  tick(IF.hideSoD, true)
+  if IF.button._text ~= "Filters (4)" or tags() ~= "slot,quality,level,hideSoD" or not IF.clear._shown then fail("four on: " .. IF.button._text .. " " .. tags()) end
+  if not tag("slot")._text:find("^Wands ") then fail("a tag names its filter: " .. tag("slot")._text) end
+  if not (IF._setH > bare) then fail("the tags take a row: " .. IF._setH) end
+  local before = #items()
+  click(tag("level"))
+  if tags() ~= "slot,quality,hideSoD" or strip(IF.level._text) ~= "Any level" or #items() < before then fail("a tag takes its filter off: " .. tags()) end
+  -- a narrow sidebar wraps the tags, and the strip grows
+  local oneRow = IF._setH
+  IF.layout(120)
+  if IF.tagRows < 2 or not (IF._setH > oneRow) then fail("tags wrap: " .. IF.tagRows .. " rows") end
+  IF.layout(400)
+  click(IF.button)
+  if not IF.body._shown or not WoogleDB.ui.filtersOpen.items or tags() ~= "" or IF.button._text ~= "Filters (3)" or IF._setH ~= 139 then fail("unfolded: the controls, no tags") end
+  click(IF.button)
+  if IF.body._shown or WoogleDB.ui.filtersOpen.items ~= nil or tags() ~= "slot,quality,hideSoD" then fail("folded again") end
+  click(IF.clear)
+  if tags() ~= "hideSoD" or IF.clear._shown or #items() ~= 0 then fail("Clear leaves Hide SoD: " .. tags()) end
+  click(tag("hideSoD"))
+  if tags() ~= "" or IF.button._text ~= "Filters" or WoogleDB.ui.hideSoD then fail("Hide SoD off by its tag") end
+  IF.button._scripts.OnEnter(IF.button)
   UnitLevel, UnitClass = nil, nil
 end
 
@@ -2429,14 +2780,33 @@ do
   UI.Open("2589")
   clickTab("drops")
   if #visibleRows(F.sources) < 5 then fail("after emptying, Dropped by still lists mobs") end
+  -- /woogle mem's countdown (UI.CleanupStatus): the close timers first, then the ten-minute ticker
+  local function expect(now, want)
+    local s = UI.CleanupStatus(now)
+    if s ~= want then fail("cleanup status at " .. now .. ": " .. tostring(s)) end
+  end
+  expect(50, "auto-cleanup: when the window closes (caches 1:00 after, indexes 5:00 after)")
+  local realGetTime, savedStart = GetTime, UI.tickerStart
+  C_Timer.After = function() end
+  GetTime = function() return 1000 end
+  F:Hide() F._scripts.OnHide(F)
+  GetTime, C_Timer.After = realGetTime, realAfter
+  UI.tickerStart = nil -- no ticker
+  expect(1018, "auto-cleanup: caches in 0:42, indexes in 4:42 (window closed 0:18 ago)")
+  UI.tickerStart = 0 -- ticks at 1200, 1800, ...
+  expect(1018, "auto-cleanup: caches in 0:42, indexes in 4:42 (window closed 0:18 ago; then every 10 minutes while it stays closed)")
+  expect(1190, "auto-cleanup: caches in 0:10, indexes in 1:50 (window closed 3:10 ago; then every 10 minutes while it stays closed)")
+  expect(1400, "auto-cleanup: caches and indexes in 6:40 (window closed 6:40 ago; then every 10 minutes while it stays closed)")
+  UI.tickerStart = savedStart
+  F:Show()
 end
 
 -- 46. phase 1 filters: Items source and quality with Clear; NPC trainer kinds and Hide other
--- faction; quest kinds (class quests); a whole quest on the map; My Loot's minimum corpses
+-- faction; quest kinds (class quests); a whole quest on the map; My Data's minimum corpses
 do
   local DB = Woogle.DB
   local function choose(dd, label)
-    for _ = 1, 80 do if strip(dd._text) == label then return end dd._scripts.OnClick(dd) end
+    for _ = 1, 160 do if strip(dd._text) == label then return end dd._scripts.OnClick(dd) end
     fail("filter never reads " .. label .. ": " .. strip(dd._text))
   end
   local function items() local out = {} for _, r in ipairs(visibleRows(F.results)) do out[#out + 1] = r.item end return out end
@@ -2473,7 +2843,7 @@ do
   UnitClass = function() return "Warrior", "WARRIOR", 1 end
   UI.OpenQuests("")
   local QF = F.questFilters
-  choose(QF.scope, "All quests")
+  QF.scope:SetChecked(false) QF.scope._scripts.OnClick(QF.scope)
   if not QF.kind._shown then fail("All quests shows the kind") end
   choose(QF.kind, "My class quests")
   local found
@@ -2490,18 +2860,617 @@ do
   if not pinned or #pinned < 2 or title ~= "Kobold Camp Cleanup" then fail("a quest pins its start, objectives and turn-in") end
   Woogle.Map = nil
   choose(QF.kind, "Any kind")
-  choose(QF.scope, "My quest log")
+  QF.scope:SetChecked(true) QF.scope._scripts.OnClick(QF.scope)
   UnitClass = nil
-  -- My Loot: minimum corpses hides thin sources
+  -- My Data: minimum corpses hides thin sources
   UI.OpenLoot("")
   local LF = F.lootFilters
   local before = #visibleRows(F.results)
-  for _ = 1, 4 do LF.min._scripts.OnClick(LF.min) if strip(LF.min._text) == "Min: 50+" then break end end
-  if strip(LF.min._text) ~= "Min: 50+" or WoogleDB.ui.lootMin ~= 50 then fail("Min cycles to 50+: " .. strip(LF.min._text)) end
+  for _ = 1, 4 do LF.min._scripts.OnClick(LF.min) if strip(LF.min._text) == "50 or more" then break end end
+  if strip(LF.min._text) ~= "50 or more" or WoogleDB.ui.lootMin ~= 50 then fail("Min cycles to 50+: " .. strip(LF.min._text)) end
   if #visibleRows(F.results) > before then fail("a minimum never adds sources") end
   hover(LF.min)
   LF.min._scripts.OnClick(LF.min)
-  if strip(LF.min._text) ~= "Min: any" then fail("back to any: " .. strip(LF.min._text)) end
+  if strip(LF.min._text) ~= "Any number" then fail("back to any: " .. strip(LF.min._text)) end
+  F.viewButtons[1]._scripts.OnClick(F.viewButtons[1])
+end
+
+-- 47. every sidebar has the same strip: Filters folds its controls away, a tag per filter on, Clear;
+-- and each view's own filters do what they say
+do
+  local DB, L = Woogle.DB, Woogle.Lists
+  local function choose(dd, label)
+    for _ = 1, 160 do if strip(dd._text) == label then return end dd._scripts.OnClick(dd) end
+    fail("filter never reads " .. label .. ": " .. strip(dd._text))
+  end
+  local function tick(cb, on) cb:SetChecked(on) cb._scripts.OnClick(cb) end
+  local function tags(S) local out = {} for _, b in ipairs(S.tags) do if b._shown then out[#out + 1] = b.field end end return table.concat(out, ",") end
+  local function count(S) return tonumber(strip(S.count._text):match("^(%d+)")) or 0 end
+  local function ids(key) local out = {} for _, r in ipairs(visibleRows(F.results)) do if r[key] then out[#out + 1] = r[key] end end return out end
+  local function view(v) for _, b in ipairs(F.viewButtons) do if b.view == v then b._scripts.OnClick(b) end end setSearch("") end
+  local function set(list) local s = {} for _, id in ipairs(list) do s[id] = true end return s end
+  UnitLevel = function() return 20 end
+  local realHere, here = DB.CurrentZoneKey, 1429 -- Elwynn Forest
+  DB.CurrentZoneKey = function() return here end
+
+  -- the strip itself, in every view: folded, unfolded (remembered per view), cleared
+  for v, S in pairs(UI.strips) do
+    view(v)
+    if not S._shown then fail(v .. ": its strip shows") end
+    for o, T in pairs(UI.strips) do if o ~= v and T._shown then fail(v .. ": only its own strip, not " .. o) end end
+    local folded = S.height()
+    if S.body._shown or S.button._text ~= "Filters" or tags(S) ~= "" then fail(v .. ": folded, nothing on: " .. S.button._text .. " " .. tags(S)) end
+    S.button._scripts.OnEnter(S.button)
+    S.button._scripts.OnClick(S.button)
+    if not S.body._shown or not WoogleDB.ui.filtersOpen[v] or S.height() <= folded then fail(v .. ": unfolds") end
+    S.button._scripts.OnClick(S.button)
+    if S.body._shown or S.height() ~= folded then fail(v .. ": folds again") end
+    for _, f in ipairs(S.filters) do if not S[f.key] then fail(v .. ": a control for " .. f.key) end end
+    if not S.rule or not S.rule._shown then fail(v .. ": a line under the filters") end
+  end
+
+  -- NPCs: rank and place list with no name; My level, My faction and New narrow; tags and Clear
+  view("npcs")
+  local NF = F.npcFilters
+  if count(NF) ~= 0 or not strip(F.resultsEmpty._text):find("open Filters") then fail("NPCs: nothing on, nothing listed") end
+  choose(NF.rank, "Rares")
+  local rares = count(NF)
+  if rares < 50 then fail("rares listed: " .. rares) end
+  for _, id in ipairs(ids("npcId")) do if not DB.IsRare(id) then fail("only rares: " .. id) end end
+  choose(NF.place, "My zone")
+  local zoneNpcs = set(DB.ZoneNpcs(1429))
+  if count(NF) == 0 or count(NF) >= rares then fail("rares in Elwynn: " .. count(NF)) end
+  for _, id in ipairs(ids("npcId")) do if not zoneNpcs[id] or not DB.IsRare(id) then fail("a rare of Elwynn: " .. id) end end
+  if tags(NF) ~= "rank,place" or NF.button._text ~= "Filters (2)" then fail("NPC tags: " .. tags(NF)) end
+  choose(NF.rank, "Bosses")
+  choose(NF.place, "Dungeons & raids")
+  if count(NF) < 5 then fail("bosses inside: " .. count(NF)) end
+  for _, id in ipairs(ids("npcId")) do local _, inside = DB.NpcPlace(id) if not DB.IsBoss(id) or not inside then fail("a boss inside: " .. id) end end
+  NF.clear._scripts.OnEnter(NF.clear)
+  NF.clear._scripts.OnClick(NF.clear)
+  if tags(NF) ~= "" or count(NF) ~= 0 or next(WoogleDB.ui.viewFilters.npcs) then fail("NPC filters cleared") end
+  tick(NF.new, true)
+  if count(NF) ~= 0 then fail("New alone doesn't list thousands") end
+  choose(NF.kind, "Vendors")
+  if count(NF) == 0 then fail("new vendors") end
+  for _, id in ipairs(ids("npcId")) do if not DB.IsNewNpc(id) or not DB.IsVendor(id) then fail("a new vendor: " .. id) end end
+  NF.clear._scripts.OnClick(NF.clear)
+  tick(NF.myLevel, true)
+  for _, id in ipairs(ids("npcId")) do if not DB.IsMobForLevel(id, 20) then fail("a mob for level 20: " .. id) end end
+  if count(NF) < 20 then fail("mobs at my level: " .. count(NF)) end
+  setSearch("448") -- an id finds it whatever the filters
+  if ids("npcId")[1] ~= 448 then fail("an id ignores the filters") end
+  setSearch("")
+  NF.clear._scripts.OnClick(NF.clear)
+
+  -- Objects
+  view("objects")
+  local OF = F.objectFilters
+  local all = count(OF)
+  tick(OF.starts, true)
+  local starts = count(OF)
+  if starts < 5 or starts >= all then fail("objects that start quests: " .. starts .. " of " .. all) end
+  for _, id in ipairs(ids("viewId")) do if not DB.ObjectStartsQuest(id) then fail("starts a quest: " .. id) end end
+  tick(OF.starts, false)
+  choose(OF.place, "My zone")
+  local zoneObjs = set(DB.ZoneObjects(1429))
+  if count(OF) == 0 or count(OF) >= all then fail("objects in Elwynn: " .. count(OF)) end
+  for _, id in ipairs(ids("viewId")) do if not zoneObjs[id] then fail("an object of Elwynn: " .. id) end end
+  tick(OF.new, true)
+  if tags(OF) ~= "place,new" then fail("object tags: " .. tags(OF)) end
+  OF.clear._scripts.OnClick(OF.clear)
+  if count(OF) ~= all then fail("objects cleared: " .. count(OF)) end
+
+  -- Spells
+  view("spells")
+  local SF = F.spellFilters
+  local spells = count(SF)
+  choose(SF.learn, "From a trainer")
+  local trained = count(SF)
+  if trained == 0 or trained >= spells then fail("trainer spells: " .. trained) end
+  tick(SF.myLevel, true)
+  if count(SF) == 0 or count(SF) >= trained then fail("trainer spells at 20: " .. count(SF)) end
+  for _, id in ipairs(ids("viewId")) do local s = DB.GetSpell(id) if not s.trained or (s.level or 0) > 20 then fail("learnable at 20: " .. s.name) end end
+  SF.clear._scripts.OnClick(SF.clear)
+  tick(SF.new, true)
+  if count(SF) == 0 then fail("new recipes") end
+  for _, id in ipairs(ids("viewId")) do if not DB.GetSpell(id).isNew then fail("a new recipe: " .. id) end end
+  SF.clear._scripts.OnClick(SF.clear)
+  tick(SF.hideSoD, true)
+  if tags(SF) ~= "hideSoD" or SF.clear._shown or count(SF) >= spells then fail("Hide SoD in Spells: a tag, not cleared") end
+  SF.tags[1]._scripts.OnClick(SF.tags[1])
+  if tags(SF) ~= "" or count(SF) ~= spells then fail("Hide SoD off by its tag in Spells") end
+
+  -- Factions: standing
+  C_Reputation = { GetFactionDataByID = function(id) if id == 576 then return { reaction = 5 } elseif id == 59 then return { reaction = 8 } elseif id == 87 then return { reaction = 2 } end end }
+  view("factions")
+  local RF = F.repFilters
+  choose(RF.standing, "Factions you have met")
+  if count(RF) ~= 3 then fail("met: " .. strip(RF.count._text)) end
+  choose(RF.standing, "Not exalted yet")
+  if count(RF) ~= 2 then fail("not exalted: " .. strip(RF.count._text)) end
+  choose(RF.standing, "Friendly or better")
+  if count(RF) ~= 2 then fail("friendly: " .. strip(RF.count._text)) end
+  choose(RF.standing, "Unfriendly or worse")
+  if count(RF) ~= 1 then fail("hostile: " .. strip(RF.count._text)) end
+  RF.clear._scripts.OnClick(RF.clear)
+  choose(RF.kind, "Gained by quests")
+  for _, id in ipairs(ids("viewId")) do if #DB.GetFaction(id).quests == 0 then fail("a faction quests change: " .. id) end end
+  RF.clear._scripts.OnClick(RF.clear)
+  C_Reputation = nil
+
+  -- Zones: my level, continent
+  view("zones")
+  local ZF = F.zoneFilters
+  local zones = count(ZF)
+  tick(ZF.myLevel, true)
+  if count(ZF) == 0 or count(ZF) >= zones then fail("zones for 20: " .. count(ZF)) end
+  for _, key in ipairs(ids("zoneKey")) do local z = DB.GetZone(key) if z.minLevel > 20 or z.maxLevel < 20 then fail("a zone for 20: " .. z.name) end end
+  ZF.clear._scripts.OnClick(ZF.clear)
+  local realCont = DB.MapContinent
+  DB.MapContinent = function(m) return m == 1429 and 0 or 1 end
+  choose(ZF.continent, "Eastern Kingdoms")
+  for _, key in ipairs(ids("zoneKey")) do if DB.GetZone(key).uiMap ~= 1429 then fail("only that continent") end end
+  if count(ZF) == 0 or tags(ZF) ~= "continent" then fail("Eastern Kingdoms: " .. count(ZF) .. " " .. tags(ZF)) end
+  DB.MapContinent = realCont
+  ZF.clear._scripts.OnClick(ZF.clear)
+
+  -- Quests: the log and All quests have their own filters; the scope always shows
+  UI.OpenQuests("")
+  local QF = F.questFilters
+  QF.scope:SetChecked(true) QF.scope._scripts.OnClick(QF.scope)
+  if not QF.status._shown or QF.kind._shown or QF.here._shown then fail("the log's filters") end
+  choose(QF.group, "Turn-in zone")
+  if tags(QF) ~= "" then fail("a grouping is no filter: " .. tags(QF)) end
+  choose(QF.group, "Log headers")
+  QF.scope:SetChecked(false) QF.scope._scripts.OnClick(QF.scope)
+  if QF.status._shown or not QF.kind._shown or not QF.here._shown then fail("All quests' filters") end
+  setSearch("")
+  if count(QF) ~= 0 then fail("All quests with nothing on lists nothing: " .. strip(QF.count._text)) end
+  tick(QF.myLevel, true)
+  local mine = count(QF)
+  if mine < 50 then fail("quests for 20: " .. mine) end
+  for _, id in ipairs(ids("questId")) do
+    local q = DB.GetQuest(id)
+    if q.reqLevel > 20 or (q.level > 0 and (q.level > 25 or q.level <= DB.GreyLevel(20))) then fail("a quest for 20: " .. q.name .. " " .. q.level) end
+  end
+  tick(QF.myLevel, false)
+  tick(QF.here, true)
+  local zoneQuests = set(DB.ZoneQuests(1429))
+  if count(QF) < 10 then fail("Elwynn's quests: " .. count(QF)) end
+  for _, id in ipairs(ids("questId")) do if not zoneQuests[id] then fail("a quest of Elwynn: " .. id) end end
+  local n = count(QF)
+  C_QuestLog = { IsQuestFlaggedCompleted = function(id) return id == 7 end }
+  tick(QF.hideDone, true)
+  if count(QF) ~= n - 1 or tags(QF) ~= "here,hideDone" then fail("Hide completed: " .. count(QF) .. " of " .. n .. " " .. tags(QF)) end
+  QF.clear._scripts.OnClick(QF.clear)
+  if tags(QF) ~= "hideDone" then fail("Clear leaves a shared setting: " .. tags(QF)) end
+  tick(QF.hideDone, false)
+  C_QuestLog = nil
+  tick(QF.new, true)
+  setSearch("the")
+  for _, id in ipairs(ids("questId")) do if not DB.GetQuest(id).isNewInForever then fail("a new quest: " .. id) end end
+  QF.clear._scripts.OnClick(QF.clear)
+  setSearch("")
+  QF.scope:SetChecked(true) QF.scope._scripts.OnClick(QF.scope)
+
+  -- My Data: your zone; the order is no filter
+  view("mobs")
+  local LF = F.lootFilters
+  local total = count(LF)
+  choose(LF.sort, "Sort by name")
+  if tags(LF) ~= "" then fail("an order is no filter: " .. tags(LF)) end
+  choose(LF.sort, "Sort by recent")
+  tick(LF.here, true)
+  if count(LF) >= total then fail("My Data here: " .. strip(LF.count._text)) end
+  here = nil -- the client can't say where you are: nothing is in your zone
+  tick(LF.here, true)
+  if #visibleRows(F.results) ~= 0 then fail("zone unknown: none") end
+  here = 1429
+  LF.clear._scripts.OnClick(LF.clear)
+  if count(LF) ~= total then fail("My Data cleared") end
+
+  -- Lists: what they hold, tracked, unfinished
+  local a, b = L.Create("Strip cloth"), L.Create("Strip quests")
+  L.Add(a.id, "item", 2589) L.Add(b.id, "quest", 7)
+  view("lists")
+  local IL = F.listFilters
+  local lists = #visibleRows(F.results)
+  choose(IL.holds, "Holds quests")
+  for _, id in ipairs(ids("listId")) do if L.Counts(id).quest == 0 then fail("a list with quests") end end
+  local held = #visibleRows(F.results)
+  if held == 0 or held >= lists or not strip(IL.count._text):find("^" .. held .. " of ") then fail("lists with quests: " .. strip(IL.count._text)) end
+  IL.clear._scripts.OnClick(IL.clear)
+  tick(IL.unfinished, true)
+  local open = set(ids("listId"))
+  if open[a.id] or not open[b.id] then fail("unfinished: an open quest, not an item without a goal") end
+  IL.clear._scripts.OnClick(IL.clear)
+  L.Delete(a.id) L.Delete(b.id)
+
+  -- settings from 0.14: rank and level were choices of the NPCs dropdown
+  if #UI.strips.npcs.filters ~= 6 then fail("NPC filters") end
+  DB.CurrentZoneKey, UnitLevel = realHere, nil
+  F.viewButtons[1]._scripts.OnClick(F.viewButtons[1])
+end
+
+-- 48. phase 3: quests you can pick up now, rewards you can use, reputation; quests as their giver
+-- showed them; item level windows and categories; spells not learned and learnable now
+do
+  local DB = Woogle.DB
+  local function choose(dd, label)
+    for _ = 1, 160 do if strip(dd._text) == label then return end dd._scripts.OnClick(dd) end
+    fail("filter never reads " .. label .. ": " .. strip(dd._text))
+  end
+  local function tick(cb, on) cb:SetChecked(on) cb._scripts.OnClick(cb) end
+  local function view(v) for _, b in ipairs(F.viewButtons) do if b.view == v then b._scripts.OnClick(b) end end setSearch("") end
+  local function count(S) return tonumber(strip(S.count._text):match("^(%d+)")) or 0 end
+  local function rows(key) local out = {} for _, r in ipairs(visibleRows(F.results)) do if r[key] then out[#out + 1] = r[key] end end return out end
+  local function texts() local out = {} for _, r in ipairs(visibleRows(F.results)) do out[#out + 1] = strip(r.left._text) end return out end
+  UnitLevel = function() return 10 end
+  UnitClass = function() return "Warrior", "WARRIOR", 1 end
+  local realHere = DB.CurrentZoneKey
+  DB.CurrentZoneKey = function() return 1429 end
+  local done = { [7] = true }
+  C_QuestLog = { IsQuestFlaggedCompleted = function(id) return done[id] or false end }
+
+  UI.OpenQuests("")
+  local QF = F.questFilters
+  tick(QF.scope, false)
+  setSearch("")
+  tick(QF.available, true)
+  local t = texts()
+  if t[1] ~= "In Elwynn Forest" then fail("available: your zone first: " .. tostring(t[1])) end
+  local n = count(QF)
+  if n < 20 then fail("quests to pick up: " .. n) end
+  for _, id in ipairs(rows("questId")) do
+    local q = DB.GetQuest(id)
+    if q.reqLevel > 10 or q.side == 2 or done[id] then fail("can't pick up " .. q.name) end
+    if q.classes > 0 and q.classes % 2 ~= 1 then fail("another class's quest: " .. q.name) end
+  end
+  -- 7 done unlocks 15 (Investigate Echo Ridge), which in turn locks 21 until it is done
+  setSearch("echo ridge")
+  t = table.concat(texts(), " / ")
+  if not t:find("Investigate Echo Ridge") or t:find("Skirmish at Echo Ridge") then fail("available follows the chain: " .. t) end
+  setSearch("")
+  tick(QF.available, false)
+
+  -- most experience first, at your level; a search keeps its best matches first
+  tick(QF.here, true)
+  choose(QF.order, "Most XP first")
+  local last
+  for _, r in ipairs(visibleRows(F.results)) do
+    local _, now = DB.QuestXP(r.questId, 10)
+    now = now or 0
+    if last and now > last then fail("most experience first: " .. now .. " after " .. last) end
+    last = now
+    if not strip(r.right._text):find("XP$") then fail("the row says how much: " .. strip(r.right._text)) end
+  end
+  if QF.button._text ~= "Filters (1)" then fail("an order is no filter: " .. QF.button._text) end
+  choose(QF.order, "Lowest level first")
+  tick(QF.here, false)
+  -- the Rewards panel: in full, and what you would get
+  UnitLevel = function() return 9 end
+  UI.OpenQuests("7")
+  local xpRow
+  for _, r in ipairs(F.questGrid.panels.rew.rows) do if r._shown and strip(r.left._text):find("^Experience") then xpRow = r end end
+  if not xpRow or not strip(xpRow.left._text):find("100 at your level", 1, true) then fail("Experience in Rewards: " .. (xpRow and strip(xpRow.left._text) or "none")) end
+  hover(xpRow)
+  click(xpRow)
+  UnitLevel = function() return 10 end
+  UI.OpenQuests("26")
+  if not strip(F.header.info._text):find("Tauren", 1, true) then fail("the header says which races: " .. strip(F.header.info._text)) end
+  UI.OpenQuests("")
+  setSearch("")
+
+  -- rewards you can use
+  choose(QF.reward, "Gear I can use")
+  local gear = count(QF)
+  choose(QF.reward, "Two-handed")
+  if count(QF) == 0 or count(QF) >= gear then fail("two-handers: " .. count(QF) .. " of " .. gear) end
+  for _, id in ipairs(rows("questId")) do
+    local ok = false
+    for _, r in ipairs(DB.GetQuest(id).rewards) do local it = DB.GetItem(r.id) if it and it.slot == 17 and DB.ItemUsableBy(it.class, it.subclass, it.classMask, 1, 10) then ok = true end end
+    if not ok then fail("a two-hander for a warrior: " .. id) end
+  end
+  if QF.tags[1].filter.label() ~= "Reward: Two-handed" then fail("the reward's tag: " .. QF.tags[1].filter.label()) end
+  choose(QF.reward, "Any reward")
+  -- reputation
+  choose(QF.rep, "Timbermaw Hold")
+  if count(QF) == 0 then fail("Timbermaw quests") end
+  for _, id in ipairs(rows("questId")) do
+    local up = false
+    for _, r in ipairs(DB.GetQuest(id).rep) do if r.faction == 576 and r.value > 0 then up = true end end
+    if not up then fail("raises Timbermaw Hold: " .. id) end
+  end
+  QF.clear._scripts.OnClick(QF.clear)
+
+  -- a Forever quest without rewards in the data: read at its giver, they show, and its NPC and item know it
+  local newId
+  for id, row in pairs(WoogleData.quests) do if row[18] == 2 and not row[15] and (not newId or id < newId) then newId = id end end
+  UI.OpenQuests(tostring(newId))
+  local unknown = false
+  for _, r in ipairs(F.questGrid.panels.rew.rows) do if r._shown and strip(r.left._text):find("^Items not in any open data yet") then unknown = true end end
+  if not unknown then fail("says the item rewards aren't known") end
+  if not R.RecordQuest({ id = newId, role = "start", source = "n:448", rewards = { { choice = true, id = 2589, n = 3 }, { choice = false, id = 159, n = 5 } }, money = 250 }) then fail("recorded") end
+  UI.OpenQuests(tostring(newId))
+  local P = F.questGrid.panels.rew
+  if not strip(P.title._text):find("as you saw them") or not strip(P.rows[1].left._text):find("^Linen Cloth") then fail("recorded rewards show: " .. strip(P.title._text)) end
+  -- one the data doesn't know at all: found by name and id, opens with what was seen
+  R.RecordQuest({ id = 999001, name = "The Unwritten Errand", role = "start", source = "n:448", level = 9, pos = { uiMap = 1429, x = 40, y = 60 }, rewards = {} })
+  UI.OpenQuests("unwritten errand")
+  if not strip(F.header.name._text):find("^The Unwritten Errand") then fail("a quest only you have seen: " .. strip(F.header.name._text)) end
+  if not strip(P.rows[1].left._text):find("^No items or gold") then fail("no rewards seen: " .. strip(P.rows[1].left._text)) end
+  hover(visibleRows(F.results)[1])
+  UI.OpenNpcs("448")
+  clickTab("quests")
+  local found = false
+  for _, r in ipairs(visibleRows(F.sources)) do if strip(r.left._text):find("The Unwritten Errand") then found = true end end
+  if not found then fail("the NPC's quests list it") end
+
+  -- the quest window's events: offered (items still loading, then loaded), handed in elsewhere;
+  -- a quest a player shares has no giver, and a Classic quest is left alone
+  do
+    local fire = Woogle.Recorder.eventFrame._scripts.OnEvent
+    local function ev(name) fire(nil, name) end
+    local quest, guid, loaded = 999002, "Creature-0-1-2-3-448-00001", false
+    GetQuestID = function() return quest end
+    GetTitleText = function() return "A Late Delivery" end
+    UnitGUID = function() return guid end
+    UnitExists = function(u) return u == "npc" end
+    UnitName = function() return "Hogger" end
+    GetNumQuestChoices = function() return 1 end
+    GetNumQuestRewards = function() return 1 end
+    GetQuestItemInfo = function(kind) if loaded then return "x", 1, kind == "choice" and 1 or 4, 1, true, kind == "choice" and 2589 or 159 end end
+    GetQuestItemLink = function() end
+    GetRewardMoney = function() return 150 end
+    ev("QUEST_DETAIL")
+    local q = R.GetQuest(999002)
+    if not q or q.n ~= "A Late Delivery" or q.s[1] ~= "n:448" or q.r ~= nil or q.m ~= 150 then fail("offered: giver and money, no half list of items") end
+    loaded = true
+    ev("QUEST_ITEM_UPDATE")
+    if q.r ~= "c:2589:1;i:159:4" then fail("items once loaded: " .. tostring(q.r)) end
+    -- a reward Woogle's data doesn't have keeps its name and quality
+    GetQuestItemInfo = function(kind) return kind == "choice" and "Shoni's Spare Gear" or "x", 1, 1, 3, true, kind == "choice" and 999301 or 159 end
+    ev("QUEST_ITEM_UPDATE")
+    local named = R.GetItem(999301)
+    if not named or named[1] ~= "Shoni's Spare Gear" or named[2] ~= 3 then fail("a new reward's name is kept") end
+    -- one recorded before names were kept: the game is asked, and may have to load it first
+    do
+      local known, asked = false, 0
+      local realItem = C_Item
+      C_Item = { GetItemInfo = function(id) if id == 999302 and known then return "Polished Gear", nil, 2 end end,
+                 RequestLoadItemDataByID = function() asked = asked + 1 end }
+      if Woogle.MyData.Name("item", 999302) ~= "Item #999302" or asked ~= 1 then fail("not known yet: the game is asked to load it") end
+      Woogle.MyData.Name("item", 999302)
+      if asked ~= 1 then fail("asked once") end
+      known = true
+      R.eventFrame._scripts.OnEvent(nil, "GET_ITEM_INFO_RECEIVED", 999302, true)
+      if Woogle.MyData.Name("item", 999302) ~= "Polished Gear" then fail("named once it loads") end
+      C_Item = realItem
+      R.Forget("item", 999301) R.Forget("item", 999302)
+    end
+    GetQuestItemInfo = function(kind) return "x", 1, kind == "choice" and 1 or 4, 1, true, kind == "choice" and 2589 or 159 end
+    ev("QUEST_ITEM_UPDATE")
+    ev("QUEST_FINISHED")
+    GetNumQuestChoices = function() return 0 end
+    ev("QUEST_ITEM_UPDATE") -- the window is closed: nothing to read
+    if q.r ~= "c:2589:1;i:159:4" then fail("closed: not read again") end
+    GetNumQuestChoices = function() return 1 end
+    guid = "GameObject-0-1-2-3-68-00001"
+    ev("QUEST_PROGRESS")
+    if not q.e or q.e[1] ~= "o:68" then fail("handed in at a poster") end
+    ev("QUEST_COMPLETE")
+    if #q.e ~= 1 or #q.s ~= 1 then fail("each once") end
+    ev("QUEST_FINISHED")
+    quest, guid = 999003, "Player-1-00000001"
+    ev("QUEST_DETAIL")
+    if not R.GetQuest(999003) or R.GetQuest(999003).s then fail("shared by a player: no giver") end
+    ev("QUEST_FINISHED")
+    for id, row in pairs(WoogleData.quests) do if (row[18] or 0) == 0 then quest = id break end end
+    guid = "Creature-0-1-2-3-197-00001"
+    ev("QUEST_DETAIL")
+    if not R.GetQuest(quest) then fail("a Classic quest is recorded too") end
+    ev("QUEST_FINISHED")
+    R.SetEnabled(false)
+    quest = 999004
+    ev("QUEST_DETAIL")
+    if R.GetQuest(999004) then fail("the recorder is off") end
+    R.SetEnabled(true)
+    ev("QUEST_FINISHED")
+    if #DB.QuestsForItem(159) == 0 or not DB.GetItem(159).hasQuests then fail("the reward's item lists the quest") end
+    GetQuestID, GetTitleText, GetNumQuestChoices, GetNumQuestRewards, GetQuestItemInfo, GetQuestItemLink, GetRewardMoney = nil, nil, nil, nil, nil, nil, nil
+    UnitGUID, UnitExists, UnitName = nil, nil, nil
+  end
+
+  -- items: the next levels, and kinds that aren't gear
+  view("items")
+  local IF = F.itemFilters
+  choose(IF.slot, "Potions")
+  if #rows("item") < 10 then fail("potions: " .. #rows("item")) end
+  for _, it in ipairs(rows("item")) do if it.class ~= 0 or it.subclass ~= 1 then fail("only potions: " .. it.name) end end
+  choose(IF.level, "Next 5 levels")
+  if #rows("item") == 0 then fail("potions for 11 to 15") end
+  for _, it in ipairs(rows("item")) do if it.requiredLevel < 11 or it.requiredLevel > 15 then fail("11 to 15: " .. it.name .. " " .. it.requiredLevel) end end
+  if WoogleDB.ui.itemLevel ~= "next5" or WoogleDB.ui.itemMyLevel ~= nil then fail("the level window is saved") end
+  IF.clear._scripts.OnClick(IF.clear)
+
+  -- spells: a warrior of 10 who has learned one spell from the trainer; Tailoring 60
+  local mine
+  for _, sp in ipairs(DB.GetSpells()) do if sp.kind == "class" and sp.classId == 1 and (sp.level or 99) <= 10 and (not mine or sp.id < mine) then mine = sp.id end end
+  IsPlayerSpell = function(id) return id == mine end
+  GetProfessions = function() return 1, nil, nil, nil, nil end
+  GetProfessionInfo = function() return "Tailoring", 1, 60, 75, 1, 1, 197 end
+  view("spells")
+  local SF = F.spellFilters
+  choose(SF.known, "Already learned")
+  if count(SF) ~= 1 or rows("viewId")[1] ~= mine then fail("already learned: " .. count(SF)) end
+  choose(SF.known, "Learnable now")
+  local now = count(SF)
+  if now < 5 then fail("learnable now: " .. now) end
+  for _, id in ipairs(rows("viewId")) do
+    local sp = DB.GetSpell(id)
+    if id == mine or (sp.level or 0) > 10 or (sp.kind == "class" and sp.classId ~= 1)
+      or (sp.kind == "profession" and (sp.skillLine ~= 197 or (sp.skillValue or sp.learnAt or 0) > 60)) then fail("learnable now: " .. sp.name) end
+  end
+  choose(SF.known, "Not learned yet")
+  if count(SF) <= now then fail("not learned yet: " .. count(SF)) end
+  SF.clear._scripts.OnClick(SF.clear)
+  IsPlayerSpell, GetProfessions, GetProfessionInfo, C_QuestLog, UnitLevel, UnitClass = nil, nil, nil, nil, nil, nil
+  DB.CurrentZoneKey = realHere
+  F.viewButtons[1]._scripts.OnClick(F.viewButtons[1])
+end
+
+-- 49. My Data: everything recorded, in one list; items, quests and NPCs have pages of their own; the
+-- overview, what Woogle's data lacks, and forgetting one thing
+do
+  local DB, MD = Woogle.DB, Woogle.MyData
+  local LF = F.lootFilters
+  local function choose(dd, label)
+    for _ = 1, 160 do if strip(dd._text) == label then return end dd._scripts.OnClick(dd) end
+    fail("filter never reads " .. label .. ": " .. strip(dd._text))
+  end
+  local function srcs() local out = {} for _, r in ipairs(visibleRows(F.results)) do out[#out + 1] = r.src end return out end
+  local function has(kind, id) for _, e in ipairs(MD.Search("", { kind = kind })) do if e.id == id then return e end end end
+  local function rowsText() local out = {} for _, r in ipairs(visibleRows(F.sources)) do out[#out + 1] = strip(r.left._text) .. " | " .. strip(r.mid._text) .. " | " .. strip(r.right._text) end return out end
+  time = function() return 1797000000 end
+  R.Reset()
+  local g = 0
+  local function loot(npc, items, t)
+    g = g + 1
+    local slots = {}
+    for _, it in ipairs(items) do slots[#slots + 1] = { itemId = it[1], name = it[2], quality = 1, sources = { { guid = "Creature-0-1-2-3-" .. npc .. "-" .. g, qty = it[3] or 1 } } } end
+    R.Record({ slots = slots, pos = { uiMap = 1429, x = 40, y = 60 } })
+  end
+  loot(448, { { 2589, "Linen Cloth", 2 } }) loot(448, { { 117, "Tough Jerky" } }) loot(40, { { 2589, "Linen Cloth" }, { 888001, "Odd Trinket" } })
+  R.RecordMerchant({ npcId = 66, name = "Tharynn Bouden", full = true, items = { { itemId = 2320, name = "Coarse Thread", price = 10, stack = 1, numAvailable = -1 } } })
+  R.RecordQuest({ id = 7, role = "start", source = "n:197", rewards = { { choice = true, id = 2589, n = 3 } }, money = 25, xp = 170, playerLevel = 2 })
+  R.RecordQuest({ id = 7, role = "end", source = "n:448" })
+  R.See("n", 299) -- walked past a wolf
+  R.See("n", 448, 1797000000 + 9000)
+
+  -- the overview: how much of each; a line shows just that
+  F.viewButtons[2]._scripts.OnClick(F.viewButtons[2])
+  UI.mineShow({ key = "all" })
+  setSearch("")
+  F.viewButtons[2]._scripts.OnClick(F.viewButtons[2]) -- again: back to the overview
+  if not F.empty._shown or strip(F.empty.title._text) ~= "My Data" then fail("My Data starts with its overview") end
+  local want = { ["NPCs"] = 4, ["Looted mobs"] = 2, ["Items"] = 4, ["Quests"] = 1, ["Nodes & chests"] = 0, ["Vendors"] = 1, ["Fishing"] = 0, ["Not in Woogle's data"] = 1 }
+  local lines = 0
+  for _, b in ipairs(F.empty.rows) do
+    if b._shown then
+      lines = lines + 1
+      if tonumber(strip(b.context._text)) ~= want[strip(b.left._text)] then fail("overview: " .. strip(b.left._text) .. " " .. strip(b.context._text)) end
+    end
+  end
+  if lines ~= 8 then fail("overview lines: " .. lines) end
+  -- All activity: everything, what you only walked past too; what you came across last is on top
+  local s = srcs()
+  if #s ~= 9 or not strip(LF.count._text):find("^9 records") then fail("all activity: " .. #s .. " / " .. strip(LF.count._text)) end
+  if s[1].id ~= 448 then fail("seen again: Hogger on top, got " .. s[1].name) end
+  -- hovering one while the window is open brings it into the list by itself
+  R.See("n", 113, 1797000000 + 20000)
+  UI.mineTick()
+  if #srcs() ~= 10 or srcs()[1].id ~= 113 then fail("a new NPC joins the open list") end
+  -- looted mobs go by when you looted them, not by when you saw them
+  for _, e in ipairs(MD.Search("", { kind = "mob" })) do if e.when ~= e.t then fail("looted mobs by loot time") end end
+  R.Forget("npc", 113)
+  UI.mineTick()
+  -- back and forth between two, seconds apart: the one under the mouse last is on top; its nameplate
+  -- showing again doesn't count within five minutes
+  do
+    local fire, at, guid = R.eventFrame._scripts.OnEvent, 1797000000 + 30000, nil
+    local realTime, realGetTime = time, GetTime
+    time, GetTime = function() return at end, function() return at end
+    UnitGUID = function() return "Creature-0-1-2-3-" .. guid .. "-1" end
+    local function point(id, event, unit) at, guid = at + 3, id fire(nil, event or "UPDATE_MOUSEOVER_UNIT", unit) UI.mineTick() return srcs()[1].id end
+    if point(113) ~= 113 or point(299) ~= 299 or point(113) ~= 113 or point(299) ~= 299 then fail("hovering back moves it to the top: " .. srcs()[1].name) end
+    if point(113, "PLAYER_TARGET_CHANGED") ~= 113 then fail("targeting counts too") end
+    if point(299, "NAME_PLATE_UNIT_ADDED", "nameplate1") ~= 113 then fail("a nameplate flickering doesn't") end
+    at = at + 400
+    if point(299, "NAME_PLATE_UNIT_ADDED", "nameplate1") ~= 299 then fail("a nameplate after a while does") end
+    time, GetTime, UnitGUID = realTime, realGetTime, nil
+    R.Forget("npc", 113)
+    UI.mineTick()
+  end
+  setSearch("wolf")
+  if not srcs()[1] then fail("a search finds an NPC you only saw") end
+  setSearch("odd trinket")
+  if #srcs() ~= 1 or srcs()[1].kind ~= "item" or not F.header._shown then fail("a search finds an item, and one match opens") end
+  setSearch("")
+
+  -- an item's page: where you got it with your rate, the quest that gives it; its rows open pages here
+  for _, b in ipairs(F.empty.rows) do if b.total and b.total.key == "item" then b._scripts.OnClick(b) end end
+  if strip(LF.kind._text) ~= "Items" or #srcs() ~= 4 then fail("the Items line lists items: " .. strip(LF.kind._text) .. " " .. #srcs()) end
+  for _, r in ipairs(visibleRows(F.results)) do if r.src.id == 2589 then hover(r) click(r) break end end
+  if not strip(F.header.name._text):find("^Linen Cloth") or not strip(F.header.info._text):find("got 2 times from 2 sources", 1, true) then fail("an item's heading: " .. strip(F.header.info._text)) end
+  clickTab("dfrom")
+  local t = rowsText()
+  if #t ~= 2 or not t[1]:find("1 / 1 | 100%%") or not t[2]:find("^Hogger") or not t[2]:find("1 / 2 | 50%%") then fail("where you got it: " .. table.concat(t, " // ")) end
+  hover(visibleRows(F.sources)[2])
+  clickTab("dquest")
+  if not rowsText()[1]:find("^Kobold Camp Cleanup") then fail("its quest: " .. tostring(rowsText()[1])) end
+  click(visibleRows(F.sources)[1])
+  -- the quest's page: only what was recorded; the giver opens; right-click the heading for the full page
+  if not strip(F.header.name._text):find("^Kobold Camp Cleanup") then fail("the quest's page: " .. strip(F.header.name._text)) end
+  t = rowsText()
+  if #t ~= 3 or not t[1]:find("^Linen Cloth") or not t[2]:find("^Experience") or not t[2]:find("170$") then fail("what it gave: " .. table.concat(t, " // ")) end
+  clickTab("dgiv")
+  t = rowsText()
+  if #t ~= 2 or not t[2]:find("^Hogger") then fail("who gave and took it: " .. table.concat(t, " // ")) end
+  F.back._scripts.OnClick(F.back)
+  if not strip(F.header.name._text):find("^Linen Cloth") then fail("Back to the item") end
+  F.header._scripts.OnClick(F.header, "RightButton")
+  if not F.itemFilters._shown then fail("right-click: the Items view") end
+  F.back._scripts.OnClick(F.back)
+
+  -- an NPC you only saw; when first and last
+  choose(LF.kind, "NPCs")
+  if #srcs() ~= 4 then fail("every NPC: " .. #srcs()) end
+  for _, r in ipairs(visibleRows(F.results)) do if r.src.id == 299 then click(r) break end end
+  if not strip(F.header.info._text):find("first seen 2026%-12") or not strip(F.sourceNote._text):find("not looted it") then fail("only seen: " .. strip(F.header.info._text) .. " / " .. strip(F.sourceNote._text)) end
+  -- only what Woogle's data lacks
+  choose(LF.kind, "All activity")
+  LF.new:SetChecked(true) LF.new._scripts.OnClick(LF.new)
+  if #srcs() ~= 1 or srcs()[1].id ~= 888001 or not strip(visibleRows(F.results)[1].left._text):find("%*") then fail("not in Woogle's data: " .. #srcs()) end
+  LF.clear._scripts.OnClick(LF.clear)
+
+  -- forgetting one thing, and only that
+  UI.forget("npc", 40)
+  if has("npc", 40) or R.HasSourceData("drops", 40) or not has("npc", 448) then fail("forget an NPC") end
+  if has("item", 2589).got ~= 1 then fail("an item keeps its other sources: " .. has("item", 2589).got) end
+  UI.forget("item", 117)
+  if has("item", 117) or R.GetLooted("drops", 448) ~= 2 then fail("forget an item: the corpses stay counted") end
+  UI.forget("quest", 7)
+  if has("quest", 7) or R.GetQuest(7) then fail("forget a quest") end
+
+  -- the log's first day kept minutes: read as before
+  do
+    local store = { rec = { seen = { n = { [448] = 2541 * 1e8 + 3659220 }, i = {} } } }
+    local saved = WoogleDB
+    R.Init(store)
+    local f, l = R.SeenAt("n", 448)
+    if f ~= 1577836800 + 2541 * 86400 or l ~= 1577836800 + 3659220 * 60 then fail("old log times: " .. f .. " " .. l) end
+    R.Init(store)
+    if select(2, R.SeenAt("n", 448)) ~= l then fail("converted once") end
+    R.Init(saved)
+  end
+  -- the log: first seen stays, last moves on; what you carry is noted once, quietly
+  local first, last = R.SeenAt("n", 448)
+  if last - first < 9000 or last > 1797000000 + 9000 then fail("first and last: " .. tostring(first) .. " " .. tostring(last)) end
+  C_Container = { GetContainerNumSlots = function(b) return b == 0 and 2 or 0 end, GetContainerItemID = function(_, slot) return slot == 1 and 2589 or 159 end }
+  local before = R.ListItems()
+  R.noteCarried()
+  if #R.ListItems() ~= #before + 1 or not has("item", 159) then fail("an item in your bags joins the list") end
+  local n = R.version
+  R.noteCarried()
+  if R.version ~= n then fail("carrying it changes nothing") end
+  C_Container = nil
+  Woogle.Options.Set("recordSeen", false)
+  if R.See("n", 1) or has("npc", 1) then fail("the log can be turned off") end
+  Woogle.Options.Set("recordSeen", true)
+  SlashCmdList.WOOGLE("data hogger")
+  if not LF._shown or not strip(F.header.name._text):find("^Hogger") then fail("/woogle data <name>") end
+  time = nil
   F.viewButtons[1]._scripts.OnClick(F.viewButtons[1])
 end
 

@@ -46,6 +46,7 @@ if (lauxlib.luaL_dostring(L, to_luastring(stub)) !== lua.LUA_OK) throw new Error
 
 // --- load files in TOC order, passing (addonName, ns) like the client does --------------
 const toc = fs.readFileSync(path.join(root, "Woogle.toc"), "utf8").split(/\r?\n/).filter((l) => l && !l.startsWith("##") && !l.startsWith("#"));
+const tocVersion = (fs.readFileSync(path.join(root, "Woogle.toc"), "utf8").match(/^## Version:\s*(\S+)/m) || [])[1];
 const files = [];
 for (const entry of toc) {
   const p = path.join(root, entry.replace(/\\/g, "/"));
@@ -161,6 +162,28 @@ O.Set("tooltip", false)
 check(#__runTooltip(2589) == 0, "tooltip lines off")
 O.Set("tooltip", true)
 check(next(WoogleDB.options) == nil, "back to defaults: nothing stored")
+-- with a clock, an item's lines are built once and replayed on the tooltip's refreshes for 2 s
+local now = 100
+GetTime = function() return now end
+local DB = Woogle.DB
+local realGetItem, built = DB.GetItem, 0
+DB.GetItem = function(...) built = built + 1 return realGetItem(...) end
+local first = table.concat(__runTooltip(2589), "/")
+check(built > 0 and first:find("Dropped by", 1, true), "lines built")
+built = 0
+now = 101.5
+check(table.concat(__runTooltip(2589), "/") == first and built == 0, "refresh within 2 s: replayed, nothing built")
+check(table.concat(__runTooltip(159), "/") ~= first and built > 0, "another item: its own lines")
+built = 0
+check(table.concat(__runTooltip(159), "/"):find("Sold by", 1, true) and built == 0, "the other item replayed in turn")
+O.Set("tipVendors", false)
+check(not table.concat(__runTooltip(159), "/"):find("Sold by", 1, true), "an option change shows at once")
+O.Set("tipVendors", true)
+built = 0
+now = 104
+__runTooltip(159)
+check(built > 0, "built again after 2 s")
+DB.GetItem, GetTime = realGetItem, nil
 WoogleDB = nil
 `);
 // ---- the quest graph (DB.GetQuestGraph, UI/QuestGraph.lua's layout) on real quest groups
@@ -348,6 +371,65 @@ check(#a.sections.object >= 1 and a.sections.object[1].name == "Peacebloom" and 
 local f = S.All("fireball")
 check(#f.sections.spell >= 5, "Fireball: its ranks")
 `);
+// ---- quest experience and who can take a quest (Data/QuestXP.lua, Data/QuestLimits.lua)
+run(`
+local DB = Woogle.DB
+local function check(cond, msg) if not cond then error("quest xp test: " .. msg, 2) end end
+-- Kobold Camp Cleanup, level 2, 170: in full up to 7, then 80, 60, 40, 20 and 10%
+-- (rounded as the client does: to 5 up to 100, 10 up to 500)
+local want = { [1] = 170, [7] = 170, [8] = 140, [9] = 100, [10] = 70, [11] = 35, [12] = 15, [60] = 15 }
+for level, xp in pairs(want) do
+  local full, now, seen = DB.QuestXP(7, level)
+  check(full == 170 and now == xp and seen == false, "at level " .. level .. ": " .. tostring(now))
+end
+check(select(2, DB.QuestXP(7)) == 170 and DB.QuestXP(999999) == nil, "no level: in full; unknown quest: nil")
+-- seen in game at level 22: 290 of a level 16 quest pays 230, 270 of a level 15 one 160
+check(select(2, DB.QuestXP(244, 22)) == 230 and select(2, DB.QuestXP(130, 22)) == 160 and DB.RoundXP(1612) == 1600 and DB.RoundXP(688) == 700, "rounded like the game")
+check(DB.GetQuest(7).xp == 170 and #DB.GetQuest(7).raceNames == 0, "on the quest")
+check(DB.GetQuest(26).raceNames[1] == "Tauren" and DB.GetQuest(27).raceNames[1] == "Night Elf", "A Lesson to Learn, one per race")
+-- limits: each refuses only who it should
+local row = WoogleData.questLimits
+local function me(over)
+  local t = { level = 60, side = nil, classId = nil, race = 6, status = function(id) return id == 783 and "done" or nil end, rep = function() return 42000 end, knows = function() return nil end }
+  for k, v in pairs(over or {}) do t[k] = v end
+  return t
+end
+local function can(id, over) return DB.QuestMatches(id, { available = me(over) }) end
+local real = {}
+local function limit(s) if real[1] == nil then real[1] = row[7] or false end row[7] = s end
+limit("r:1,3,95")
+check(not can(7) and can(7, { race = 95 }) and can(7, { race = 1 }), "races")
+local noRace = me() noRace.race = nil
+check(DB.QuestMatches(7, { available = noRace }), "race unknown: allowed")
+limit("x:15,18")
+check(can(7) and not can(7, { status = function(id) return id == 783 and "done" or id == 18 and "active" or nil end }), "ruled out by a quest in your log")
+limit("m:47:9000")
+check(can(7) and not can(7, { rep = function() return 8999 end }) and not can(7, { rep = function() return nil end })
+  and can(7, { rep = function() return false end }), "reputation needed; not met: no; unknown: allowed")
+limit("M:47:3000")
+check(not can(7) and can(7, { rep = function() return 2999 end }) and can(7, { rep = function() return nil end }), "no longer offered at a reputation")
+limit("l:39")
+check(not can(7) and can(7, { level = 39 }), "highest level")
+limit("s:33388")
+check(can(7) and can(7, { knows = function() return true end }) and not can(7, { knows = function() return false end }), "a spell you must know")
+limit("s:-33388")
+check(not can(7, { knows = function() return true end }) and can(7, { knows = function() return false end }), "a spell you must not know")
+row[7] = real[1] or nil
+-- as you saw it: your own amount wins; seen from far above, only where the data has none
+local saved = WoogleDB
+local R = Woogle.Recorder
+local store = {}
+R.Init(store)
+check(R.RecordQuest({ id = 7, role = "start", xp = 200, playerLevel = 3 }), "recorded")
+local full, now, seen = DB.QuestXP(7, 3)
+check(full == 200 and now == 200 and seen, "your own amount: " .. tostring(full))
+store.rec.quests[7] = { x = 17, xl = 30 }
+check(DB.QuestXP(7, 3) == 170, "a tenth seen at 30 doesn't replace 170")
+R.RecordQuest({ id = 7, role = "start", xp = 10, playerLevel = 40 })
+check(store.rec.quests[7].x == 17, "the most it gave is kept")
+R.Init(saved or {})
+WoogleDB = saved
+`);
 // ---- themes (UI/Theme.lua): presets, Custom as a copy, options on top of any theme
 run(`
 local T = Woogle.Theme
@@ -358,7 +440,7 @@ local function get(k) if store[k] ~= nil then return store[k] end return default
 local function set(k, v) store[k] = v end
 for _, k in ipairs(T.ORDER) do
   local p = T.PRESETS[k]
-  check(p.label and #p.bg == 3 and #p.accent == 3 and #p.text == 3 and #p.panel == 3 and #p.borderColor == 3 and #p.buttonColor == 3
+  check(p.label and #p.bg == 3 and #p.accent == 3 and #p.text == 3 and #p.panel == 3 and #p.borderColor == 3 and #p.buttonColor == 3 and #p.line == 3
     and (p.border == "dialog" or p.border == "gold" or p.border == "thin" or p.border == "none") and (p.buttons == "classic" or p.buttons == "flat"), "preset " .. k .. " complete")
 end
 local t = T.Resolve(get)
@@ -379,6 +461,9 @@ check(store.themeCustom.bg[1] == T.PRESETS.horde.bg[1] and store.themeCustom.bor
 store.themeCustom = { bg = { 0, 0, 0 } }
 t = T.Resolve(get)
 check(t.accent and t.panel and t.border == "dialog", "missing Custom fields come from Classic")
+store.themeCustom = { panel = { 0.2, 0, 0 }, text = { 1, 1, 1 } }
+t = T.Resolve(get)
+check(math.abs(t.line[1] - 0.36) < 0.001 and math.abs(t.line[2] - 0.2) < 0.001 and store.themeCustom.line == nil, "a Custom without a line colour: one from its panels")
 `);
 // ---- your lists (Core/Lists.lua): create, add, goals, order, the tooltip line and /woogle add
 run(`
@@ -771,7 +856,7 @@ check(fin and fin.name == "Test Fin" and fin.hasDrops and fin.recordedOnly, "rec
 local src = DB.GetSources(299999, "drops")
 check(src and #src == 1 and src[1].id == 999001 and src[1].fromRecord and math.abs(src[1].chance - 25) < 0.01, "recorded-only source rate")
 local mob = DB.GetNpc(999001)
-check(mob and mob.name == "Test Murloc" and mob.spawns and mob.spawns[1429] and #mob.spawns[1429] == 12, "recorded mob name/positions")
+check(mob and mob.name == "Test Murloc" and mob.spawns and mob.spawns[1429] and DB.PointCount(mob.spawns[1429]) == 12, "recorded mob name/positions")
 check(DB.DescribeLocation(mob) == "Elwynn Forest", "recorded mob location: " .. DB.DescribeLocation(mob))
 check(DB.GetItem(2318).hasSkinning, "skinning recorded")
 local skin = DB.GetSources(2318, "skin")
@@ -821,7 +906,7 @@ check(DB.GetItem(2041).isQuestReward, "quest reward flag (VanCleef chain reward)
 check(WoogleDB.rec.objs[1731] and WoogleDB.rec.objs[1731].n == 1, "object loot recorded")
 local st = R.Stats()
 check(st.corpses == 22 and st.newNpcs == 1, "stats corpses=" .. tostring(st.corpses))
--- My Loot listing and ranking
+-- My Data listing and ranking
 local list = R.ListSources()
 local byKey = {}
 for _, s in ipairs(list) do byKey[s.kind .. s.id] = s end
@@ -979,7 +1064,7 @@ check(realPruning.prunedPairs == 0 and realPruning.maxSources == 0, "the bundled
 local silk = DB.GetFoundIn(4306)
 check(silk[1] and silk[1].min == 2 and silk[1].max == 8 and DB.FormatCount(silk[1].min, silk[1].max) == "2-8", "container counts: 2-8 Silk Cloth")
 local deItem
-for id, row in pairs(WoogleData.items) do if row[22] == 1 then deItem = id break end end
+for id, de in pairs(WoogleData.itemX[22]) do if de == 1 then deItem = id break end end
 local deList, deDesc = DB.GetDisenchant(deItem)
 check(deList and deList[1].id == 10940 and deList[1].chance == 80 and deDesc == "Uncommon armor, item level 5-15", "disenchanting an uncommon armor piece gives Strange Dust")
 local deFrom = DB.GetDisenchantedFrom(10940)
@@ -1177,17 +1262,56 @@ local linenBefore = #DB.GetSources(2589, "drops")
 DB.ClearCaches()
 check(cacheCount("spawns") == 0 and cacheCount("drop sources") == 0 and cacheCount("NPC sort keys") == 0, "ClearCaches empties them")
 check(#DB.GetSources(2589, "drops") == linenBefore and DB.GetNpc(448).spawns and next(DB.GetNpc(448).spawns), "after clearing, lookups decode again")
+-- spawn points are flat lists (x1, y1, x2, y2, ...), no table per point
+do
+  local _, pts = next(DB.GetNpc(448).spawns)
+  check(#pts % 2 == 0 and type(pts[1]) == "number" and type(pts[2]) == "number" and DB.PointCount(pts) == #pts / 2, "flat spawn points")
+end
 check(DB.SortSources(DB.GetSources(12334, "drops"))[1].id ~= 10198, "sort keys rebuilt: everyday mobs still first")
 do
   local said, real = {}, DEFAULT_CHAT_FRAME.AddMessage
   DEFAULT_CHAT_FRAME.AddMessage = function(_, t) said[#said + 1] = t end
   SlashCmdList.WOOGLE("mem")
+  check(not table.concat(said, " / "):find("before clearing out", 1, true), "plain /woogle mem runs no full garbage collection")
+  local plain = #said
+  SlashCmdList.WOOGLE("mem full")
+  check(said[plain + 1]:find("before clearing out leftovers%)$") and said[plain + 4]:find("/woogle mem clear", 1, true), "/woogle mem full: " .. said[plain + 1])
+  while #said > plain do table.remove(said) end
   SlashCmdList.WOOGLE("mem clear")
   DEFAULT_CHAT_FRAME.AddMessage = real
   local all = table.concat(said, " / ")
-  check(#said == 7 and all:find("after a full garbage collection", 1, true) and all:find("caches %(entries%): [%a ]+ %d")
-    and all:find("indexes built:", 1, true) and all:find("(caches emptied first)", 1, true), "/woogle mem: " .. all)
-  check(said[6]:find("caches %(entries%): none"), "/woogle mem clear: caches empty: " .. said[6])
+  check(#said == plain + 3 and all:find("/woogle mem full|r: ", 1, true) and all:find("recorded data and settings are never touched", 1, true) and all:find("caches %(entries%): [%a ]+ %d")
+    and all:find("indexes built:", 1, true) and all:find("before freeing what it had loaded)", 1, true), "/woogle mem: " .. all)
+  check(said[plain + 2]:find("caches %(entries%): none"), "/woogle mem clear: caches empty: " .. said[plain + 2])
+  check(said[plain + 3]:find("indexes built: none"), "/woogle mem clear: indexes released: " .. said[plain + 3])
+  -- released indexes come back on first use, with the same answers
+  check(#Woogle.Search.Find("linen", 10) > 0 and DB.GetFaction(576) and #DB.GetZones() > 0 and Woogle.Search.FindNpcs("hogger")[1].id == 448,
+    "lookups after releasing the indexes")
+  -- the indexes built in slices (Search.Prepare): a clock that jumps past the slice at each look
+  -- makes every DB.Pause yield
+  local S = Woogle.Search
+  local before = S.All("linen", { faction = "Alliance" })
+  local realTimer, realClock = C_Timer, GetTimePreciseSec
+  local clock, queue, frames, called = 0, {}, 0, {}
+  GetTimePreciseSec = function() clock = clock + 1 return clock end
+  C_Timer = { After = function(_, fn) queue[#queue + 1] = fn end }
+  local function frame() frames = frames + 1 table.remove(queue, 1)() end
+  DB.ReleaseIndexes() S.ReleaseIndexes()
+  check(not S.Ready() and S.Prepare(function() called[#called + 1] = "first" end) == false, "Prepare: not ready, runs on")
+  check(S.Prepare(function() called[#called + 1] = "second" end) == false and S.Prepare() == false and #queue == 1, "asked again: still one run")
+  for _ = 1, 50 do frame() end
+  check(#called == 0 and not S.Ready(), "still building after 50 frames")
+  check(S.Find("linen cloth", 1)[1].id == 2589, "a direct search meanwhile builds what it needs and doesn't wait")
+  S.Invalidate() -- a new name was recorded: the build under way is out of date
+  while #queue > 0 do frame() end
+  check(#called == 1 and called[1] == "second" and frames > 1000, "done: the last callback, once, after " .. frames .. " frames")
+  local after = S.All("linen", { faction = "Alliance" })
+  for _, k in ipairs(S.ALL_KINDS) do
+    check(#after.sections[k] == #before.sections[k], "same results built in slices: " .. k)
+    for i, e in ipairs(after.sections[k]) do check(e.id == before.sections[k][i].id, "same order built in slices: " .. k) end
+  end
+  check(S.Ready() and S.Prepare(function() called[#called + 1] = "now" end) == true and called[2] == "now", "ready: called at once")
+  C_Timer, GetTimePreciseSec = realTimer, realClock
   -- /woogle help: a heading per group and one line per command, not one long line
   said = {}
   DEFAULT_CHAT_FRAME.AddMessage = function(_, t) said[#said + 1] = t end
@@ -1198,7 +1322,7 @@ do
     check(#line < 160, "a help line stays short: " .. line)
     if line:find("^  |cffffd100/woogle") then commands = commands + 1 end
   end
-  check(commands >= 20 and table.concat(said, " / "):find("/woogle mem [clear]", 1, true), "/woogle help lists the commands: " .. commands)
+  check(commands >= 20 and table.concat(said, " / "):find("/woogle mem [full | clear]", 1, true), "/woogle help lists the commands: " .. commands)
 end
 -- item filters: how to get it, minimum quality
 check(DB.ItemMatches(2589, { source = "drop" }) and not DB.ItemMatches(2589, { source = "vendor" }), "Linen Cloth drops, isn't sold")
@@ -1272,8 +1396,31 @@ check(tl:find("+5 Timbermaw Hold  up to Honored", 1, true), "mob tooltip: kill r
 check(#__runUnitTooltip("Player-1-00000001") == 0 and #__runUnitTooltip("Creature-0-1-2-3-198-00001") == 0, "no line for players or mobs without reputation")
 check(table.concat(__runUnitTooltip("Creature-0-1-2-3-2552-00001"), "/"):find("Wildhammer", 1, true), "an Alliance-only kill shows for an Alliance player")
 Woogle.Options.Set("tipRep", false)
-check(#__runUnitTooltip("Creature-0-1-2-3-7440-00001") == 0, "the option turns mob reputation off")
+check(not table.concat(__runUnitTooltip("Creature-0-1-2-3-7440-00001"), "/"):find("Timbermaw", 1, true), "the option turns mob reputation off")
 Woogle.Options.Set("tipRep", true)
+-- mob details (Classic's): type, immunities, spells, respawn; on the tooltip the commoner crowd control
+-- and a rare's respawn time (option tipMobDetails)
+do
+  local van = DB.GetMobDetails(639)
+  check(van and van.typeName == "Humanoid" and table.concat(van.immune, ",") == "Fear,Mind Control,Horror", "VanCleef: Humanoid, immune to fear: " .. table.concat(van and van.immune or {}, ","))
+  local ony = DB.GetMobDetails(10184)
+  check(ony and ony.typeName == "Dragonkin" and ony.schools[1] == "Fire" and #ony.spells >= 3 and ony.spells[1].name ~= "", "Onyxia: Dragonkin, immune to fire, her spells")
+  check(DB.FormatRespawn(300) == "5 min" and DB.FormatRespawn(7200, 28800) == "2-8 h" and DB.FormatRespawn(5400, 9000) == "90 min - 2.5 h"
+    and DB.FormatRespawn(90) == "90 sec" and DB.FormatRespawn(310) == "5.2 min", "respawn times in words")
+  check(DB.GetMobDetails(99999999) == nil, "nothing for an NPC the data doesn't know")
+  local t = table.concat(__runUnitTooltip("Creature-0-1-2-3-639-00001"), " / ")
+  check(t:find("Immune: Fear, Mind Control", 1, true) and not t:find("Respawns", 1, true), "VanCleef's tooltip: immunities, no instance respawn: " .. t)
+  -- a rare in the open world: when it comes back
+  local rare
+  for id, row in pairs(Woogle.data.npcs) do
+    local md = DB.GetMobDetails(id)
+    if row[4] == 4 and md and md.respawnMin and row[5] and not row[5]:find("^i") then rare = id break end
+  end
+  check(rare and table.concat(__runUnitTooltip("Creature-0-1-2-3-" .. rare .. "-00001"), "/"):find("Respawns in", 1, true), "a rare's tooltip says when it respawns")
+  Woogle.Options.Set("tipMobDetails", false)
+  check(#__runUnitTooltip("Creature-0-1-2-3-639-00001") == 0, "the option turns mob details off")
+  Woogle.Options.Set("tipMobDetails", true)
+end
 check(#DB.QuestZones(99999999, "end") == 0 and #DB.QuestZones(176, "start") == 0 and DB.QuestZones(176, "end") == DB.QuestZones(176, "end"),
   "unknown quests and groupings give nothing; lists are cached")
 
@@ -1292,7 +1439,7 @@ for _, f in ipairs(DB.GetFished(6303)) do if f.id == 14 then mine = f end end
 check(mine and mine.fromRecord and mine.seen == 6 and mine.looted == 12 and mine.chance == 50 and mine.classicChance == 98, "your catches replace the Classic rate for the zone")
 local listed = false
 for _, s in ipairs(R.ListSources()) do if s.kind == "fish" and s.id == 1411 and s.looted == 12 then listed = true end end
-check(listed and R.Stats().catches == 12, "fishing zone listed in My Loot")
+check(listed and R.Stats().catches == 12, "fishing zone listed in My Data")
 -- options: fishing and vendor recording can be turned off; the sample size comes from options
 local O = Woogle.Options
 O.Set("recordFishing", false)
@@ -1372,16 +1519,23 @@ C_Map.GetBestMapForUnit = function() return 1429 end
 C_Map.GetPlayerMapPosition = function() return { x = 0.5, y = 0.5 } end
 local here = DB.PlayerPosition()
 check(here and here.cont == 0 and here.x == 1500 and here.y == 1000 and here.uiMap == 1429, "player world position")
-local d, m, ent = DB.DistanceTo({ spawns = { [1429] = { { 10, 10 }, { 50, 60 } }, [1411] = { { 50, 50 } } } }, here)
+local d, m, ent = DB.DistanceTo({ spawns = { [1429] = { 10, 10, 50, 60 }, [1411] = { 50, 50 } } }, here)
 check(d and math.abs(d - 200) < 0.01 and m == 1429 and not ent, "nearest spawn, other continent ignored: " .. tostring(d))
-d, m = DB.DistanceTo({ spawns = { [1436] = { { 50, 0 } } } }, here)
+d, m = DB.DistanceTo({ spawns = { [1436] = { 50, 0 } } }, here)
 check(d and math.abs(d - 1000) < 0.01 and m == 1436, "spawn in the next zone")
-check(DB.DistanceTo({ spawns = { [1411] = { { 50, 50 } } } }, here) == nil, "other continent: no distance")
-check(DB.DistanceTo({ spawns = { [1429] = { { 50, 50 } } } }, nil) == nil, "no position: no distance")
+check(DB.DistanceTo({ spawns = { [1411] = { 50, 50 } } }, here) == nil, "other continent: no distance")
+check(DB.DistanceTo({ spawns = { [1429] = { 50, 50 } } }, nil) == nil, "no position: no distance")
 -- Edwin VanCleef is inside the Deadmines: distance to its entrance (Westfall 42.5,71.7)
 d, m, ent = DB.DistanceTo(DB.GetNpc(639), here)
 local ex, ey = 0.425 * 3000 - 1500, 2000 + 0.717 * 2000 - 1000
 check(d and math.abs(d - math.sqrt(ex * ex + ey * ey)) < 0.01 and m == 1436 and ent, "instance mob: distance to the entrance")
+-- services: NPC flags of both sources and titles; the nearest flight master of your side to a place
+check(DB.HasService(523, "flight") and DB.HasService(295, "inn") and DB.HasService(2455, "bank") and DB.HasService(8719, "auction")
+  and DB.HasService(10063, "stable") and not DB.HasService(295, "bank"), "services: Thor, Farley, Olivia, Fitch, Reggifuz")
+check(table.concat(DB.NpcServices(295), ",") == "Innkeeper" and #DB.ServiceNpcs("flight") > 60 and #DB.ServiceNpcs("repair") > 200, "service lists")
+local fm, fd = DB.NearestService(DB.GetNpc(234), "flight", 1)
+check(fm == 523 and fd and fd < 300, "Gryan Stoutmantle's nearest Alliance flight master: Thor at Sentinel Hill: " .. tostring(fm))
+check(DB.NearestService({ spawns = {} }, "flight", 1) == nil, "no place: none")
 check(DB.FormatDistance(84.6) == "85 yd" and DB.FormatDistance(1234) == "1.2k yd" and DB.FormatDistance(23456) == "23k yd", "FormatDistance")
 CreateVector2D, C_Map.GetWorldPosFromMapPos, C_Map.GetBestMapForUnit, C_Map.GetPlayerMapPosition = nil, nil, nil, nil
 `);
@@ -1415,7 +1569,7 @@ local function check(cond, msg) if not cond then error("pool recorder test: " ..
 local function findIn(list, id) for _, x in ipairs(list or {}) do if x.id == id then return x end end end
 local function guid(npc, n) return "Creature-0-1-0-0-" .. npc .. "-" .. n end
 local onlyId
-for id, row in pairs(WoogleData.items) do if row[25] and not row[7] and (not onlyId or id < onlyId) then onlyId = id end end
+for id in pairs(WoogleData.itemX[25]) do if not WoogleData.items[id][7] and (not onlyId or id < onlyId) then onlyId = id end end
 local onlyPool = DB.GetItemPools(onlyId)[1]
 local om = onlyPool.pool.mobs[1].id
 for i = 1, 10 do
@@ -1542,6 +1696,134 @@ for _, r in ipairs(gate.rewards) do if r.id == 414 then sharp = r end end
 check(gate.isNewInForever and sharp and sharp.kind == "reward" and sharp.count == 0, "Gatehouse Goods rewards Dalaran Sharp (kind reward, no count)")
 local sharpQuest = findIn(DB.QuestsForItem(414), 97222)
 check(sharpQuest and sharpQuest.rel == "reward", "Dalaran Sharp lists Gatehouse Goods as a reward quest")
+-- first time and updates (UI/Welcome.lua, pure): the setup for a new player, what's new after an
+-- update (since the version seen; a player from before: this version's), nothing when seen
+do
+  local W = Woogle.Welcome
+  check(W.Decide({}, "0.14.0") == "setup", "a new player gets the setup")
+  local what, list = W.Decide({ rec = { corpses = 5 } }, "0.14.0", true)
+  check(what == "news" and #list == 1 and list[1].version == "0.14.0", "a player from before: this version's news")
+  what, list = W.Decide({ rec = { corpses = 5 }, welcome = { seen = "0.13.0" } }, "0.15.0", true)
+  check(what == "news" and #list == 2 and list[1].version == "0.15.0" and list[2].version == "0.14.0", "news since the version seen")
+  check(W.Decide({ rec = { corpses = 5 }, welcome = { seen = "0.15.0" } }, "0.15.0", true) == nil, "nothing new")
+  check(W.Decide({ rec = { corpses = 5 } }, "0.14.0", false) == nil, "the option turns the news off")
+  check(W.Decide({ options = { tooltip = false } }, "0.14.0") ~= "setup", "options set: not new")
+  -- this release's changes show in this release: the changelog's newest entry is the TOC's version,
+  -- dated, and a player updating from the last one gets its popup
+  check(Woogle.Changelog[1].version == "${tocVersion}" and Woogle.Changelog[1].date ~= nil and #Woogle.Changelog[1].highlights > 0,
+    "UI/Changelog.lua's newest entry is Woogle.toc's version (${tocVersion}), dated, with highlights")
+  local upd, updList = W.Decide({ rec = { corpses = 5 }, welcome = { seen = Woogle.Changelog[2].version } }, "${tocVersion}", true)
+  check(upd == "news" and updList[1].version == "${tocVersion}", "an update to ${tocVersion} shows its news")
+  upd, updList = W.Decide({ rec = { corpses = 5 } }, "${tocVersion}", true)
+  check(upd == "news" and #updList == 1 and updList[1].version == "${tocVersion}", "a player from before the setup: this version's news")
+  -- the What's new page's lines: the version you have marked, the next one ahead of it
+  local lines = Woogle.NewsPage.Lines("0.14.0")
+  local all = {}
+  for _, l in ipairs(lines) do all[#all + 1] = l.text end
+  all = table.concat(all, "|")
+  check(lines[1].kind == "version" and lines[1].text:find("0.15.0") and lines[1].text:find("coming next") and all:find("0.14.0  |cff33ff99(you have this one)", 1, true),
+    "What's new lines")
+  -- the options list: every control's value is readable, every parent comes before its child
+  local seen = {}
+  for _, e in ipairs(Woogle.Options.Spec()) do
+    if e.kind and e.kind ~= "button" then
+      check(e.get ~= nil or Woogle.Options.DEFAULTS[e.key] ~= nil or (e.extra and e.extra.default ~= nil), "option " .. e.key .. " has a value")
+      check(not e.parent or seen[e.parent], "option " .. e.key .. "'s parent comes first")
+      seen[e.key] = true
+    end
+  end
+end
+-- /woogle export: a cleaned copy of the recorder's data; no character names, times, lists or other
+-- players' data; the same anonymous id every time
+do
+  local X = Woogle.Export
+  local db = { rec = { drops = { [448] = { n = 12, t = 1, i = { [2589] = { 5, 7, 99 } } } },
+                       vend = { [1250] = { full = true, t = 5, i = { [159] = { p = 5, s = 1, w = "Spenny-Realm", r = 4, t = 9 } } } },
+                       quests = { [176] = { n = "Hogger", r = "c:2589:1", x = 870, xl = 11, t = 77 } },
+                       names = { [999] = { "Someone New", 5, 6 } }, seen = { n = { [448] = 1 } } },
+               lists = { { name = "mine" } }, sync = { peers = { ["Bob-Realm"] = {} } }, options = { x = 1 } }
+  local out, n = X.Build(db, { now = 1700000000, version = "0.14.0" })
+  check(n == 3 and out.format == 1 and out.exported == 1700000000 and out.id == db.exportId and #out.id == 16, "export: three records, an id")
+  check(out.drops[448].n == 12 and out.drops[448].i[2589][1] == 5 and out.drops[448].i[2589][3] == nil and out.drops[448].t == nil, "drop counts without times")
+  local v = out.vend[1250].i[159]
+  check(out.vend[1250].full and v.p == 5 and v.r == 4 and v.w == nil and v.t == nil, "vendor items without who bought them")
+  check(out.quests[176].r == "c:2589:1" and out.quests[176].t == nil and out.names[999][1] == "Someone New", "quests and new NPCs")
+  check(out.lists == nil and out.sync == nil and out.options == nil and out.seen == nil, "no lists, settings, shared data or sightings")
+  check(X.Build(db, {}).id == out.id, "the same id next time")
+end
+-- an item whose vendors differ: each vendor's own reputation (a Forever faction's Alliance and Horde
+-- halves); the item is a reward of both
+do
+  local byNpc = {}
+  for _, v in ipairs(DB.GetVendors(262896)) do byNpc[v.id] = v end
+  local a, h = byNpc[256672], byNpc[256742]
+  check(a and h and a.repFaction == 2587 and h.repFaction == 2586 and a.requirement and a.requirement:find("Honored")
+    and a.cost and a.cost[1], "per-vendor reputation for item 262896")
+  local inBoth = 0
+  for _, fid in ipairs({ 2586, 2587 }) do
+    for _, r in ipairs(DB.GetFactionRewards(fid)) do if r.id == 262896 then inBoth = inBoth + 1 end end
+  end
+  check(inBoth == 2, "a reward of both factions")
+end
+-- world events: one per name, Classic's schedule (on now or next), what each brings
+do
+  local hallow
+  for _, ev in ipairs(DB.GetEvents()) do if ev.name == "Hallow's End" then hallow = ev end end
+  check(hallow and #hallow.ids >= 2 and #hallow.times == 1 and hallow.times[1].holiday == 324, "Hallow's End: one event of several ids, its holiday's schedule")
+  -- 2026: starts 18 Oct 20:00 (UTC) yearly from 2020, 15 days
+  local s, f, on = DB.EventWindow(hallow, 1792000000) -- 14 Oct 2026
+  check(not on and f - s == 15 * 86400 and s > 1792000000 and s - 1792000000 < 10 * 86400, "next Hallow's End, in a few days: " .. tostring(s))
+  local s2, _, on2 = DB.EventWindow(hallow, s + 3600)
+  check(on2 and s2 == s, "on during it")
+  local m = DB.EventMembers(hallow)
+  check(#m.npcs > 5 and #m.quests >= 1 and #m.objects > 0, "Hallow's End brings NPCs, quests, objects: " .. #m.npcs .. "/" .. #m.quests .. "/" .. #m.objects)
+  local lunar
+  for _, ev in ipairs(DB.GetEvents()) do if ev.name == "Lunar Festival" then lunar = ev end end
+  check(lunar and DB.EventWindow(lunar, 1792000000) == nil, "the Lunar Festival follows the moon: no fixed schedule")
+end
+-- item sets: pieces and bonuses with their values filled in; the item knows its set
+do
+  local setId = DB.ItemSetOf(16702)
+  local set = DB.GetItemSet(setId)
+  check(set and set.name == "Dreadmist Raiment" and #set.items == 8 and DB.GetItem(16702).itemSet == setId, "Dreadmist Raiment: 8 pieces")
+  local three
+  for _, b in ipairs(set.bonuses) do if b.count == 3 then three = b end end
+  check(three and three.text:find("up to 18") and not three.ask, "a bonus with its value filled in: " .. tostring(three and three.text))
+  local augur = DB.GetItemSet(DB.ItemSetOf(19609))
+  check(augur and augur.bonuses[1].text == "Restores 4 mana per 5 sec.", "Augur's Regalia 2-piece bonus")
+  check(DB.ItemSetOf(2589) == nil and DB.GetItem(2589).itemSet == nil, "Linen Cloth is in no set")
+end
+-- instances: bosses in fight order, what it takes to enter; a zone's notable drops
+do
+  local function key(name) for _, z in ipairs(DB.GetZones()) do if z.name == name then return z.key end end end
+  local dm = DB.InstanceInfo(key("The Deadmines"))
+  check(dm and #dm.bosses == 8 and DB.GetNpc(dm.bosses[1].id).name == "Rhahk'Zor" and dm.bosses[8].id == 639 and dm.level == 10, "Deadmines bosses and level")
+  local ony = DB.InstanceInfo(key("Onyxia's Lair"))
+  check(ony and ony.items[1] == 16309 and ony.level == 50, "Onyxia's Lair needs the Drakefire Amulet")
+  local mc = DB.InstanceInfo(key("Molten Core"))
+  check(mc and mc.shortcuts[1] == 7848 and #mc.quests == 0, "Molten Core: Attunement to the Core is a shortcut, not a requirement")
+  local brd, named = DB.InstanceInfo(key("Blackrock Depths")), false
+  for _, b in ipairs(brd.bosses) do if b.name == "The Seven" then named = true end end
+  check(named, "an encounter with no single NPC keeps its name")
+  check(DB.InstanceInfo(key("Elwynn Forest")) == nil, "zones have no bosses")
+  local barb
+  for _, x in ipairs(DB.ZoneDrops(key("The Deadmines"))) do if x.id == 5191 then barb = x end end
+  check(barb and barb.npc == 639 and barb.chance > 0, "Cruel Barb drops from VanCleef")
+  local n = #DB.ZoneDrops(key("The Deadmines"))
+  check(n > 20 and n < 100, "only the Deadmines' own drops, not world drops: " .. n)
+end
+-- the build date, stored in UTC, on your own clock (summer time too); the stored day without time()
+do
+  local g = Woogle.data.meta.generated
+  check(DB.BuiltDate() == g:sub(1, 10), "build date without the game's time functions")
+  time, date = os.time, os.date
+  Woogle.data.meta.generated = "2026-12-18T00:53:28.678Z"
+  check(DB.BuiltDate(true) == os.date("%Y-%m-%d %H:%M", 1797555208), "build date in local time: " .. DB.BuiltDate(true))
+  Woogle.data.meta.generated = "2026-07-01T03:30:00Z"
+  check(DB.BuiltDate(true) == os.date("%Y-%m-%d %H:%M", 1782876600), "build date in summer: " .. DB.BuiltDate(true))
+  Woogle.data.meta.generated = g
+  time, date = nil, nil
+end
 `);
 
 if (failed) { console.error("\nTEST FAILED"); process.exit(1); }

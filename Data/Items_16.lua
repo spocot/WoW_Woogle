@@ -1,4 +1,11 @@
 local I = WoogleData.items
-I[168659]={"Hidden Chestpiece",2,4,5,1,1,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,2,5}
-I[168664]={"Hidden Boots",2,4,5,1,1,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,2,8}
-I[168665]={"Hidden Bracers",2,4,5,1,0,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,2,9}
+local X16, X17, X18, X19, X20, X21, X22, X23, X24, X25, X26, X27, X28 = WoogleData.itemX[16], WoogleData.itemX[17], WoogleData.itemX[18], WoogleData.itemX[19], WoogleData.itemX[20], WoogleData.itemX[21], WoogleData.itemX[22], WoogleData.itemX[23], WoogleData.itemX[24], WoogleData.itemX[25], WoogleData.itemX[26], WoogleData.itemX[27], WoogleData.itemX[28]
+I[168659]={"Hidden Chestpiece",2,4,5,1,1}
+I[168664]={"Hidden Boots",2,4,5,1,1}
+I[168665]={"Hidden Bracers",2,4,5,1,0}
+X26[168659]=2
+X27[168659]=5
+X26[168664]=2
+X27[168664]=8
+X26[168665]=2
+X27[168665]=9

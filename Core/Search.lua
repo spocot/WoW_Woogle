@@ -6,7 +6,7 @@ local Search = {}
 ns.Search = Search
 
 local lower = string.lower
-local index -- { {id=, name=, lname=, pname=, has=bool}, ... } sorted by name
+local index -- item search: { ids, lnames, nnames, has, names } (parallel lists, see build), sorted by name
 local byName -- [lname] = id
 local npcIndex -- NPC search, built by buildNpcIndex (declared here so Search.Invalidate resets it)
 
@@ -21,60 +21,113 @@ local function norm(s)
 end
 Search.Normalize = norm
 
+-- The query: q (lower-case), nq (normalized), words (nq's words; words.spaced[i] = " " .. word,
+-- made once here so scoring an entry builds no strings)
 local function queryOf(text)
   local q = lower((text or ""):gsub("^%s+", ""):gsub("%s+$", ""))
   local nq = norm(q)
-  local words = {}
-  for w in nq:gmatch("%S+") do words[#words + 1] = w end
+  local words = { spaced = {} }
+  for w in nq:gmatch("%S+") do words[#words + 1] = w words.spaced[#words] = " " .. w end
   return q, nq, words
 end
 
--- lname = lower-case name, pname = " " .. normalized name (built once per entry)
-local function score(lname, pname, q, nq, words)
-  local nname = pname:sub(2)
+-- lname = lower-case name, nname = normalized name (nil or false: the same as lname, the usual
+-- case: only names with punctuation differ). Builds no strings.
+local function score(lname, nname, q, nq, words)
+  nname = nname or lname
   if lname == q or (nq ~= "" and nname == nq) then return 3 end
   local pos = lname:find(q, 1, true)
   if pos == 1 or (nq ~= "" and nname:find(nq, 1, true) == 1) then return 2 end
   if pos or (nq ~= "" and nname:find(nq, 1, true)) then return 1 end
   if #words == 0 then return nil end
+  local spaced = words.spaced
   for i = 1, #words do
-    if not pname:find(" " .. words[i], 1, true) then return nil end
+    if nname:find(words[i], 1, true) ~= 1 and not nname:find(spaced[i], 1, true) then return nil end
   end
   return 0.5
 end
+-- an entry's normalized name, or false when it is its lower-case name (letters, digits and single
+-- spaces: most names, told apart without building strings)
+local function nnameFor(name, lname)
+  if not lname:find("[^%w ]") and not lname:find("  ", 1, true) and lname:byte(1) ~= 32 and lname:byte(-1) ~= 32 then return false end
+  local n = norm(name)
+  return n ~= lname and n or false
+end
 Search.Score = function(name, query)
   local q, nq, words = queryOf(query)
-  return score(lower(name), " " .. norm(name), q, nq, words)
+  local lname = lower(name)
+  return score(lname, nnameFor(name, lname), q, nq, words)
 end
 
+-- The indexes are parallel lists rather than a table per entry (a table with named fields costs
+-- about 370 bytes; 24,000 items and 16,000 NPCs made that 15 MB): ids[i], lnames[i] (lower-case
+-- name), has[i]; nnames[i] (normalized name) only where it differs from lnames[i] (punctuation),
+-- else nil; names[id] only for names the bundled data lacks (recorded, shared). Sorted by lname,
+-- then id.
+-- The sort goes first letter by first letter: a sort can't pause (DB.Pause), and many short ones
+-- take less time than a long one.
+local function byLname(a, b) if a[2] == b[2] then return a[1] < b[1] end return a[2] < b[2] end
+local function sortedIndex(list)
+  local byFirst, firsts, out = {}, {}, {}
+  for _, e in ipairs(list) do
+    local c = e[2]:sub(1, 1)
+    local l = byFirst[c]
+    if not l then l = {} byFirst[c] = l firsts[#firsts + 1] = c end
+    l[#l + 1] = e
+  end
+  table.sort(firsts)
+  for _, c in ipairs(firsts) do
+    ns.DB.Pause()
+    table.sort(byFirst[c], byLname)
+    for _, e in ipairs(byFirst[c]) do out[#out + 1] = e end
+  end
+  return out
+end
+
+-- Counts Search.Invalidate calls: a build in slices (Search.Prepare) that was overtaken by one
+-- started from names that changed since, and is dropped.
+local generation = 0
+
 local function build()
-  index, byName = {}, {}
+  local started = generation
+  local list, extra, names = {}, {}, {}
   local function add(id, name, has)
     local lname = lower(name)
-    index[#index + 1] = { id = id, name = name, lname = lname, pname = " " .. norm(name), has = has }
-    if not byName[lname] or has then byName[lname] = id end
+    list[#list + 1] = { id, lname, has, name }
+    if not names[lname] or has then names[lname] = id end
   end
-  for id, row in pairs(data.items) do add(id, row[1], row[7] ~= nil) end
+  for id, row in pairs(data.items) do add(id, row[1], row[7] ~= nil) ns.DB.Pause() end
   local rec = ns.Recorder and ns.Recorder.IsReady() and ns.Recorder
   if rec then
     for id, ri in pairs(rec.AllItems()) do
-      if not data.items[id] and type(ri[1]) == "string" then add(id, ri[1], true) end
+      if not data.items[id] and type(ri[1]) == "string" then add(id, ri[1], true) extra[id] = ri[1] end
     end
   end
   -- items only other players have recorded (Recorder/Sync.lua)
-  local seen = {}
-  for _, e in ipairs(index) do seen[e.id] = true end
   for id, ri in pairs(ns.DB.PeerItemNames and ns.DB.PeerItemNames() or {}) do
-    if not seen[id] and type(ri[1]) == "string" then add(id, ri[1], true) end
+    if not data.items[id] and not extra[id] and type(ri[1]) == "string" then add(id, ri[1], true) extra[id] = ri[1] end
   end
-  table.sort(index, function(a, b) if a.lname == b.lname then return a.id < b.id end return a.lname < b.lname end)
+  local ix = { ids = {}, lnames = {}, nnames = {}, has = {}, names = extra }
+  for i, e in ipairs(sortedIndex(list)) do
+    ix.ids[i], ix.lnames[i], ix.has[i] = e[1], e[2], e[3]
+    ix.nnames[i] = nnameFor(e[4], e[2]) or nil
+    ns.DB.Pause()
+  end
+  if started == generation then index, byName = ix, names end
+end
+local function itemName(id)
+  local row = data.items[id]
+  return row and row[1] or (index and index.names[id])
 end
 
-function Search.Invalidate() index, byName, npcIndex = nil, nil, nil end
+function Search.Invalidate()
+  index, byName, npcIndex = nil, nil, nil
+  generation = generation + 1
+end
 
 -- For /woogle mem: { { name, entries }, ... } (entries nil: not built yet)
 function Search.MemoryStats()
-  return { { "item search", index and #index }, { "NPC search", npcIndex and #npcIndex } }
+  return { { "item search", index and #index.ids }, { "NPC search", npcIndex and #npcIndex.ids } }
 end
 
 local function nameOf(id)
@@ -84,7 +137,6 @@ end
 
 -- Accepts an item link, an item id, or free text. Returns an array of { id=, name=, score= }.
 function Search.Find(query, limit, pred) -- pred(id): keep only those (before the limit; not ids or links)
-  if not index then build() end
   limit = limit or 20
   local results = {}
   -- "de:<group>": every item in a disenchant group (Disenchanted from rows), unlimited
@@ -110,26 +162,29 @@ function Search.Find(query, limit, pred) -- pred(id): keep only those (before th
   end
   local q, nq, words = queryOf(query)
   if q == "" then return results end
+  if not index then build() end -- (ids and links above don't need it)
   local exact = byName[q]
   if exact and pred and not pred(exact) then exact = nil end
   if exact then results[#results + 1] = { id = exact, name = nameOf(exact), score = 3 } end
   local groups = { [3] = {}, [2] = {}, [1] = {}, [0.5] = {} }
-  for i = 1, #index do
-    local e = index[i]
-    if e.id ~= exact and (not pred or pred(e.id)) then
-      local sc = score(e.lname, e.pname, q, nq, words)
-      if sc then local g = groups[sc] g[#g + 1] = e end
+  local ids, lnames, nnames, has = index.ids, index.lnames, index.nnames, index.has
+  for i = 1, #ids do
+    local id = ids[i]
+    if id ~= exact and (not pred or pred(id)) then
+      local sc = score(lnames[i], nnames[i], q, nq, words)
+      if sc then local g = groups[sc] g[#g + 1] = i end
     end
   end
-  -- Items that actually have sources rank above pure catalog entries.
+  -- Items that actually have sources rank above pure catalog entries (then by name: the index
+  -- order, so the positions sort as they are).
   local function rank(list, score)
     table.sort(list, function(a, b)
-      if a.has ~= b.has then return a.has end
-      return a.lname < b.lname
+      if has[a] ~= has[b] then return has[a] end
+      return a < b
     end)
-    for _, e in ipairs(list) do
+    for _, i in ipairs(list) do
       if #results >= limit then return end
-      results[#results + 1] = { id = e.id, name = e.name, score = score }
+      results[#results + 1] = { id = ids[i], name = itemName(ids[i]), score = score }
     end
   end
   rank(groups[3], 3) -- same normalized name, e.g. "thick shelled clam"
@@ -153,8 +208,8 @@ function Search.Rank(entries, query, limit, better)
     if q == "" then
       groups[5][#groups[5] + 1] = e
     else
-      e.pname = e.pname or (" " .. norm(e.lname))
-      local sc = score(e.lname, e.pname, q, nq, words)
+      if e.nname == nil then e.nname = nnameFor(e.name or e.lname, e.lname) end
+      local sc = score(e.lname, e.nname, q, nq, words)
       if sc then local g = groups[GROUP_OF[sc]] g[#g + 1] = e end
     end
   end
@@ -179,19 +234,35 @@ end
 -- Quest names, ranked like items. Same-name quests (one per faction) stay separate rows.
 -- `faction` ("Alliance"/"Horde") sorts quests the player can take first.
 local questEntries
-function Search.FindQuests(query, limit, faction)
-  local id = tonumber((query or ""):match("^%s*(%d+)%s*$"))
-  if id and data.quests[id] then return { { id = id, name = data.quests[id][1], score = 3 } } end
-  if not questEntries then
-    questEntries = {}
-    for qid, row in pairs(data.quests) do
-      questEntries[#questEntries + 1] = { id = qid, name = row[1], lname = lower(row[1]), pname = " " .. norm(row[1]), level = row[2] or 0, side = row[4] or 0 }
+-- Every search index, to be built again on first use (the window, a few minutes after it closes)
+function Search.InvalidateQuests() questEntries = nil end -- a quest the data doesn't know was recorded
+function Search.ReleaseIndexes() index, byName, npcIndex, questEntries = nil, nil, nil, nil end
+local function buildQuestEntries()
+  local list = {}
+  for qid, row in pairs(data.quests) do
+    local lname = lower(row[1])
+    list[#list + 1] = { id = qid, name = row[1], lname = lname, nname = nnameFor(row[1], lname), level = row[2] or 0, side = row[4] or 0 }
+    ns.DB.Pause()
+  end
+  -- quests only the recorder knows
+  local rec = ns.Recorder and ns.Recorder.IsReady() and ns.Recorder
+  for qid, q in pairs(rec and rec.AllQuests and rec.AllQuests() or {}) do
+    if not data.quests[qid] and q.n then
+      local lname = lower(q.n)
+      list[#list + 1] = { id = qid, name = q.n, lname = lname, nname = nnameFor(q.n, lname), level = q.l or 0, side = 0 }
     end
   end
+  questEntries = list
+end
+function Search.FindQuests(query, limit, faction)
+  local id = tonumber((query or ""):match("^%s*(%d+)%s*$"))
+  local known = id and ns.DB.GetQuest(id)
+  if known then return { { id = id, name = known.name, score = 3 } } end
+  if not questEntries then buildQuestEntries() end
   local mySide = faction == "Alliance" and 1 or faction == "Horde" and 2 or nil
   local entries = {}
   for i, e in ipairs(questEntries) do
-    entries[i] = { id = e.id, name = e.name, lname = e.lname, pname = e.pname, level = e.level, side = e.side }
+    entries[i] = { id = e.id, name = e.name, lname = e.lname, nname = e.nname, level = e.level, side = e.side }
   end
   if (query or ""):gsub("%s", "") == "" then return {} end
   return Search.Rank(entries, query, limit, function(a, b)
@@ -215,24 +286,39 @@ local function isJunkNpc(name)
   for _, p in ipairs(NPC_JUNK) do if name:find(p) then return true end end
   return false
 end
+-- (parallel lists as for items; lsubs[i] / nsubs[i]: the title, lower-case and normalized, only
+-- for NPCs that have one)
 local function buildNpcIndex()
-  npcIndex = {}
+  local started = generation
+  local list, extra = {}, {}
   local function add(id, name, sub)
     if type(name) ~= "string" or name == "" or isJunkNpc(name) then return end
-    local e = { id = id, name = name, lname = lower(name), pname = " " .. norm(name) }
-    if type(sub) == "string" and sub ~= "" then e.lsub, e.psub = lower(sub), " " .. norm(sub) end
-    npcIndex[#npcIndex + 1] = e
+    list[#list + 1] = { id, lower(name), name, type(sub) == "string" and sub ~= "" and sub or nil }
   end
-  for id, row in pairs(data.npcs) do add(id, row[1], row[7]) end
+  for id, row in pairs(data.npcs) do add(id, row[1], row[7]) ns.DB.Pause() end
   local rec = ns.Recorder and ns.Recorder.IsReady() and ns.Recorder
   if rec and rec.AllNpcNames then
-    for id, n in pairs(rec.AllNpcNames()) do if not data.npcs[id] then add(id, n[1]) end end
+    for id, n in pairs(rec.AllNpcNames()) do if not data.npcs[id] then add(id, n[1]) extra[id] = n[1] end end
   end
   local mine = rec and rec.AllNpcNames and rec.AllNpcNames() or {}
   for id, n in pairs(ns.DB.PeerNpcNames and ns.DB.PeerNpcNames() or {}) do
-    if not data.npcs[id] and not mine[id] then add(id, n[1]) end
+    if not data.npcs[id] and not mine[id] then add(id, n[1]) extra[id] = n[1] end
   end
-  table.sort(npcIndex, function(a, b) if a.lname == b.lname then return a.id < b.id end return a.lname < b.lname end)
+  local ix = { ids = {}, lnames = {}, nnames = {}, lsubs = {}, nsubs = {}, names = extra }
+  for i, e in ipairs(sortedIndex(list)) do
+    ix.ids[i], ix.lnames[i] = e[1], e[2]
+    ix.nnames[i] = nnameFor(e[3], e[2]) or nil
+    if e[4] then
+      local lsub = lower(e[4])
+      ix.lsubs[i], ix.nsubs[i] = lsub, nnameFor(e[4], lsub) or nil
+    end
+    ns.DB.Pause()
+  end
+  if started == generation then npcIndex = ix end
+end
+local function npcName(id)
+  local row = data.npcs[id]
+  return row and row[1] or (npcIndex and npcIndex.names[id])
 end
 
 -- NPC search: name (3/2/1/0.5 as for items), else the title ("mage trainer" finds trainers by
@@ -240,7 +326,6 @@ end
 -- `pred(id)` filters; with an empty query, every NPC passing `pred` is listed (none without one).
 -- Returns { {id=, name=, score=}, ... } by score, then name.
 function Search.FindNpcs(query, limit, pred)
-  if not npcIndex then buildNpcIndex() end
   query = query or ""
   local results = {}
   local function nameOfNpc(id) local n = ns.DB.GetNpc(id) return n and n.name end
@@ -259,23 +344,26 @@ function Search.FindNpcs(query, limit, pred)
     return results
   end
   local q, nq, words = queryOf(query)
+  if not npcIndex then buildNpcIndex() end
+  local ix = npcIndex
+  local ids, lnames, nnames, lsubs, nsubs = ix.ids, ix.lnames, ix.nnames, ix.lsubs, ix.nsubs
   if q == "" then
     if not pred then return results end
-    for _, e in ipairs(npcIndex) do if pred(e.id) then results[#results + 1] = { id = e.id, name = e.name, score = 0 } end end
+    for i = 1, #ids do if pred(ids[i]) then results[#results + 1] = { id = ids[i], name = npcName(ids[i]), score = 0 } end end
     return results
   end
   local groups = { [3] = {}, [2] = {}, [1] = {}, [0.5] = {}, [0.25] = {} }
-  for _, e in ipairs(npcIndex) do
-    if not pred or pred(e.id) then
-      local sc = score(e.lname, e.pname, q, nq, words)
-      if not sc and e.lsub and score(e.lsub, e.psub, q, nq, words) then sc = 0.25 end
-      if sc then local g = groups[sc] g[#g + 1] = e end
+  for i = 1, #ids do
+    if not pred or pred(ids[i]) then
+      local sc = score(lnames[i], nnames[i], q, nq, words)
+      if not sc and lsubs[i] and score(lsubs[i], nsubs[i], q, nq, words) then sc = 0.25 end
+      if sc then local g = groups[sc] g[#g + 1] = i end
     end
   end
   for _, sc in ipairs({ 3, 2, 1, 0.5, 0.25 }) do
-    for _, e in ipairs(groups[sc]) do -- the index is sorted by name already
+    for _, i in ipairs(groups[sc]) do -- the index is sorted by name already
       if limit and #results >= limit then return results end
-      results[#results + 1] = { id = e.id, name = e.name, score = sc }
+      results[#results + 1] = { id = ids[i], name = npcName(ids[i]), score = sc }
     end
   end
   return results
@@ -287,13 +375,11 @@ local function rankEntries(entries, query, limit, pred, better)
   local id = tonumber((query or ""):match("^%s*(%d+)%s*$"))
   local rows = {}
   for _, e in ipairs(entries) do
-    if not pred or pred(e) then
-      if id then
-        if e.id == id then return { { id = e.id, name = e.name, score = 3, entry = e } } end
-      else
-        e.pname = e.pname or (" " .. norm(e.name)) -- cached on the shared entry: the name never changes
-        rows[#rows + 1] = { id = e.id, name = e.name, lname = e.lname, pname = e.pname, entry = e }
-      end
+    if id then -- (an id finds it whatever the filters)
+      if e.id == id then return { { id = e.id, name = e.name, score = 3, entry = e } } end
+    elseif not pred or pred(e) then
+      if e.nname == nil then e.nname = nnameFor(e.name, e.lname) end -- cached on the shared entry: the name never changes
+      rows[#rows + 1] = { id = e.id, name = e.name, lname = e.lname, nname = e.nname, entry = e }
     end
   end
   if id then return {} end
@@ -301,9 +387,10 @@ local function rankEntries(entries, query, limit, pred, better)
 end
 
 -- Objects: chests, herbs, veins and quest objects (DB.GetObjects). `kind` filters ("chest", "herb",
--- "mining", "quest"; nil or "all" for every kind).
-function Search.FindObjects(query, limit, kind)
-  local pred = kind and kind ~= "all" and function(e) return e.kind == kind end or nil
+-- "mining", "quest"; nil or "all" for every kind), `pred(entry)` further.
+function Search.FindObjects(query, limit, kind, pred)
+  local more = pred
+  if kind and kind ~= "all" then pred = function(e) return e.kind == kind and (not more or more(e)) end end
   return rankEntries(ns.DB.GetObjects(), query, limit, pred)
 end
 
@@ -320,7 +407,37 @@ end
 
 function Search.Count()
   if not index then build() end
-  return #index
+  return #index.ids
+end
+
+-- Building everything Search.All reads takes most of a second the first time (and again after the
+-- indexes were released or invalidated). Search.Prepare(done) builds what is missing a slice per
+-- frame (DB.RunInSlices), so the game doesn't freeze, then calls done(); at once when nothing is
+-- missing (returns true). Asked again while it runs, only the last `done` is called; without
+-- `done` it just gets ready. Search.All itself never waits: it builds what is missing on the spot.
+function Search.Ready()
+  return index ~= nil and npcIndex ~= nil and questEntries ~= nil and ns.DB.SearchIndexesReady()
+end
+local preparing, whenReady
+function Search.Prepare(done)
+  if Search.Ready() then
+    if done then done() end
+    return true
+  end
+  whenReady = done or whenReady
+  if preparing then return false end
+  preparing = true
+  ns.DB.RunInSlices(function()
+    if not index then build() end
+    if not npcIndex then buildNpcIndex() end
+    if not questEntries then buildQuestEntries() end
+    ns.DB.BuildSearchIndexes()
+  end, function()
+    local f = whenReady
+    preparing, whenReady = nil, nil
+    if f then f() end
+  end)
+  return false
 end
 
 -- Everything at once (the window's All page, /woogle <text>): items, quests, NPCs, spells, objects,
@@ -349,7 +466,8 @@ function Search.All(query, opts)
   local questLink = q:match("|Hquest:(%d+)") or q:match("^quest:(%d+)$")
   if questLink then
     local id = tonumber(questLink)
-    if data.quests[id] then put("quest", { { id = id, name = data.quests[id][1], score = 3 } }) end
+    local q = ns.DB.GetQuest(id)
+    if q then put("quest", { { id = id, name = q.name, score = 3 } }) end
   elseif q:find("|Hitem:") then
     put("item", Search.Find(q, 1))
   elseif q:find("|Hspell:") then

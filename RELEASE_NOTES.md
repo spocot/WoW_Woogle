@@ -1,73 +1,44 @@
-Everything new since 0.13.0: Woogle is now a search engine for all of WoW: Forever. Four new ways in (All search, Objects, Spells, Factions), filters on every list, a quest graph, themes, and much more of Forever's own content.
+Everything new since 0.14.0: a new look and filters in every view, My Data for everything you record, quests you can do now, dungeon bosses, world events, item sets and mob abilities, much more of WoW: Forever's own data, and a short setup and What's new page so you can find it all.
 
-**Search everything (new)**
+**Getting started (new)**
 
-- The **All** button (or `/woogle <text>`) searches items, quests, NPCs, spells, objects, zones, factions and your lists at once: the best matches first, then a section per kind with **Show all**. Back returns to the results.
-- **I'm Feeling Lucky** (or `/woogle lucky <text>`) opens the top result straight away.
+- The first time you log in with Woogle, a short **setup** shows what it does, lets you pick the main options (tooltips, recording, the window) and lists the commands. `/woogle welcome` opens it again.
+- After an update, a small popup says **what's new**; the window's **What's new** page (`/woogle news`) has every version's changes. An option turns the popup off.
+- Every option is now in the window too: the gear icon opens the same options as Options > AddOns > Woogle.
 
-**Objects and Spells (new views)**
+**A new look**
 
-- **Objects**: every chest, container, herb, mining vein and quest object, by kind and nearest first, with what it contains (and your own rates), where it spawns and its quests. `/woogle object [name]`.
-- **Spells**: every trainer spell and profession recipe, by class or profession in learning order, with the trainers who teach it (cost, distance), what a recipe makes and needs, and the quests that teach it. `/woogle spell [name]`.
-- Items, NPCs, objects, quests and recipes new in Forever are marked **New**; Season of Discovery recipes, and the items only they make, **SoD**. **Hide SoD** leaves those out.
-
-**Factions and reputation (new)**
-
-- The **Factions** view (`/woogle rep [faction]`): every faction with your standing, the **mobs** that give reputation per kill (and where it stops counting), the **quests** that reward it, and its **rewards**: every item a standing lets you buy or use, from Friendly to Exalted, with the vendor and price, the ones you can already get ticked.
-- Mob tooltips show what a kill gives ("+5 Timbermaw Hold, up to Honored").
-- Many of Forever's own factions only gate their rewards at the vendor, so no open data had them. Woogle now includes AllTheThings' Forever vendor data (MIT licensed, with thanks): Barkskin Burrow's quartermaster and her rewards, for example, with costs such as "15 Deadwood Tribal Beads". Woogle also records the "Requires ... - Honored" line from vendor tooltips you see, for anything still missing.
-- Sold by shows costs in items and currencies (badges, tickets, beads), not just gold.
-- An item's page says which standing it needs.
-
-**Items**
-
-- **Filters**: slot or weapon type (Neck, Two-handed, Wands, Daggers...), armor type, how to get it (dropped, world drop, vendor, quest, crafted, chests and nodes, fished, containers, disenchanting), minimum quality, **My level** and **My class**. Pick a slot or a source with nothing typed to list every such item, highest level first: every wand you can buy and use right now, say. **Clear** turns them off.
-- **Everyday mobs first**: a rare or a named mob with one or two spawn points no longer tops Dropped by and tooltips with its 100%; it sorts as a tenth of its chance, and one-spawn mobs say so. An option turns it off.
-- A recipe's tooltip in Created By says where to get the recipe itself (vendors, drops, quests).
+- Icons down the left of the window switch views (hover one for its name); the window is laid out anew, and the Classic theme is calmer.
+- Every view has a **Filters** button: each filter you turn on shows as a tag you can click away, or **Clear** for all. With nothing selected, a view lists what you looked up last.
+- **Ctrl-click** an item in Woogle to try it on in the dressing room, as in your bags; Shift-click still links it.
 
 **Quests**
 
-- **Graph** (the button by a quest's name): every quest linked to it in one browsable graph, with what you have done, what is in your log and what is still locked. Drag, zoom, hover, filter by faction and class, hide completed.
-- **My quest log** can be grouped by the game's headers, by turn-in zone or by objective zone.
-- All quests have a **kind**: **My class quests** (demons, forms, class weapons...), dungeon, raid, group, repeatable; with nothing typed, every quest of that kind for your faction, lowest level first.
-- Click a quest's header to pin the whole quest on the map: start, objectives (and the best source of items it asks for) and turn-in.
-- Alliance-only and Horde-only quests carry a blue **A** or red **H** in every quest list.
+- **Available now**: the quests you can take, by level, race, class, reputation and the quests before them.
+- Filters for rewards you can use, quests that give reputation with a faction, a level window and quest kinds (class, dungeon, raid, group, repeatable...).
+- **Experience** for each quest, rounded as the game does, and a sort by experience.
+- Quests new in WoW: Forever are recorded as their giver shows them: rewards, giver, turn-in and experience.
 
-**NPCs**
+**My Data (was My Loot)**
 
-- Pick **Trainers** by class or profession (Tailoring trainers, Mage trainers...), **Elites**, **Rares** or **Mobs at my level**, nearest first; **Hide other faction**.
-- About 100 trainers new in Forever (Shen'dar Village and others) now count as trainers; their Trains tab links to their class's or profession's spells.
-- An NPC's Quests tab lists the quests that have you kill it.
+- Everything Woogle records, in one place: mobs you looted with your own rates, vendors, quests you read, and every NPC and item you came across, newest first. Pages for items and quests; **Forget this** removes one.
+- `/woogle export` copies your recordings (no character names) into the **Woogle Export** addon that comes with Woogle, so you can send them in for Woogle's own data. Once two players agree, their data takes over from the other sources; drop rates add up everyone's corpses.
 
-**Zones**
+**More to look up**
 
-- **Subzones** (Goldshire, The Crossroads, Northshire Valley...) are pages of their own, with the quests, mobs, NPCs and nodes inside them, and come up in searches.
+- **Zones**: a dungeon or raid's **bosses** in fight order with their loot, the level to enter and any key; every zone's notable **drops**.
+- **Events** (new view, `/woogle events`): every world event, on now first, when it's on (from the game's calendar) and its NPCs, quests and items.
+- **Item sets**: a set's pieces, where each comes from, which you have, and its bonuses.
+- **NPCs**: creature type, respawn time, **abilities** and immunities (also on mob tooltips), and **services**: filters for repairs, flight masters, innkeepers, bankers, auctioneers, stable masters and more.
+- **Spells**: not learned yet, learnable now, already learned.
 
-**Lists**
+**Data**
 
-- Lists hold objects and spells too.
-- **Track while playing**: a small movable frame shows your tracked lists as you play (item counts, quest status, distances, learned spells).
-- **Show on map** pins everything a list needs at once.
-- **Share...** turns a list into text a friend can **Import**.
+- About 1,300 more WoW: Forever items and 700 quest rewards Forever added, from AllTheThings; the newest client, QuestieDB and AllTheThings data.
+- Each vendor's own price and reputation where they differ (a faction's Alliance and Horde quartermasters).
 
-**My Loot**
+**Fixes and speed**
 
-- **Min** hides sources with too few corpses to trust (5 to 50).
-
-**Look and feel**
-
-- **Themes**: Classic, Dark, Alliance, Horde, Arcane, or a custom one with your own colours; the font, its size and how see-through the window is; the game's controls or flat ones in the theme's colours.
-- Map pins sit above quest markers, ripple when they appear, and subzones get a star.
-- `/woogle help` lists every command, one per line.
-- `/woogle mem` shows Woogle's memory use; its caches are emptied a minute after you close the window.
-
-**Sharing with other players (beta)**
-
-- Vendor visits now share the reputation an item needs. Players on this version fetch each other's data once more after updating; older versions keep working alongside.
-- Sharing is still new and may be unstable. If you run into problems, turn off **Share my recorded data** and **Use other players' data** in the options.
-
-**Fixes**
-
-- My Loot's and the NPC list's counts no longer run under the buttons beside them.
-
-Data: WoW: Forever client build 1.60.1.71346, CMaNGOS classic-db, QuestieDB's latest Forever corrections (13 Dec: 16 more Forever quests, more NPCs and objects, corrected quest rewards), and AllTheThings 5.5.5's Forever vendor data.
+- The first search no longer stalls the game: Woogle gets ready over a few frames ("Searching...").
+- Less memory: indexes are smaller and let go while the window is closed; `/woogle mem` says how much Woogle uses and `/woogle mem full` frees its data until you open it again.
+- Forget all (other players' data) asks first; quest rewards Woogle didn't know keep their names.

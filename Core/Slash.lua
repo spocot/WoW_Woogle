@@ -11,7 +11,7 @@
 -- /woogle tracker                               shows or hides the list tracker (UI/Tracker.lua)
 -- /woogle add <item or quest link, item id or name>  puts it on your active list
 -- /woogle stats                               data counts
--- /woogle mem [clear]                         memory use, caches and indexes (clear: empty the caches)
+-- /woogle mem [full | clear]                  memory use, caches and indexes (full: collect garbage first; clear: empty them too)
 local ADDON, ns = ...
 local DB, Search = ns.DB, ns.Search
 
@@ -77,7 +77,7 @@ local function recorderCommand(args)
     s.enabled and "|cff33ff99on|r" or "|cffff5555off|r", s.corpses or 0, s.npcs or 0, s.objects or 0, s.items or 0))
   msg(string.format("  %d mobs and %d items not in the bundled data. Your rate replaces the Classic one after %d corpses.",
     s.newNpcs or 0, s.newItems or 0, R.MIN_SAMPLES))
-  msg(string.format("  %d vendors visited, %d items on sale recorded.", s.vendors or 0, s.vendorItems or 0))
+  msg(string.format("  %d vendors visited, %d items on sale recorded; %d Forever quests seen.", s.vendors or 0, s.vendorItems or 0, s.quests or 0))
   if (s.catches or 0) > 0 then msg(string.format("  %d fishing catches in %d zones.", s.catches, s.fishingZones or 0)) end
   local disc = {}
   for reaction, k in pairs(R.Discounts and R.Discounts() or {}) do
@@ -254,6 +254,7 @@ local function showQuest(id)
     else name = (ns.data.factions[o.id] or ("faction " .. o.id)) .. " reputation" end
     msg(string.format("  - %s%s", name or (o.kind .. " " .. o.id), (o.count or 0) > 0 and (" x" .. o.count) or ""))
   end
+  if q.xp then msg("  Experience: " .. q.xp) end
   if #q.rewards > 0 then
     local parts = {}
     for _, r in ipairs(q.rewards) do
@@ -303,9 +304,12 @@ local function addCommand(arg)
   msg(string.format(added and "added %s to %s" or "%s is already on %s", thing.name, l.name))
 end
 
--- /woogle mem [clear]: Woogle's memory now and after a full garbage collection (what is really in
--- use; the rest was garbage waiting to be collected), the decode caches and indexes built so far;
--- "clear" empties the caches first (DB.ClearCaches), as closing the window does after a while.
+-- /woogle mem [full | clear]: Woogle's memory, the decode caches and indexes built so far.
+-- Plain: the figure now, garbage the game has yet to collect included. "full" runs a full garbage
+-- collection first and shows what is really in use; that covers every addon and freezes the game
+-- for a moment, so only when asked. "clear" empties the caches and releases the indexes
+-- (DB.ReleaseIndexes, Search.ReleaseIndexes), as closing the window does after a few minutes,
+-- then does the same.
 local function addonMemory()
   local update = UpdateAddOnMemoryUsage or (C_AddOns and C_AddOns.UpdateAddOnMemoryUsage)
   local get = GetAddOnMemoryUsage or (C_AddOns and C_AddOns.GetAddOnMemoryUsage)
@@ -325,16 +329,26 @@ local function statLine(list)
 end
 local function memCommand(arg)
   local before, who = addonMemory()
-  if arg == "clear" then DB.ClearCaches() end
-  pcall(collectgarbage, "collect")
-  local after = addonMemory()
-  msg(string.format("%s memory %s, %s after a full garbage collection%s", who, fmtMB(before), fmtMB(after),
-    arg == "clear" and " (caches emptied first)" or ""))
+  if arg == "clear" then DB.ReleaseIndexes() Search.ReleaseIndexes() ns.MyData.Release() end
+  if arg == "clear" or arg == "full" then
+    pcall(collectgarbage, "collect")
+    msg(string.format("%s: %s in use (%s before %s)", who, fmtMB((addonMemory())), fmtMB(before),
+      arg == "clear" and "freeing what it had loaded" or "clearing out leftovers"))
+  else
+    msg(string.format("%s: %s in use, counting leftovers the game hasn't cleared out yet", who, fmtMB(before)))
+  end
   local caches, indexes = DB.MemoryStats()
   for _, s in ipairs(Search.MemoryStats()) do indexes[#indexes + 1] = s end
   msg("caches (entries): " .. statLine(caches))
   msg("indexes built: " .. statLine(indexes))
-  if arg ~= "clear" then msg("/woogle mem clear empties the caches (closing the window does that after a minute)") end
+  local cleanup = ns.UI and ns.UI.CleanupStatus and ns.UI.CleanupStatus() -- when it happens by itself
+  if cleanup then msg(cleanup) end
+  -- what the other forms do, a line each
+  if arg == "" then msg("|cffffd100/woogle mem full|r: clears out the leftovers first, to show what Woogle really needs") end
+  if arg ~= "clear" then
+    msg("|cffffd100/woogle mem clear|r: also frees the data Woogle has loaded; it loads again when you next need it")
+    msg("The game pauses for a moment. Your recorded data and settings are never touched.")
+  end
 end
 
 -- /woogle help: one line per command, in groups; the command in gold, what it does in white
@@ -353,7 +367,11 @@ local HELP = {
     { "/woogle object [name]", "Objects: chests, herbs, veins" },
     { "/woogle spell [name]", "Spells: trainer spells and recipes" },
     { "/woogle rep [faction]", "Factions: where to gain reputation" },
-    { "/woogle loot [mob]", "My Loot" },
+    { "/woogle events [name]", "World events: what's on now and next, and what each brings" },
+    { "/woogle export", "copy what you recorded into the Woogle Export addon's file, to send in" },
+    { "/woogle news", "what changed in each version (the window's What's new page)" },
+    { "/woogle welcome", "the first-time setup again: what Woogle does, a few choices, commands" },
+    { "/woogle data [name]", "My Data: everything you have recorded (also /woogle loot)" },
     { "/woogle lists [name]", "your lists" },
   } },
   { "Lists", {
@@ -367,7 +385,7 @@ local HELP = {
     { "/woogle recorder [on or off]", "loot and vendor recorder status, or turn it on or off" },
     { "/woogle sync", "what other players shared (sync forget <name>: remove one)" },
     { "/woogle stats", "data counts" },
-    { "/woogle mem [clear]", "memory use (clear: free the caches)" },
+    { "/woogle mem [full | clear]", "memory use (full: leftovers cleared out first, clear: also free what is loaded)" },
   } },
 }
 local function showHelp()
@@ -469,6 +487,23 @@ local function handler(input)
     if ns.UI and ns.UI.OpenFactions then ns.UI.OpenFactions(repQuery) else msg("the window is not available") end
     return
   end
+  if input == "welcome" or input == "setup" then
+    if ns.Welcome and ns.Welcome.Open then ns.Welcome.Open() else msg("the setup is not available") end
+    return
+  end
+  if input == "news" or input == "whatsnew" or input == "changes" then
+    if ns.UI and ns.UI.OpenPage then ns.UI.OpenPage("news") else msg("the window is not available") end
+    return
+  end
+  if input == "export" then
+    if ns.Export then ns.Export.Run() end
+    return
+  end
+  local eventQuery = (input == "events" or input == "event") and "" or input:match("^events?%s+(.+)$")
+  if eventQuery then
+    if ns.UI and ns.UI.OpenEvents then ns.UI.OpenEvents(eventQuery) else msg("the window is not available") end
+    return
+  end
   local addArg = input:match("^add%s+(.+)$")
   if addArg then addCommand(addArg) return end
   local listsQuery = (input == "list" or input == "lists") and "" or input:match("^lists?%s+(.+)$")
@@ -481,7 +516,7 @@ local function handler(input)
     if ns.UI and ns.UI.OpenNpcs then ns.UI.OpenNpcs(npcQuery) else msg("the window is not available") end
     return
   end
-  local lootQuery = input:match("^loot%s*(.*)$")
+  local lootQuery = input:match("^loot%s*(.*)$") or input:match("^data%s+(.*)$") or (input == "data" and "") or nil
   if lootQuery then
     if ns.UI then ns.UI.OpenLoot(lootQuery) else msg("the window is not available") end
     return
@@ -495,7 +530,7 @@ local function handler(input)
     return
   end
   local memArg = input:match("^mem%s*(.*)$")
-  if memArg and (memArg == "" or memArg == "clear") then memCommand(memArg) return end
+  if memArg and (memArg == "" or memArg == "full" or memArg == "clear") then memCommand(memArg) return end
   local recArgs = input:match("^recorder%s*(.*)$")
   if recArgs then
     recorderCommand((recArgs:gsub("%s+$", "")))
@@ -518,7 +553,7 @@ local function handler(input)
   if input == "stats" then
     local c, m = DB.Stats()
     msg(string.format("data build %s (Forever %s): %d items, %d with drop sources, %d NPCs (%d with spawns), %d objects",
-      m.generated or "?", m.foreverBuild or "?", c.items or 0, c.itemsWithAnySource or 0, c.npcs or 0, c.npcWithSpawns or 0, c.objects or 0))
+      DB.BuiltDate(true), m.foreverBuild or "?", c.items or 0, c.itemsWithAnySource or 0, c.npcs or 0, c.npcWithSpawns or 0, c.objects or 0))
     return
   end
   local results = Search.Find(input, 8)

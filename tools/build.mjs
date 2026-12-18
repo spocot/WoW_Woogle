@@ -42,11 +42,20 @@ const itemTemplate = table("item_template");
 const gameobjectTemplate = table("gameobject_template");
 const creatureSpawns = table("creature");
 const creatureSpawnEntry = table("creature_spawn_entry");
+const areatriggerTeleport = table("areatrigger_teleport"); // what an instance needs to enter
 
 function readLuaBlock(file, varName) {
   const blocks = extractLuaStringBlocks(fs.readFileSync(inputPath(file), "utf8"));
   if (!blocks[varName]) throw new Error(`${file}: block ${varName} not found (have ${Object.keys(blocks).join(", ")})`);
   return parseLua(blocks[varName]);
+}
+// Where the sources disagree (idea 64): a count per kind and a few examples, in the build summary
+// (build-summary.json "disagreements"); validate.mjs prints the counts. Nothing here changes data.
+const disagreements = {};
+function disagree(kind, example) {
+  const d = (disagreements[kind] ||= { count: 0, examples: [] });
+  d.count++;
+  if (d.examples.length < 8) d.examples.push(example);
 }
 // QuestieDB quests/NPCs/objects with Forever corrections applied (corrections.mjs)
 const corrected = JSON.parse(fs.readFileSync(path.join(CACHE, "corrected.json"), "utf8"));
@@ -354,6 +363,25 @@ for (const r of itemTemplate.rows) {
   classicOnlyItems++;
 }
 
+// Forever items the client's ItemSparse doesn't have (added since by hotfix, so not in its DB2 files)
+// but AllTheThings lists in the game and QuestieDB names: name and levels from QuestieDB, class,
+// subclass and slot from the client's Item table. Neither says the quality: left out (nil), the addon
+// asks the game (DB.GetItem).
+let attNewItems = 0;
+{
+  const h2 = itemDb2.header;
+  const jId = csvIndex(h2, "ID"), jCls = csvIndex(h2, "ClassID"), jSub = csvIndex(h2, "SubclassID"), jInv = csvIndex(h2, "InventoryType");
+  const client = new Map(itemDb2.rows.map((r) => [Number(r[jId]), r]));
+  for (const id of att.listed || []) {
+    const qi = corrected.item.rows[id], r = client.get(id);
+    if (items.has(id) || !r || !qi || typeof qi.name !== "string" || !qi.name || /\(DNT\)|\(DND\)|\bTEST\b|\bTest\b/.test(qi.name)) continue;
+    items.set(id, { name: qi.name, q: null, cls: Number(r[jCls]) || 0, sub: Number(r[jSub]) || 0, ilvl: Number(qi.itemLevel) || 0,
+                    rlvl: Number(qi.requiredLevel) || 0, forever: true, inv: Number(r[jInv]) || 0, classes: null, repFaction: 0, repRank: 0,
+                    fromAtt: true });
+    attNewItems++;
+  }
+}
+
 // ---------------------------------------------------------------- recipes (Forever client DB2 + CMaNGOS learn-at)
 // Profession skill lines; class/spec lines, SoD engraving, companions and test lines are excluded.
 const PROFESSIONS = new Set([171, 164, 333, 202, 165, 197, 186, 185, 129, 40, 356, 182, 393]);
@@ -491,6 +519,7 @@ const itemQuests = new Map(); // itemId -> { reward: Set, needed: Set, starts: S
 const npcQuests = new Map();  // npcId -> { starts: Set, ends: Set }
 const objQuests = new Map();  // objectId -> { starts: Set, ends: Set }
 const factionNames = new Map();
+const allFactionNames = new Map(); // every faction the client has (players' recorded requirements)
 const npcKillRep = new Map(); // npcId -> "factionId:value:maxStanding[:a|h];..." (NPC field 15)
 const repRewards = new Map(); // factionId -> [{ id: itemId, rank: standing needed }] (Factions.lua RR[])
 let questStats = {};
@@ -500,6 +529,7 @@ let questStats = {};
   const areaNames = new Map(area.rows.map((r) => [Number(r[area.ix("ID")]), r[area.ix("AreaName_lang")]]));
   const sortNames = new Map(sort.rows.map((r) => [Number(r[sort.ix("ID")]), r[sort.ix("SortName_lang")]]));
   const allFactions = new Map(fac.rows.map((r) => [Number(r[fac.ix("ID")]), r[fac.ix("Name_lang")]]));
+  for (const [k, v] of allFactions) allFactionNames.set(k, v);
   const qt = table("quest_template");
   const tpl = new Map(qt.rows.map((r) => [qt.col(r, "entry"), r]));
   const ALLIANCE = BigInt(corrected.raceMasks.alliance), HORDE = BigInt(corrected.raceMasks.horde);
@@ -514,6 +544,12 @@ let questStats = {};
   // Temple of Ahn'Qiraj, Naxxramas. Other instance areas in dungeons.lua are dungeons.
   const RAID_AREAS = new Set([2717, 2677, 2159, 1977, 3429, 3428, 3456]);
   const kindStats = { dungeon: 0, raid: 0, group: 0, repeatable: 0, fromZone: 0 };
+  let withXp = 0, withLimits = 0;
+  // CMaNGOS slips: one of the four Atiesh quests (9257, 9269-9271) has ten times the others' value
+  const XP_FIXES = new Map([[9257, 14300]]);
+  // race ids by their bit in QuestieDB's masks (its enum/expansions.lua, raceMaskById: 95 and 96 are
+  // Forever's Skyborne, Alliance and Horde)
+  const RACES = [[1, 1n], [2, 2n], [3, 4n], [4, 8n], [5, 16n], [6, 32n], [7, 64n], [8, 128n], [95, 1n << 32n], [96, 1n << 33n]];
 
   for (const [idStr, q] of Object.entries(corrected.quest.rows)) {
     if (!q.name) continue;
@@ -527,6 +563,27 @@ let questStats = {};
       const a = (mask & ALLIANCE) !== 0n, h = (mask & HORDE) !== 0n;
       side = a && !h ? 1 : h && !a ? 2 : 0;
     }
+    // who can take it beyond faction, level and class (Data/QuestLimits.lua), "kind:value;...":
+    // r races (only when not a whole faction), x quests that rule it out once done or in your log,
+    // m / M reputation needed / no longer offered at (faction:points, 0 = Neutral), l highest level,
+    // s spell you must know (negative: must not know)
+    const limits = [];
+    {
+      const a = mask & ALLIANCE, h = mask & HORDE;
+      if (mask !== 0n && !((a === 0n || a === ALLIANCE) && (h === 0n || h === HORDE))) {
+        const races = RACES.filter(([, bit]) => (mask & bit) !== 0n).map(([r]) => r);
+        if (races.length) limits.push("r:" + races.join(","));
+      }
+      const not = new Set([...ids(q.exclusiveTo), ...(q.disabledByQuest ? [q.disabledByQuest] : [])]);
+      not.delete(id);
+      if (not.size) limits.push("x:" + [...not].sort((p, r) => p - r).join(","));
+      const minRep = seq(q.requiredMinRep), maxRep = seq(q.requiredMaxRep);
+      if (typeof minRep[0] === "number") limits.push(`m:${minRep[0]}:${minRep[1] || 0}`);
+      if (typeof maxRep[0] === "number") limits.push(`M:${maxRep[0]}:${maxRep[1] || 0}`);
+      if (q.requiredMaxLevel) limits.push("l:" + q.requiredMaxLevel);
+      if (typeof q.requiredSpell === "number" && q.requiredSpell !== 0) limits.push("s:" + q.requiredSpell);
+    }
+    if (limits.length) withLimits++;
     // zone: >0 AreaTable id, <0 QuestSort category
     let zoneName = null, zoneUi = null;
     const z = q.zoneOrSort || 0;
@@ -588,8 +645,12 @@ let questStats = {};
     }
     if (parts.length) withObjectives++;
     // rewards: CMaNGOS (Classic quests only)
-    let rewards = null, money = 0, spell = 0;
+    let rewards = null, money = 0, spell = 0, xp = 0;
     if (t) {
+      // experience: CMaNGOS has the copper paid instead at the level cap, 0.6 for each point (Classic,
+      // quests up to level 60; its Quest::XPValue). The full amount, at up to 5 levels above the quest.
+      const capMoney = qt.col(t, "RewMoneyMaxLevel") || 0;
+      if (capMoney > 0 && (qt.col(t, "QuestLevel") || 0) > 0) { xp = XP_FIXES.get(id) || Math.ceil(capMoney / 0.6 - 1e-6); withXp++; }
       const rw = [];
       for (const i of [1, 2, 3, 4]) { const it = qt.col(t, "RewItemId" + i); if (it) { rw.push(`i:${it}:${qt.col(t, "RewItemCount" + i) || 1}`); add(itemQuests, it, "reward", id); } }
       for (const i of [1, 2, 3, 4, 5, 6]) { const it = qt.col(t, "RewChoiceItemId" + i); if (it) { rw.push(`c:${it}:${qt.col(t, "RewChoiceItemCount" + i) || 1}`); add(itemQuests, it, "reward", id); } }
@@ -617,10 +678,10 @@ let questStats = {};
       next: q.nextQuestInChain || 0, rewards, money, rep: repRewards, origin,
       flags: ((q.specialFlags || 0) & 1) | kind, sourceItem: q.sourceItemId || 0,
       skill: typeof skill[0] === "number" ? `${skill[0]}:${skill[1] || 0}` : null,
-      breadcrumbFor: q.breadcrumbForQuestId || 0, spell, classic: !!t,
+      breadcrumbFor: q.breadcrumbForQuestId || 0, spell, classic: !!t, xp, limits: limits.join(";") || null,
     });
   }
-  questStats = { quests: quests.size, questsForeverNew: foreverNew, questsWithObjectives: withObjectives, questsWithRewards: withRewards, questKinds: kindStats };
+  questStats = { quests: quests.size, questsForeverNew: foreverNew, questsWithObjectives: withObjectives, questsWithRewards: withRewards, questsWithXp: withXp, questsLimited: withLimits, questKinds: kindStats };
 
   // Reputation per kill (CMaNGOS creature_onkill_reputation): NPC field 15
   // "factionId:value:maxStanding[:a|h];..." (maxStanding 0 Hated .. 7 Exalted: no gain once you
@@ -644,16 +705,25 @@ let questStats = {};
   // Hated .. 7 Exalted). Per faction, lowest standing first, then by item id.
   // AllTheThings' requirements fill items the client data has none for (vendor-gated Forever
   // rewards such as Barkskin Satchel)
+  // rewards such as Barkskin Satchel). An item one vendor sells for one faction's standing and
+  // another for another's (a Forever faction's Alliance and Horde halves) is a reward of each.
+  const otherReps = new Map(); // itemId -> Map(factionId -> rank)
   for (const v of Object.values(att.vendors)) {
     for (const [itemStr, e] of Object.entries(v.items)) {
       const it = items.get(Number(itemStr));
-      if (it && !it.repFaction && e.rep) { it.repFaction = e.rep[0]; it.repRank = e.rep[1]; }
+      if (!it || !e.rep) continue;
+      if (!it.repFaction) { it.repFaction = e.rep[0]; it.repRank = e.rep[1]; }
+      else if (it.repFaction !== e.rep[0]) (otherReps.get(Number(itemStr)) || otherReps.set(Number(itemStr), new Map()).get(Number(itemStr))).set(e.rep[0], e.rep[1]);
+      if (it.repFaction === e.rep[0] && it.repRank !== e.rep[1]) disagree("repRank", `item ${itemStr}: standing ${it.repRank} (client) or ${e.rep[1]} (ATT)`);
     }
   }
   for (const [id, it] of items) {
-    if (!it.repFaction || !allFactions.has(it.repFaction)) continue;
-    factionNames.set(it.repFaction, allFactions.get(it.repFaction));
-    (repRewards.get(it.repFaction) || repRewards.set(it.repFaction, []).get(it.repFaction)).push({ id, rank: it.repRank });
+    const reps = [[it.repFaction, it.repRank], ...(otherReps.get(id) || [])];
+    for (const [fid, rank] of reps) {
+      if (!fid || !allFactions.has(fid)) continue;
+      factionNames.set(fid, allFactions.get(fid));
+      (repRewards.get(fid) || repRewards.set(fid, []).get(fid)).push({ id, rank });
+    }
   }
   for (const list of repRewards.values()) list.sort((a, b) => a.rank - b.rank || a.id - b.id);
   questStats.repRewardItems = [...repRewards.values()].reduce((n, l) => n + l.length, 0);
@@ -837,7 +907,9 @@ let questieStats = {};
       s().objs.push({ id: obj, p: 0, unknown: true });
       objPairs++;
     }
-    for (const npc of ids(r.vendors)) {
+    // (not for items only ATT puts in the game: QuestieDB lists the givers of some quest rewards as their
+    // vendors, and there is no price; ATT's own vendors are added below)
+    for (const npc of items.get(id).fromAtt ? [] : ids(r.vendors)) {
       if (!npcs.has(npc) || (!newItem && classicNpc.has(npc))) continue;
       const list = itemVendors.get(id) || itemVendors.set(id, []).get(id);
       if (list.some((x) => x.npc === npc)) continue;
@@ -866,12 +938,50 @@ let questieStats = {};
                    questieRewardPairs: rewardPairs, questieRewardQuests: rewards.size };
 }
 
+// ---------------------------------------------------------------- AllTheThings quest rewards and drops (Forever)
+// What a quest gives in Forever that its row lacks: Forever added rewards to many Classic quests
+// (CMaNGOS has the Classic ones, QuestieDB only fills quests new in Forever). Added as "r:id:0"
+// (choice or not and count unknown), unless it is already a reward, an objective or the item the
+// quest hands you. Drops: only for items Classic doesn't have, with an unknown chance, like QuestieDB's.
+let attExtraStats = {};
+{
+  const classicItem = new Set(itemTemplate.rows.map((r) => itemTemplate.col(r, "entry")));
+  let rewardPairs = 0, dropPairs = 0;
+  for (const [qStr, list] of Object.entries(att.rewards || {})) {
+    const qid = Number(qStr), q = quests.get(qid);
+    if (!q) continue;
+    for (const id of list) {
+      const has = new RegExp(`(^|;)[icr]:${id}(:|;|$)`);
+      if (!items.has(id) || has.test(q.rewards || "") || has.test(q.objectives || "") || q.sourceItem === id) continue;
+      q.rewards = (q.rewards ? q.rewards + ";" : "") + `r:${id}:0`;
+      let e = itemQuests.get(id);
+      if (!e) { e = { reward: new Set(), needed: new Set(), starts: new Set(), ends: new Set() }; itemQuests.set(id, e); }
+      e.reward.add(qid);
+      rewardPairs++;
+    }
+  }
+  for (const [npcStr, list] of Object.entries(att.drops || {})) {
+    const npc = Number(npcStr);
+    if (!npcs.has(npc)) continue;
+    for (const id of list) {
+      if (!items.has(id) || classicItem.has(id) || src(id).direct.some((x) => x.id === npc)) continue;
+      src(id).direct.push({ id: npc, p: 0, unknown: true });
+      dropPairs++;
+    }
+  }
+  attExtraStats = { attNewItems, attRewardPairs: rewardPairs, attDropPairs: dropPairs };
+}
+
 // ---------------------------------------------------------------- AllTheThings vendors (Forever)
 // Vendor items from AllTheThings (att.json) that no other source has: the vendor (item field 16),
 // the item or currency cost (VendorCosts.lua, per item), and a gold price when ATT gives one (else
 // none when the item costs items or currency).
 const itemCosts = new Map(); // itemId -> "i:itemId:n,c:currencyId:n"
 let attStats = {};
+// Per vendor, for items whose vendors differ in price, cost or reputation needed (AllTheThings' vendors
+// with each other, or with vendors from other sources when ATT's charge items or currency):
+// itemId -> [{ npc, copper, cost, rep: [factionId, rank] | null }]
+const vendorByNpc = new Map();
 {
   let vendPairs = 0, costs = 0, skipped = 0;
   for (const [npcStr, v] of Object.entries(att.vendors)) {
@@ -883,17 +993,237 @@ let attStats = {};
       const list = itemVendors.get(id) || itemVendors.set(id, []).get(id);
       if (!list.some((x) => x.npc === npc)) { list.push({ npc, max: 0, incr: 0, cond: 0, ev: 0 }); vendPairs++; }
       if (e.cost && !itemCosts.has(id)) { itemCosts.set(id, e.cost.map(([k, cid, n]) => `${k}:${cid}:${n}`).join(",")); costs++; }
+      if (itemPrice.has(id) && !e.cost && e.copper > 0 && itemPrice.get(id).price > 0 && itemPrice.get(id).price !== e.copper) {
+        disagree("price", `item ${id} at NPC ${npc}: ${itemPrice.get(id).price} copper (client) or ${e.copper} (ATT)`);
+      }
       if (!itemPrice.has(id) || e.cost) itemPrice.set(id, { price: e.copper || 0, stack: itemPrice.get(id)?.stack || 1 });
     }
   }
-  attStats = { attTag: att.tag || null, attVendorPairs: vendPairs, attItemCosts: costs, attSkipped: skipped };
+  // the per-vendor table: only where the vendors of an item differ
+  const byItem = new Map();
+  for (const [npcStr, v] of Object.entries(att.vendors)) {
+    if (!npcs.has(Number(npcStr))) continue;
+    for (const [itemStr, e] of Object.entries(v.items)) {
+      const id = Number(itemStr);
+      if (!items.has(id)) continue;
+      (byItem.get(id) || byItem.set(id, []).get(id)).push({ npc: Number(npcStr), copper: e.copper || 0,
+        cost: e.cost ? e.cost.map(([k, cid, n]) => `${k}:${cid}:${n}`).join(",") : "", rep: e.rep || null });
+    }
+  }
+  for (const [id, list] of byItem) {
+    const key = (x) => `${x.copper}|${x.cost}|${x.rep ? x.rep.join("-") : ""}`;
+    const attNpcs = new Set(list.map((x) => x.npc));
+    const others = (itemVendors.get(id) || []).filter((x) => !attNpcs.has(x.npc));
+    const anyCost = list.some((x) => x.cost);
+    if (new Set(list.map(key)).size > 1 || (anyCost && others.length)) {
+      const rows = list.slice();
+      for (const o of anyCost ? others : []) rows.push({ npc: o.npc, copper: itemPrice.get(id)?.price || 0, cost: "", rep: null });
+      vendorByNpc.set(id, rows);
+    }
+  }
+  attStats = { attTag: att.tag || null, attVendorPairs: vendPairs, attItemCosts: costs, attSkipped: skipped, ...attExtraStats,
+               vendorsDiffering: vendorByNpc.size };
+}
+
+// ---------------------------------------------------------------- Woogle players' data (woogle-source.json)
+// What players recorded and sent in (/woogle export, tools/woogle-source.mjs), merged last. A fact
+// two or more submitters agree on (WOOGLE_CONFIRM) wins over the other sources; one submitter's only
+// fills what the others leave empty. Never where the recording can't tell: an item a vendor didn't
+// show is removed only when it is unlimited, has no condition or event, and that many submitters saw
+// the vendor's whole inventory (a limited item may just have been sold out); quest-only drops and
+// world-drop pool items keep their chances (one player's corpses are no measure of them).
+// - quest rewards: the agreed list replaces the others' (with choice and count); one submitter's
+//   fills a quest with none or with only "r:" rewards (count unknown); givers, enders, money and
+//   experience (seen at most 5 levels above the quest) the same way; quests no source has, added
+// - vendors: items seen are added (limited: "npc:L", count unknown); an agreed price at Neutral
+//   standing or below that differs from the client's is that vendor's own (VendorCosts.lua VV); a
+//   cost in items or currency and the reputation an item needs fill gaps
+// - drops, skinning, pickpocketing, objects: every submitter's corpses and finds added up, the rate
+//   is all the times it dropped / all the corpses looted (looted ones: a corpse with nothing can't be
+//   opened, so it isn't counted). It replaces Classic's from WOOGLE_MIN_CORPSES corpses in all (how
+//   many players looted them doesn't matter); fills an unknown ("?") chance from WOOGLE_FILL_CORPSES;
+//   a pair no source has is added from two finds ("?" below WOOGLE_FILL_CORPSES corpses)
+// - NPCs and items no source names, added (items: quality also fills ATT-added items'); positions fill
+//   NPCs and objects that have none
+const WOOGLE_CONFIRM = 2, WOOGLE_MIN_CORPSES = 100, WOOGLE_FILL_CORPSES = 10;
+const woogleFile = path.join(here, "woogle-source.json");
+const woogle = fs.existsSync(woogleFile) ? JSON.parse(fs.readFileSync(woogleFile, "utf8")) : null;
+let woogleStats = {};
+if (woogle && woogle.submitters > 0) {
+  const st = { submitters: woogle.submitters, rewardsReplaced: 0, rewardsFilled: 0, questsAdded: 0, giversAdded: 0, xpSet: 0,
+               vendorItemsAdded: 0, vendorItemsRemoved: 0, vendorPrices: 0, ratesReplaced: 0, ratesFilled: 0, pairsAdded: 0,
+               npcsAdded: 0, itemsAdded: 0, qualitiesFilled: 0, positionsFilled: 0 };
+  const best = (counts) => { let k = null, n = 0; for (const [key, c] of Object.entries(counts || {})) if (c > n || (c === n && key < k)) { k = key; n = c; } return [k, n]; };
+  const pts = (maps) => { const out = {}; for (const [m, list] of Object.entries(maps || {})) out[m] = list.map(([x, y]) => [x, y]); return out; };
+  // items: names (and quality) for items no source has; class, subclass and slot from the client
+  const client = new Map(itemDb2.rows.map((r) => [Number(r[csvIndex(itemDb2.header, "ID")]), r]));
+  for (const [idStr, w] of Object.entries(woogle.items || {})) {
+    const id = Number(idStr), it = items.get(id);
+    if (it) { if (it.q == null && w.quality != null) { it.q = w.quality; st.qualitiesFilled++; } continue; }
+    const r = client.get(id);
+    items.set(id, { name: w.name, q: w.quality ?? 1, cls: r ? Number(r[csvIndex(itemDb2.header, "ClassID")]) || 0 : 0,
+                    sub: r ? Number(r[csvIndex(itemDb2.header, "SubclassID")]) || 0 : 0, ilvl: 0, rlvl: 0, forever: true,
+                    inv: r ? Number(r[csvIndex(itemDb2.header, "InventoryType")]) || 0 : 0, classes: null, repFaction: 0, repRank: 0, fromWoogle: true });
+    st.itemsAdded++;
+  }
+  // NPCs no source has; positions for NPCs and objects with none
+  for (const [idStr, w] of Object.entries(woogle.npcs || {})) {
+    const id = Number(idStr);
+    if (npcs.has(id)) continue;
+    npcs.set(id, { name: w.name, sub: "", min: w.min || 0, max: w.max || w.min || 0, rank: 0, spawns: pts(woogle.pos?.[idStr]), inst: new Set(),
+                   zone: 0, type: 0, flags: 0, npcFlags: 0, fromWoogle: true });
+    st.npcsAdded++;
+  }
+  for (const [store, pos] of [[npcs, woogle.pos], [objects, woogle.opos]]) {
+    for (const [idStr, maps] of Object.entries(pos || {})) {
+      const e = store.get(Number(idStr));
+      if (e && !Object.keys(e.spawns || {}).length && !(e.inst && e.inst.size)) { e.spawns = pts(maps); st.positionsFilled++; }
+    }
+  }
+  // drops, skinning, pickpocketing, objects
+  const LISTS = { drops: "direct", skin: "skin", pick: "pick", objs: "objs" };
+  for (const [kind, field] of Object.entries(LISTS)) {
+    for (const [srcStr, w] of Object.entries(woogle[kind] || {})) {
+      const sid = Number(srcStr);
+      if (!(kind === "objs" ? objects.has(sid) : npcs.has(sid))) continue;
+      for (const [itemStr, [seen, , by]] of Object.entries(w.i)) {
+        const id = Number(itemStr);
+        if (!items.has(id)) continue;
+        const s = src(id), list = s[field];
+        const e = list.find((x) => x.id === sid);
+        if (e && e.quest) continue; // (only while on a quest)
+        if (!e && kind === "drops" && s.drops.some((x) => x.id === sid)) continue; // (a world-drop pool's)
+        const rate = seen / w.n;
+        if (e && !e.unknown) {
+          if (w.n >= WOOGLE_MIN_CORPSES) { e.p = rate; st.ratesReplaced++; }
+        } else if (e) {
+          if (w.n >= WOOGLE_FILL_CORPSES) { e.p = rate; delete e.unknown; st.ratesFilled++; }
+        } else if (seen >= 2) {
+          list.push(w.n >= WOOGLE_FILL_CORPSES ? { id: sid, p: rate } : { id: sid, p: 0, unknown: true });
+          st.pairsAdded++;
+        }
+      }
+    }
+  }
+  // vendors
+  for (const [npcStr, v] of Object.entries(woogle.vendors || {})) {
+    const npc = Number(npcStr);
+    if (!npcs.has(npc)) continue;
+    for (const [itemStr, t] of Object.entries(v.i)) {
+      const id = Number(itemStr);
+      if (!items.has(id)) continue;
+      const list = itemVendors.get(id) || itemVendors.set(id, []).get(id);
+      if (!list.some((x) => x.npc === npc)) {
+        list.push({ npc, max: t.limited > 0 ? "L" : 0, incr: 0, cond: 0, ev: 0 });
+        st.vendorItemsAdded++;
+      }
+      // its price: at Neutral standing or below (no discount); agreed and different: this vendor's own
+      const neutral = {};
+      // (no gold at all only with a cost in items or currency: else it's a recording gap)
+      for (const [key, c] of Object.entries(t.paid || {})) {
+        const [p, r] = key.split("@").map(Number);
+        if (r <= 4 && (p > 0 || t.cost)) neutral[p] = (neutral[p] || 0) + c;
+      }
+      const [paid, n] = best(neutral);
+      const base = itemPrice.get(id);
+      if (paid != null && !base) itemPrice.set(id, { price: Number(paid), stack: t.stack || 1 });
+      else if (paid != null && n >= WOOGLE_CONFIRM && base && Number(paid) !== base.price) {
+        const rows = vendorByNpc.get(id) || vendorByNpc.set(id, []).get(id);
+        const row = rows.find((x) => x.npc === npc);
+        if (row) row.copper = Number(paid); else rows.push({ npc, copper: Number(paid), cost: "", rep: null });
+        st.vendorPrices++;
+      }
+      const [cost] = best(t.cost);
+      if (cost && !itemCosts.has(id)) itemCosts.set(id, cost);
+      const [rep] = best(t.rep);
+      const it = items.get(id);
+      if (rep && !it.repFaction) {
+        const [fid, rank] = rep.split("-").map(Number);
+        it.repFaction = fid; it.repRank = rank;
+        if (allFactionNames.has(fid)) {
+          factionNames.set(fid, allFactionNames.get(fid));
+          (repRewards.get(fid) || repRewards.set(fid, []).get(fid)).push({ id, rank });
+        }
+      }
+    }
+    // what it doesn't sell: unlimited, unconditioned items no submitter saw, when enough saw it all
+    if (v.full >= WOOGLE_CONFIRM) {
+      for (const [id, list] of itemVendors) {
+        const i = list.findIndex((x) => x.npc === npc);
+        if (i < 0 || v.i[id]) continue;
+        const x = list[i];
+        if (x.max || x.cond || x.ev || npcEvent.get(npc)) continue;
+        list.splice(i, 1);
+        st.vendorItemsRemoved++;
+      }
+    }
+  }
+  // quests
+  const uiName = new Map(uiMapCsv.rows.map((r) => [Number(r[csvIndex(uiMapCsv.header, "ID")]), r[csvIndex(uiMapCsv.header, "Name_lang")]]));
+  const addGiver = (str, giver) => {
+    const [, kind, id] = /^([no]):(\d+)$/.exec(giver) || [];
+    if (!kind) return str;
+    const parts = new Map((str || "").split(";").filter(Boolean).map((p) => p.split(":")).map(([k, v]) => [k, v.split(",")]));
+    if ((parts.get(kind) || []).includes(id)) return str;
+    parts.set(kind, [...(parts.get(kind) || []), id]);
+    return [...parts].map(([k, v]) => `${k}:${v.join(",")}`).join(";");
+  };
+  const rewardItems = (str) => [...String(str || "").matchAll(/[icr]:(\d+)/g)].map((m) => Number(m[1]));
+  for (const [idStr, w] of Object.entries(woogle.quests || {})) {
+    const id = Number(idStr);
+    let q = quests.get(id);
+    if (!q) {
+      if (!w.name) continue;
+      q = { name: w.name, level: w.level || 0, req: 0, side: 0, classes: 0, zoneName: w.zone ? uiName.get(w.zone) || null : null,
+            zoneUi: w.zone || null, starts: null, ends: null, objectives: null, text: null, pre: null, preAll: null, next: 0,
+            rewards: null, money: 0, rep: null, origin: 2, flags: 0, sourceItem: 0 };
+      quests.set(id, q);
+      st.questsAdded++;
+    }
+    for (const [key, role] of [["starts", "starts"], ["ends", "ends"]]) {
+      for (const giver of Object.keys(w[key] || {})) {
+        const before = q[key];
+        q[key] = addGiver(q[key], giver);
+        if (q[key] !== before) {
+          st.giversAdded++;
+          const [, kind, gid] = /^([no]):(\d+)$/.exec(giver);
+          let e = (kind === "n" ? npcQuests : objQuests).get(Number(gid));
+          if (!e) { e = { starts: new Set(), ends: new Set() }; (kind === "n" ? npcQuests : objQuests).set(Number(gid), e); }
+          e[role].add(id);
+        }
+      }
+    }
+    const [rw, rn] = best(w.rewards);
+    const onlyUnknown = !q.rewards || /^(r:\d+:\d+;?)+$/.test(q.rewards);
+    if (rw && (rn >= WOOGLE_CONFIRM || onlyUnknown) && rw !== q.rewards) {
+      for (const it of rewardItems(q.rewards)) itemQuests.get(it)?.reward.delete(id);
+      q.rewards = rw || null;
+      for (const it of rewardItems(rw)) {
+        let e = itemQuests.get(it);
+        if (!e) { e = { reward: new Set(), needed: new Set(), starts: new Set(), ends: new Set() }; itemQuests.set(it, e); }
+        e.reward.add(id);
+      }
+      if (rn >= WOOGLE_CONFIRM) st.rewardsReplaced++; else st.rewardsFilled++;
+    }
+    const [money, mn] = best(w.money);
+    if (money && (mn >= WOOGLE_CONFIRM || !q.money)) q.money = Number(money);
+    // experience: the full amount, seen at most 5 levels above the quest
+    const full = {};
+    for (const [key, c] of Object.entries(w.xp || {})) {
+      const [x, lvl] = key.split("@").map(Number);
+      if (!q.level || !lvl || lvl <= q.level + 5) full[x] = (full[x] || 0) + c;
+    }
+    const [xp, xn] = best(full);
+    if (xp && (xn >= WOOGLE_CONFIRM || !q.xp) && Number(xp) !== q.xp) { q.xp = Number(xp); st.xpSet++; }
+  }
+  woogleStats = { woogle: st };
 }
 
 function encodeVendors(itemId) {
   const list = itemVendors.get(itemId);
   if (!list) return null;
   list.sort((a, b) => a.npc - b.npc);
-  return list.map((x) => `${x.npc}${x.max ? `:${x.max}:${x.incr}` : ""}${x.cond ? `~${x.cond}` : ""}`).join(";");
+  return list.map((x) => `${x.npc}${x.max === "L" ? ":L" : x.max ? `:${x.max}:${x.incr}` : ""}${x.cond ? `~${x.cond}` : ""}`).join(";");
 }
 
 // ---------------------------------------------------------------- trainers
@@ -1252,6 +1582,9 @@ let originStats = {};
   forever(corrected.item.origin, classicItems, itemOrigin, (id) => items.has(id));
   forever(corrected.npc.origin, classicNpcs, npcOrigin, (id) => npcs.has(id));
   forever(corrected.object.origin, classicObjs, objOrigin, () => true);
+  // added from players' recordings: new in Forever unless Classic has them
+  for (const [id, it] of items) if (it.fromWoogle && !classicItems.has(id) && !itemOrigin.has(id)) itemOrigin.set(id, 2);
+  for (const [id, n] of npcs) if (n.fromWoogle && !classicNpcs.has(id) && !npcOrigin.has(id)) npcOrigin.set(id, 2);
   const count = (m, v) => [...m.values()].filter((x) => x === v).length;
   originStats = { itemsNew: count(itemOrigin, 2), itemsSoD: count(itemOrigin, 1), npcsNew: npcOrigin.size, objectsNew: objOrigin.size };
 }
@@ -1263,8 +1596,17 @@ for (const id of [...items.keys()].sort((a, b) => a - b)) {
   (bucketed.get(b) || bucketed.set(b, []).get(b)).push(id);
 }
 let itemsWithAnySource = 0, dropPairs = 0, directPairs = 0, itemsUsedInRecipes = 0, itemsCrafted = 0, itemsSold = 0;
+// Item fields 16-28 are filled for few items (vendors, fishing, containers, disenchanting, events,
+// pools, origin, slot, classes), and a Lua row reserves a slot for every field up to its last one,
+// so they live in one table per field instead (WoogleData.itemX[n][itemId], "X16[id]=..." lines
+// after the rows of the same file): rows stop at field 15. That saved about 3.4 MB in game.
+const ITEM_ROW_FIELDS = 15, ITEM_FIELDS = 28;
+const xLocals = [];
+for (let n = ITEM_ROW_FIELDS + 1; n <= ITEM_FIELDS; n++) xLocals.push(`X${n}`);
+const xHeader = `local ${xLocals.join(", ")} = ${xLocals.map((x) => `WoogleData.itemX[${x.slice(1)}]`).join(", ")}`;
 for (const [b, ids] of bucketed) {
-  const lines = ["local I = WoogleData.items"];
+  const lines = ["local I = WoogleData.items", xHeader];
+  const extras = [];
   for (const id of ids) {
     const it = items.get(id);
     const s = itemSources.get(id);
@@ -1286,20 +1628,47 @@ for (const [b, ids] of bucketed) {
     if (sold) itemsSold++;
     const fished = itemFished.has(id) ? encodeSources(itemFished.get(id), id, false) : null;
     const de = deFrom.get(id);
-    lines.push(`I[${id}]=${luaRow([it.name, it.q, it.cls, it.sub, it.ilvl, it.rlvl, drops, objs, skin, pick, used, made,
+    const fields = [it.name, it.q, it.cls, it.sub, it.ilvl, it.rlvl, drops, objs, skin, pick, used, made,
       iq && qlist(iq.reward), iq && qlist(iq.needed), iq && qlist(iq.starts), sold, price ? price.price : null, price && price.stack > 1 ? price.stack : null,
       fished, encodeCounted(itemFromItems.get(id)), encodeCounted(itemContents.get(id)), itemDeId.get(id) || null,
-      de ? encodeCounted(de) : null, itemEvent.get(id) || null, pools, itemOrigin.get(id) || null, it.inv || null, it.classes || null])}`);
+      de ? encodeCounted(de) : null, itemEvent.get(id) || null, pools, itemOrigin.get(id) || null, it.inv || null, it.classes || null];
+    lines.push(`I[${id}]=${luaRow(fields.slice(0, ITEM_ROW_FIELDS))}`);
+    for (let n = ITEM_ROW_FIELDS + 1; n <= ITEM_FIELDS; n++) {
+      const v = fields[n - 1];
+      if (v != null) extras.push(`X${n}[${id}]=${typeof v === "string" ? luaString(v) : luaNumber(v)}`);
+    }
   }
-  writeData(`Items_${String(b).padStart(2, "0")}`, lines.join("\n") + "\n");
+  writeData(`Items_${String(b).padStart(2, "0")}`, lines.concat(extras).join("\n") + "\n");
 }
 // Items referenced by loot but absent from both item lists (hidden Forever items etc.)
 const orphanItems = [...itemSources.keys()].filter((id) => !items.has(id));
 
+// NPC services in NPC field 8 beside the friendly bits (1 Alliance, 2 Horde, 4 has a function):
+// 8 flight master, 16 innkeeper, 32 repairs, 64 banker, 128 auctioneer, 256 stable master, 512 spirit
+// healer, 1024 battlemaster, from the NPC flags of CMaNGOS and QuestieDB together (they disagree on
+// about a hundred) and the title ("<Innkeeper>") when neither says
+const SERVICE_FLAGS = [[8, 8, "flight"], [128, 16, "inn"], [16384, 32, "repair"], [256, 64, "bank"], [4096, 128, "auction"],
+  [8192, 256, "stable"], [32, 512, "spirit"], [2048, 1024, "battle"]];
+const SERVICE_TITLES = [[/Flight Master|Gryphon Master|Wind Rider Master|Hippogryph Master|Bat Handler/, 8], [/^Innkeeper$/, 16],
+  [/^Banker$/, 64], [/^Auctioneer$/, 128], [/^Stable Master$/, 256], [/^Spirit Healer$/, 512], [/Battlemaster$/, 1024]];
+const classicNpcFlags = new Map(creatureTemplate.rows.map((r) => [creatureTemplate.col(r, "Entry"), creatureTemplate.col(r, "NpcFlags") || 0]));
+const serviceStats = {};
+function serviceBits(id, n) {
+  const f = (n.npcFlags || 0) | (classicNpcFlags.get(id) || 0);
+  if (classicNpcFlags.has(id) && n.npcFlags != null && n.npcFlags !== classicNpcFlags.get(id)) {
+    disagree("npcFlags", `NPC ${id} ${n.name}: ${classicNpcFlags.get(id)} (CMaNGOS) or ${n.npcFlags} (QuestieDB)`);
+  }
+  let bits = 0;
+  for (const [flag, bit] of SERVICE_FLAGS) if (f & flag) bits |= bit;
+  for (const [re, bit] of SERVICE_TITLES) if (re.test(n.sub || "")) bits |= bit;
+  for (const [, bit, name] of SERVICE_FLAGS) if (bits & bit) serviceStats[name] = (serviceStats[name] || 0) + 1;
+  return bits ? bits | 4 : 0;
+}
 {
   const lines = ["local N = WoogleData.npcs"];
   for (const id of [...npcs.keys()].sort((a, b) => a - b)) {
     const n = npcs.get(id);
+    n.flags = (n.flags || 0) | serviceBits(id, n);
     const zoneUi = n.zone ? areaToUiMap[n.zone] || null : null;
     const nq = npcQuests.get(id);
     const qlist = (set) => (set && set.size ? [...set].sort((a, b) => a - b).join(";") : null);
@@ -1340,12 +1709,25 @@ const orphanItems = [...itemSources.keys()].filter((id) => !items.has(id));
     }
     writeData(`Quests_${String(b).padStart(2, "0")}`, lines.join("\n") + "\n");
   }
+  // few quests have limits and many no XP: a table each rather than more row fields
+  const xq = ["local XQ = WoogleData.questXP"], ql = ["local QL = WoogleData.questLimits"];
+  for (const id of [...quests.keys()].sort((a, b) => a - b)) {
+    const q = quests.get(id);
+    if (q.xp) xq.push(`XQ[${id}]=${q.xp}`);
+    if (q.limits) ql.push(`QL[${id}]=${luaString(q.limits)}`);
+  }
+  writeData("QuestXP", xq.join("\n") + "\n");
+  writeData("QuestLimits", ql.join("\n") + "\n");
   const vc = ["local VC = WoogleData.vendorConds"];
   for (const [id, text] of [...vendorConds].sort((a, b) => a[0] - b[0])) vc.push(`VC[${id}]=${luaString(text)}`);
   writeData("VendorConds", vc.join("\n") + "\n");
-  // VX[itemId]="i:itemId:n,c:currencyId:n" what an item costs besides gold (AllTheThings)
-  const vx = ["local VX = WoogleData.vendorCosts"];
+  // VX[itemId]="i:itemId:n,c:currencyId:n" what an item costs besides gold (AllTheThings);
+  // VV[itemId]="npc|copper|cost|factionId-rank;..." per vendor, for items whose vendors differ
+  const vx = ["local VX, VV = WoogleData.vendorCosts, WoogleData.vendorByNpc"];
   for (const [id, text] of [...itemCosts].sort((a, b) => a[0] - b[0])) vx.push(`VX[${id}]=${luaString(text)}`);
+  for (const [id, rows] of [...vendorByNpc].sort((a, b) => a[0] - b[0])) {
+    vx.push(`VV[${id}]=${luaString(rows.map((x) => `${x.npc}|${x.copper}|${x.cost}|${x.rep ? x.rep.join("-") : ""}`).join(";"))}`);
+  }
   writeData("VendorCosts", vx.join("\n") + "\n");
   const lines = ["local F = WoogleData.factions"];
   for (const [id, name] of [...factionNames].sort((a, b) => a[0] - b[0])) lines.push(`F[${id}]=${luaString(name)}`);
@@ -1356,8 +1738,24 @@ const orphanItems = [...itemSources.keys()].filter((id) => !items.has(id));
 }
 {
   // E[eventId]=name; A[areaId]={name, zoneName, uiMap} (fishing areas); DE[disenchantId]={description, "item:chance[xn];..."}
-  const ev = ["local E = WoogleData.events"];
+  // ET[eventId]="holiday;firstStart;every;length": the client's holiday id (the calendar's), and
+  // Classic's schedule (CMaNGOS game_event and game_event_time): first start (epoch), every and
+  // how long, in minutes
+  const ev = ["local E, ET = WoogleData.events, WoogleData.eventTimes"];
+  const gev = table("game_event"), times = table("game_event_time");
+  const firstStart = new Map(times.rows.map((r) => [times.col(r, "entry"), times.col(r, "start_time")]));
   for (const [id, name] of [...eventNames].sort((a, b) => a[0] - b[0])) ev.push(`E[${id}]=${luaString(name)}`);
+  let timed = 0;
+  for (const r of gev.rows) {
+    const id = gev.col(r, "entry");
+    if (!eventNames.has(id)) continue;
+    const start = Date.parse(String(firstStart.get(id) || "").replace(" ", "T") + "Z") / 1000;
+    const every = gev.col(r, "occurence") || 0, length = gev.col(r, "length") || 0;
+    if (!(start > 0) || every <= 0 || length <= 0) continue;
+    ev.push(`ET[${id}]=${luaString([gev.col(r, "holiday") || 0, start, every, length].join(";"))}`);
+    timed++;
+  }
+  eventStats.eventsTimed = timed;
   writeData("Events", ev.join("\n") + "\n");
   const ar = ["local A = WoogleData.areas"];
   for (const [id, a] of [...fishAreas].sort((x, y) => x[0] - y[0])) ar.push(`A[${id}]=${luaRow([a.name, a.zoneName, a.uiMap])}`);
@@ -1371,8 +1769,105 @@ const orphanItems = [...itemSources.keys()].filter((id) => !items.has(id));
   for (const [id, list] of [...deLoot].sort((a, b) => a[0] - b[0])) de.push(`DE[${id}]=${luaRow([deDesc.get(id), encodeCounted(list)])}`);
   writeData("Disenchant", de.join("\n") + "\n");
 }
+// Bosses: the Forever client's DungeonEncounter (name, instance map, order). Each boss is the NPC
+// named like it inside the instance, else the one of that name anywhere with the most loot ("A and
+// B": both; inside, a name that begins the other also does: Kirtonos the Herald); none found, the
+// name alone. An encounter map belongs to the instance whose NPCs its
+// names match most (the client's AreaTable puts Blackrock Depths and Onyxia's Lair on the wrong
+// map), else the instance area on that map. What it takes to enter: CMaNGOS areatrigger_teleport
+// (Classic's) per map: the lowest required level, and key items and quests every entrance needs;
+// a quest only some need is a shortcut (Molten Core's window).
+const instanceBosses = new Map(); // dungeons value -> ["npcId" | "=Name", ...]
+const instanceEntry = new Map();  // dungeons value -> "l:45;i:16309;q:7761;o:7848"
+let bossStats = {};
 {
-  // Instance areas: name + parent zone UiMap + entrance coords, so "inside <dungeon>" can be shown and pinned.
+  const norm = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const groups = new Map(); // dungeons value -> [areaIds]
+  for (const [area, d] of Object.entries(dungeons)) (groups.get(d) || groups.set(d, []).get(d)).push(Number(area));
+  const inside = new Map(); // dungeons value -> Map(norm name -> npcId)
+  const anywhere = new Map(); // norm name -> [npcIds]
+  const lootCount = new Map();
+  for (const s of itemSources.values()) for (const x of s.direct) lootCount.set(x.id, (lootCount.get(x.id) || 0) + 1);
+  for (const [id, n] of npcs) {
+    const k = norm(n.name);
+    (anywhere.get(k) || anywhere.set(k, []).get(k)).push(id);
+    for (const area of n.inst) {
+      const d = dungeons[area];
+      if (!d) continue;
+      const m = inside.get(d) || inside.set(d, new Map()).get(d);
+      if (!m.has(k) || (lootCount.get(id) || 0) > (lootCount.get(m.get(k)) || 0)) m.set(k, id);
+    }
+  }
+  const best = (k) => (anywhere.get(k) || []).slice().sort((a, b) => (lootCount.get(b) || 0) - (lootCount.get(a) || 0) || a - b)[0];
+  const at = parseCsv(fs.readFileSync(inputPath("areaTable"), "utf8"));
+  const continentOf = new Map(at.rows.map((r) => [Number(r[csvIndex(at.header, "ID")]), Number(r[csvIndex(at.header, "ContinentID")])]));
+  const enc = parseCsv(fs.readFileSync(inputPath("dungeonEncounter"), "utf8"));
+  const ex = (n) => csvIndex(enc.header, n);
+  const byMap = new Map(); // mapId -> [{ name, order, id }]
+  for (const r of enc.rows) {
+    const map = Number(r[ex("MapID")]);
+    (byMap.get(map) || byMap.set(map, []).get(map)).push({ name: r[ex("Name_lang")], order: Number(r[ex("OrderIndex")]) || 0, id: Number(r[ex("ID")]) });
+  }
+  const groupOfMap = new Map();
+  let matched = 0, named = 0, unmatched = 0, maps = 0;
+  for (const [map, list] of byMap) {
+    let pick = null, score = 0;
+    for (const [d] of groups) {
+      const m = inside.get(d);
+      const s = m ? list.filter((e) => m.has(norm(e.name))).length : 0;
+      if (s > score) { pick = d; score = s; }
+    }
+    if (!pick) for (const [d, areas] of groups) if (areas.some((a) => continentOf.get(a) === map)) { pick = d; break; }
+    if (!pick) continue;
+    groupOfMap.set(map, pick);
+    maps++;
+    const m = inside.get(pick) || new Map();
+    const out = instanceBosses.get(pick) || [];
+    const names = new Set();
+    for (const e of list.sort((a, b) => a.order - b.order || a.id - b.id)) {
+      const k = norm(e.name);
+      if (!k || names.has(k) || /no longer in use|unused|\btest\b/i.test(e.name)) continue; // (the same boss at several difficulties; placeholders)
+      names.add(k);
+      let ids = m.has(k) ? [m.get(k)] : best(k) ? [best(k)] : null;
+      if (!ids && k.length >= 6) {
+        const near = [...m.keys()].filter((n) => n.length >= 6 && (n.startsWith(k) || k.startsWith(n)));
+        if (near.length === 1) ids = [m.get(near[0])];
+      }
+      if (!ids && / and /.test(e.name)) {
+        const parts = e.name.split(/ and /).map((p) => m.get(norm(p)) || best(norm(p)));
+        if (parts.every(Boolean)) ids = parts;
+      }
+      if (ids) { for (const id of ids) if (!out.includes(String(id))) out.push(String(id)); matched++; if (!m.has(k)) named++; }
+      else { out.push("=" + e.name.replace(/;/g, ",")); unmatched++; }
+    }
+    instanceBosses.set(pick, out);
+  }
+  // entry rules
+  const tc = (r, n) => areatriggerTeleport.col(r, n);
+  const triggers = new Map(); // map -> rows
+  for (const r of areatriggerTeleport.rows) (triggers.get(tc(r, "target_map")) || triggers.set(tc(r, "target_map"), []).get(tc(r, "target_map"))).push(r);
+  for (const [map, rows] of triggers) {
+    let d = groupOfMap.get(map);
+    if (!d) for (const [g, areas] of groups) if (areas.some((a) => continentOf.get(a) === map)) { d = g; break; }
+    if (!d) continue;
+    const level = Math.min(...rows.map((r) => tc(r, "required_level") || 0));
+    const all = (key) => [...new Set(rows.flatMap((r) => [tc(r, key)]).filter(Boolean))];
+    const every = (key) => all(key).filter((v) => rows.every((r) => tc(r, key) === v));
+    const items = [...new Set([...every("required_item"), ...every("required_item2")])];
+    const quests = every("required_quest_done");
+    const shortcut = all("required_quest_done").filter((q) => !quests.includes(q));
+    const parts = [];
+    if (level > 0) parts.push(`l:${level}`);
+    for (const i of items) parts.push(`i:${i}`);
+    for (const q of quests) parts.push(`q:${q}`);
+    for (const q of shortcut) parts.push(`o:${q}`);
+    if (parts.length) instanceEntry.set(d, parts.join(";"));
+  }
+  bossStats = { bossMaps: maps, bosses: matched, bossesNamedElsewhere: named, bossesNameOnly: unmatched, instancesWithEntry: instanceEntry.size };
+}
+{
+  // Instance areas: name + parent zone UiMap + entrance coords, so "inside <dungeon>" can be shown and
+  // pinned; then its bosses in order and what it takes to enter.
   const lines = ["local D = WoogleData.instances"];
   const seen = new Set();
   for (const [area, d] of Object.entries(dungeons)) {
@@ -1381,9 +1876,118 @@ const orphanItems = [...itemSources.keys()].filter((id) => !items.has(id));
     const ent = d.entrances.map((e) => `${areaToUiMap[e[0]] || 0}:${luaNumber(e[1])},${luaNumber(e[2])}`).join(";");
     // parent zone: QuestieDB's, else the map of its first entrance (Naxxramas has none in Forever)
     const entMap = d.entrances.map((e) => areaToUiMap[e[0]]).find((m) => m);
-    lines.push(`D[${area}]=${luaRow([d.name, areaToUiMap[d.parentArea] || entMap || null, ent || null])}`);
+    lines.push(`D[${area}]=${luaRow([d.name, areaToUiMap[d.parentArea] || entMap || null, ent || null,
+      instanceBosses.get(d)?.join(";") || null, instanceEntry.get(d) || null])}`);
   }
   writeData("Instances", lines.join("\n") + "\n");
+}
+// Item sets: the Forever client's ItemSet (name, pieces) and ItemSetSpell (the bonus spell for N pieces),
+// for sets with a piece Woogle knows. Bonus texts are the spells' descriptions with their values
+// filled in from SpellEffect ($s1 = EffectBasePointsF, "$/1000;s1" divided, "$12345s1" another
+// spell's); one with something else left ($d, $h) is marked "~" and the addon asks the game for it.
+let itemSetStats = {};
+{
+  const sets = parseCsv(fs.readFileSync(inputPath("itemSet"), "utf8"));
+  const bonusCsv = parseCsv(fs.readFileSync(inputPath("itemSetSpell"), "utf8"));
+  const sp = parseCsv(fs.readFileSync(inputPath("spell"), "utf8"));
+  const se = parseCsv(fs.readFileSync(inputPath("spellEffect"), "utf8"));
+  const desc = new Map(sp.rows.map((r) => [Number(r[csvIndex(sp.header, "ID")]), r[csvIndex(sp.header, "Description_lang")] || ""]));
+  const points = new Map(); // "spell:index" -> value
+  const eS = csvIndex(se.header, "SpellID"), eI = csvIndex(se.header, "EffectIndex"), eB = csvIndex(se.header, "EffectBasePointsF");
+  for (const r of se.rows) points.set(`${r[eS]}:${r[eI]}`, Number(r[eB]) || 0);
+  const num = (v) => String(Math.round(Math.abs(v) * 100) / 100);
+  const fill = (spell) => {
+    let t = (desc.get(spell) || "").replace(/\r?\n/g, " ").trim();
+    const val = (other, n) => points.get(`${other || spell}:${Number(n) - 1}`);
+    t = t.replace(/\$\/(\d+);(\d*)[sSmM](\d)/g, (m, div, other, n) => { const v = val(other, n); return v == null ? m : num(v / Number(div)); });
+    t = t.replace(/\$(\d*)[sSmM](\d)/g, (m, other, n) => { const v = val(other, n); return v == null ? m : num(v); });
+    // the newer form, a sum in braces with the decimals to show: "${5/10}.1%" (only digits and
+    // operators are worked out)
+    t = t.replace(/\$\{([\d\s.+\-*\/()]+)\}(?:\.\d)?/g, (m, expr) => {
+      const v = Function(`"use strict"; return (${expr});`)();
+      return Number.isFinite(v) ? num(v) : m;
+    });
+    return t;
+  };
+  const bonusesOf = new Map();
+  const bS = csvIndex(bonusCsv.header, "SpellID"), bT = csvIndex(bonusCsv.header, "Threshold"), bSet = csvIndex(bonusCsv.header, "ItemSetID");
+  for (const r of bonusCsv.rows) (bonusesOf.get(Number(r[bSet])) || bonusesOf.set(Number(r[bSet]), []).get(Number(r[bSet]))).push({ spell: Number(r[bS]), n: Number(r[bT]) });
+  const lines = ["local S = WoogleData.itemSets"];
+  let kept = 0, bonuses = 0, partial = 0;
+  const iId = csvIndex(sets.header, "ID"), iName = csvIndex(sets.header, "Name_lang");
+  const pieceCols = sets.header.map((h, i) => (/^ItemID_\d+$/.test(h) ? i : -1)).filter((i) => i >= 0);
+  for (const r of sets.rows) {
+    const id = Number(r[iId]);
+    const pieces = pieceCols.map((i) => Number(r[i])).filter((x) => x > 0);
+    if (!r[iName] || !pieces.some((p) => items.has(p))) continue;
+    const bs = (bonusesOf.get(id) || []).sort((a, b) => a.n - b.n || a.spell - b.spell).map((b) => {
+      const text = fill(b.spell);
+      const left = /\$/.test(text);
+      bonuses++;
+      if (left) partial++;
+      return (left ? "~" : "") + `${b.n}:${b.spell}:${left ? text.replace(/\$\{[^}]*\}(?:\.\d)?/g, "?").replace(/\$[\w\/;@<>]+/g, "?") : text}`;
+    });
+    lines.push(`S[${id}]={${luaString(r[iName])},${luaString(pieces.join(";"))}${bs.length ? ",{" + bs.map(luaString).join(",") + "}" : ""}}`);
+    kept++;
+  }
+  writeData("ItemSets", lines.join("\n") + "\n");
+  itemSetStats = { itemSets: kept, itemSetBonuses: bonuses, itemSetBonusesAskGame: partial };
+}
+// Mob details (Classic's, CMaNGOS): creature type, what it is immune to (MechanicImmuneMask,
+// SchoolImmuneMask), the spells it casts (creature_template_spells and its creature_spell_list), and
+// how long its spawns take to come back (creature spawntimesecsmin/max, over all its spawns).
+// MD[npcId]="type;mechanicMask;schoolMask;respawnMin;respawnMax;spellId,..." (trailing empties left
+// out), MS[spellId]=name for those spells (the client's SpellName).
+let mobStats = {};
+{
+  const cts = table("creature_template_spells"), csl = table("creature_spell_list");
+  const listSpells = new Map();
+  for (const r of csl.rows) (listSpells.get(csl.col(r, "Id")) || listSpells.set(csl.col(r, "Id"), []).get(csl.col(r, "Id"))).push(csl.col(r, "SpellId"));
+  const tplSpells = new Map();
+  for (const r of cts.rows) {
+    if (cts.col(r, "setId") !== 0) continue;
+    const list = [];
+    for (let i = 1; i <= 10; i++) { const s = cts.col(r, "spell" + i); if (s) list.push(s); }
+    tplSpells.set(cts.col(r, "entry"), list);
+  }
+  // respawn per creature: guids of spawn groups name their entries in creature_spawn_entry
+  const groupEntries = new Map();
+  for (const r of creatureSpawnEntry.rows) {
+    const g = creatureSpawnEntry.col(r, "guid");
+    (groupEntries.get(g) || groupEntries.set(g, []).get(g)).push(creatureSpawnEntry.col(r, "entry"));
+  }
+  const respawn = new Map(); // id -> [min, max]
+  for (const r of creatureSpawns.rows) {
+    const lo = creatureSpawns.col(r, "spawntimesecsmin"), hi = creatureSpawns.col(r, "spawntimesecsmax");
+    if (!(lo > 0)) continue;
+    const id = creatureSpawns.col(r, "id");
+    for (const e of id ? [id] : groupEntries.get(creatureSpawns.col(r, "guid")) || []) {
+      const cur = respawn.get(e);
+      respawn.set(e, cur ? [Math.min(cur[0], lo), Math.max(cur[1], Math.max(lo, hi))] : [lo, Math.max(lo, hi)]);
+    }
+  }
+  const nameCsv = parseCsv(fs.readFileSync(inputPath("spellName"), "utf8"));
+  const spellNames = new Map(nameCsv.rows.map((r) => [Number(r[csvIndex(nameCsv.header, "ID")]), r[csvIndex(nameCsv.header, "Name_lang")]]));
+  const used = new Set();
+  const lines = ["local MD, MS = WoogleData.mobDetails, WoogleData.mobSpells"];
+  let withSpells = 0, withImmune = 0;
+  for (const r of creatureTemplate.rows) {
+    const c = (n) => creatureTemplate.col(r, n);
+    const id = c("Entry");
+    if (!npcs.has(id)) continue;
+    const spells = [...new Set([...(tplSpells.get(id) || []), ...(listSpells.get(c("SpellList")) || [])])]
+      .filter((s) => spellNames.get(s) && !/\[DNT\]|\(DND\)|\bTEST\b|\bDND\b/.test(spellNames.get(s)));
+    spells.forEach((s) => used.add(s));
+    if (spells.length) withSpells++;
+    if (c("MechanicImmuneMask") || c("SchoolImmuneMask")) withImmune++;
+    const rs = respawn.get(id);
+    const f = [c("CreatureType") || "", c("MechanicImmuneMask") || "", c("SchoolImmuneMask") || "", rs ? rs[0] : "", rs && rs[1] !== rs[0] ? rs[1] : "", spells.join(",")];
+    while (f.length && f[f.length - 1] === "") f.pop();
+    if (f.length) lines.push(`MD[${id}]=${luaString(f.join(";"))}`);
+  }
+  for (const s of [...used].sort((a, b) => a - b)) lines.push(`MS[${s}]=${luaString(spellNames.get(s))}`);
+  writeData("MobDetails", lines.join("\n") + "\n");
+  mobStats = { mobDetails: lines.length - 1 - used.size, mobsWithSpells: withSpells, mobsWithImmunities: withImmune, mobSpells: used.size, mobsWithRespawn: respawn.size };
 }
 let subzoneStats = {};
 {
@@ -1469,9 +2073,10 @@ const meta = {
   generated: new Date().toISOString(),
   foreverBuild: FOREVER_BUILD,
   sources: ["cmangos/classic-db (GPLv3)", "Questie/QuestieDB data/Forever (GPLv3)", "wago.tools ItemSparse/Item/UiMap/Spell*/SkillLine*/AreaTable/WorldMapOverlay " + FOREVER_BUILD,
-            ...(att.tag ? ["AllTheThings db/Camelot " + att.tag + " (MIT)"] : [])],
+            ...(att.tag ? ["AllTheThings db/Camelot " + att.tag + " (MIT)"] : []),
+            ...(woogle && woogle.submitters ? [`Woogle players' recordings (${woogle.submitters} submitter${woogle.submitters === 1 ? "" : "s"})`] : [])],
   pruning: { minChance: MIN_CHANCE, keepTop: KEEP_TOP, maxSources: Number.isFinite(MAX_SOURCES) ? MAX_SOURCES : 0, prunedPairs, longestContainerList: countedMax }, // maxSources 0 = no cap
-  counts: { items: items.size, itemsWithAnySource, dropPairs, directPairs, ...poolStats, npcs: npcs.size, npcWithSpawns, npcQuestieOnly, objects: objects.size, classicOnlyItems, orphanLootItems: orphanItems.length, itemsUsedInRecipes, itemsCrafted, npcForeverNew, objectNames: objectNames.size, ...recipeStats, ...questStats, ...vendorStats, ...questieStats, itemsSoldEmitted: itemsSold, ...sourceStats, ...eventStats, ...trainerStats, ...originStats, ...subzoneStats, ...attStats },
+  counts: { items: items.size, itemsWithAnySource, dropPairs, directPairs, ...poolStats, npcs: npcs.size, npcWithSpawns, npcQuestieOnly, objects: objects.size, classicOnlyItems, orphanLootItems: orphanItems.length, itemsUsedInRecipes, itemsCrafted, npcForeverNew, objectNames: objectNames.size, ...recipeStats, ...questStats, ...vendorStats, ...questieStats, itemsSoldEmitted: itemsSold, ...sourceStats, ...eventStats, ...trainerStats, ...originStats, ...subzoneStats, ...attStats, ...bossStats, ...itemSetStats, ...mobStats, npcServices: serviceStats, ...woogleStats },
 };
 writeData("Meta", `WoogleData.meta=${JSON.stringify(meta).replace(/"(\w+)":/g, "$1=").replace(/\[/g, "{").replace(/\]/g, "}")}\n`);
 
@@ -1479,6 +2084,7 @@ writeData("Meta", `WoogleData.meta=${JSON.stringify(meta).replace(/"(\w+)":/g, "
 const xml = ['<Ui xmlns="http://www.blizzard.com/wow/ui/">', ...files.map((f) => `  <Script file="${f}"/>`), "</Ui>", ""].join("\n");
 fs.writeFileSync(path.join(DATA_DIR, "Data.xml"), xml);
 
-fs.writeFileSync(path.join(CACHE, "build-summary.json"), JSON.stringify({ meta, orphanItems: orphanItems.slice(0, 50) }, null, 2));
+fs.writeFileSync(path.join(CACHE, "build-summary.json"), JSON.stringify({ meta, orphanItems: orphanItems.slice(0, 50), disagreements }, null, 2));
+console.log("disagreements between sources: " + (Object.entries(disagreements).map(([k, d]) => `${k} ${d.count}`).join(", ") || "none"));
 console.log(JSON.stringify(meta.counts, null, 2));
 console.log(`wrote ${files.length} data files to ${DATA_DIR} in ${((Date.now() - t0) / 1000).toFixed(1)}s`);

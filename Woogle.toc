@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: Woogle
 ## Notes: A search engine for WoW: Forever: items, quests, NPCs, spells, objects, zones and factions, and where to find them.
-## Version: 0.14.0
+## Version: 0.15.0
 ## Author: spocot
 ## IconTexture: Interface\AddOns\Woogle\media\woogle-icon
 ## SavedVariables: WoogleDB
@@ -17,16 +17,23 @@ Core\DB.lua
 Core\Search.lua
 Core\Lists.lua
 Recorder\LootRecorder.lua
+Recorder\Export.lua
+Core\MyData.lua
 Recorder\Sync.lua
 UI\MapPins.xml
 UI\MapPins.lua
 UI\Theme.lua
 UI\QuestGraph.lua
 UI\SearchPage.lua
+UI\Changelog.lua
+UI\OptionsPage.lua
+UI\NewsPage.lua
+UI\FilterStrip.lua
 UI\Window.lua
 UI\Tracker.lua
 UI\Tooltip.lua
 UI\MinimapButton.lua
 UI\Options.lua
+UI\Welcome.lua
 UI\Lookup.lua
 Core\Slash.lua

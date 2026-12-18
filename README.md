@@ -15,14 +15,23 @@ sells it, which quests need or reward it, where every spawn is, and what you hav
   levels, zones and distances. Filter by slot or weapon type, armor type, source, quality, your
   level and your class, or browse a slot with no search ("every wand I can use").
 - **Quests**: objectives, givers, rewards, the whole chain and a graph of every linked quest; your
-  quest log grouped by zone; class quests; pin a whole quest on the map.
-- **NPCs, objects, spells, zones and factions**: what an NPC drops, sells or trains (trainers by
-  class or profession, mobs at your level); every chest, herb and vein; every trainer spell and
-  recipe; everything in a zone; where to gain reputation and what each standing lets you buy, with
-  prices in gold, items or currency.
+  quest log grouped by zone; what you can pick up right now, or quests that reward gear you can
+  use; pin a whole quest on the map.
+- **NPCs, objects, spells, zones, factions and events**: what an NPC drops, sells or trains
+  (trainers by class or profession, mobs at your level), what it casts and is immune to; every
+  chest, herb and vein; every trainer spell and recipe; everything in a zone, a dungeon's bosses in
+  order and its notable drops; where to gain reputation and what each standing lets you buy, with
+  prices in gold, items or currency; which world events are on now or next, and what each brings.
+  Item sets with their bonuses and the pieces you have.
+- **Filters** in every view, shown as tags you can click away: rares in your zone, objects that
+  start a quest, factions you aren't exalted with yet.
 - **Lists** of items, quests, NPCs, objects and spells, with goals, a tracker while you play,
   map pins and sharing as text.
-- **Your own data**: a loot and vendor recorder (My Loot) whose rates replace Classic's once you
+- **Easy to start**: a short setup the first time (what Woogle does, the main choices, commands),
+  a What's new popup after updates and a What's new page, and every option in the window too.
+- **Send your data in** (`/woogle export`): your recordings, without names, for Woogle's own data
+  source; once two players agree (or, for drop rates, 100 corpses in all) it takes over from the other sources.
+- **Your own data**: My Data keeps what you loot, buy, read and come across, and its drop rates replace Classic's once you
   have enough, optionally pooled with guild and group members (beta).
 - **Tooltips and clicks**: drop sources and vendors on item tooltips, reputation per kill on mob
   tooltips, Alt-click an item or quest anywhere in the game to look it up.
@@ -48,9 +57,11 @@ The lookup tables in `Data/` are generated, not written by hand, from:
 - [QuestieDB](https://github.com/Questie/QuestieDB): WoW: Forever NPCs, objects, quests and item
   sources, with Forever's corrections.
 - The WoW: Forever client's tables, via [wago.tools](https://wago.tools): item, map, subzone,
-  recipe and spell data.
-- [AllTheThings](https://github.com/ATTWoWAddon/AllTheThings) (MIT): Forever vendors, item costs and
-  reputation requirements the open data lacks.
+  recipe, spell, dungeon boss and item set data.
+- [AllTheThings](https://github.com/ATTWoWAddon/AllTheThings) (MIT): Forever vendors, item costs,
+  reputation requirements, quest rewards and items the open data lacks.
+- Woogle players' recordings (`/woogle export`, built by `tools/woogle-source.mjs`): quest rewards,
+  vendors, drop counts and more, anonymous.
 
 Drop chances are Classic server data and may differ in Forever; Forever sources with no known
 chance show "?" until you (or players sharing with you) loot them. Details and licences are in

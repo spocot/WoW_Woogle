@@ -8,7 +8,7 @@
     "extract": "node extract.mjs",
     "build": "node build.mjs",
     "validate": "node validate.mjs",
-    "test": "node test-lua.mjs && node test-ui.mjs",
+    "test": "node test-lua.mjs && node test-ui.mjs && node test-woogle-source.mjs",
     "corrections": "node corrections.mjs",
     "all": "node fetch.mjs && node extract.mjs && node corrections.mjs && node att.mjs && node build.mjs && node validate.mjs",
     "refresh": "node fetch.mjs --force && node extract.mjs && node corrections.mjs && node att.mjs && node build.mjs && node validate.mjs",

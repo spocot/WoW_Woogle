@@ -10,31 +10,34 @@ ns.Theme = Theme
 
 -- colours are { r, g, b }. bg: window background; texture: the dark dialog pattern over it;
 -- border: "dialog" (the game's silver dialog frame) | "gold" (its gold one) | "thin" | "none"; accent: titles, headers and gold text;
--- text: white text; panel: boxes inside the window; buttons: the controls' look, "classic" (the
+-- text: white text; panel: boxes inside the window; line: the thin lines around boxes and icons, and
+-- (mixed into the panel colour) headings, tags and the row under the mouse, so the accent is left
+-- for titles and what is selected; buttons: the controls' look, "classic" (the
 -- game's: red buttons, gold-rimmed boxes) | "flat" (the theme's colours);
 -- buttonColor: a flat button's fill; font: "default" (the game's) or a FONT_FILES key
 Theme.PRESETS = {
-  classic = { label = "Classic", bg = { 0.03, 0.03, 0.03 }, texture = true, border = "dialog", borderColor = { 1, 1, 1 },
-              accent = { 1, 0.82, 0 }, text = { 1, 1, 1 }, panel = { 0.05, 0.05, 0.05 }, buttons = "classic",
+  -- Classic: charcoal and cool grey ("stone"), the game's yellow only for titles and the selection
+  classic = { label = "Classic", bg = { 0.043, 0.047, 0.055 }, texture = true, border = "dialog", borderColor = { 1, 1, 1 },
+              accent = { 1, 0.82, 0 }, text = { 1, 1, 1 }, panel = { 0.09, 0.098, 0.114 }, line = { 0.263, 0.286, 0.329 }, buttons = "classic",
               buttonColor = { 0.35, 0.08, 0.06 }, font = "default" },
   dark = { label = "Dark", bg = { 0.08, 0.08, 0.09 }, texture = false, border = "thin", borderColor = { 0.38, 0.38, 0.42 },
-           accent = { 0.45, 0.78, 1 }, text = { 0.92, 0.92, 0.92 }, panel = { 0.12, 0.12, 0.13 }, buttons = "flat",
+           accent = { 0.45, 0.78, 1 }, text = { 0.92, 0.92, 0.92 }, panel = { 0.12, 0.12, 0.13 }, line = { 0.28, 0.3, 0.34 }, buttons = "flat",
            buttonColor = { 0.2, 0.2, 0.23 }, font = "default" },
   alliance = { label = "Alliance", bg = { 0.03, 0.06, 0.14 }, texture = true, border = "dialog", borderColor = { 0.6, 0.75, 1 },
-               accent = { 1, 0.85, 0.4 }, text = { 0.95, 0.96, 1 }, panel = { 0.05, 0.09, 0.2 }, buttons = "flat",
+               accent = { 1, 0.85, 0.4 }, text = { 0.95, 0.96, 1 }, panel = { 0.05, 0.09, 0.2 }, line = { 0.22, 0.3, 0.46 }, buttons = "flat",
                buttonColor = { 0.1, 0.2, 0.45 }, font = "default" },
   horde = { label = "Horde", bg = { 0.12, 0.03, 0.02 }, texture = true, border = "dialog", borderColor = { 1, 0.5, 0.4 },
-            accent = { 1, 0.62, 0.2 }, text = { 1, 0.95, 0.9 }, panel = { 0.18, 0.05, 0.03 }, buttons = "classic",
+            accent = { 1, 0.62, 0.2 }, text = { 1, 0.95, 0.9 }, panel = { 0.18, 0.05, 0.03 }, line = { 0.4, 0.2, 0.15 }, buttons = "classic",
             buttonColor = { 0.45, 0.1, 0.05 }, font = "default" },
   arcane = { label = "Arcane", bg = { 0.07, 0.03, 0.12 }, texture = false, border = "thin", borderColor = { 0.62, 0.42, 0.92 },
-             accent = { 0.82, 0.62, 1 }, text = { 0.95, 0.92, 1 }, panel = { 0.11, 0.05, 0.18 }, buttons = "flat",
+             accent = { 0.82, 0.62, 1 }, text = { 0.95, 0.92, 1 }, panel = { 0.11, 0.05, 0.18 }, line = { 0.34, 0.23, 0.48 }, buttons = "flat",
              buttonColor = { 0.26, 0.12, 0.42 }, font = "default" },
 }
 Theme.ORDER = { "classic", "dark", "alliance", "horde", "arcane" }
 Theme.FONT_FILES = { friz = "Fonts\\FRIZQT__.TTF", arial = "Fonts\\ARIALN.TTF", morpheus = "Fonts\\MORPHEUS.TTF", skurri = "Fonts\\SKURRI.TTF" }
 Theme.FONT_LABELS = { { "theme", "The theme's" }, { "default", "The game's" }, { "friz", "Friz Quadrata" },
                       { "arial", "Arial Narrow" }, { "morpheus", "Morpheus" }, { "skurri", "Skurri" } }
-Theme.COLOR_FIELDS = { { "bg", "Background" }, { "panel", "Panels" }, { "borderColor", "Border" },
+Theme.COLOR_FIELDS = { { "bg", "Background" }, { "panel", "Panels" }, { "line", "Lines and tags" }, { "borderColor", "Border" },
                        { "accent", "Accent (titles, gold text)" }, { "text", "Text" }, { "buttonColor", "Flat buttons" } } -- (flat controls: panel colour, border colour)
 
 local function copy(t)
@@ -45,6 +48,9 @@ local function copy(t)
 end
 Theme.Copy = copy
 
+-- one colour with a share k (0 to 1) of another mixed in
+function Theme.Mix(a, b, k) return { a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k, a[3] + (b[3] - a[3]) * k } end
+
 -- The theme in effect: the chosen preset or Custom (missing fields from Classic), with the
 -- options' font, font size, opacity and button look on top. get(key) reads an option.
 function Theme.Resolve(get)
@@ -53,6 +59,8 @@ function Theme.Resolve(get)
   if key == "custom" then base = get("themeCustom") end
   if type(base) ~= "table" then base = Theme.PRESETS.classic end
   local t = copy(base)
+  -- a Custom from before themes had a line colour: one that goes with its panels
+  if t.line == nil and t.panel then t.line = Theme.Mix(t.panel, t.text or { 1, 1, 1 }, 0.2) end
   for k, v in pairs(Theme.PRESETS.classic) do if t[k] == nil then t[k] = copy(v) end end
   local font = get("themeFont")
   if font and font ~= "theme" then t.font = font end
@@ -188,9 +196,14 @@ function Theme.ApplyPanel(rec, t)
   local f = rec.frame
   if not f.SetBackdropColor then return end
   f:SetBackdropColor(t.panel[1], t.panel[2], t.panel[3], rec.alpha * math.max(t.opacity, 0.5))
-  local c = t.borderColor
-  local k = (t.border == "dialog" or t.border == "gold") and 0.55 or 0.8
-  f:SetBackdropBorderColor(c[1] * k, c[2] * k, c[3] * k, 0.9)
+  local c = Theme.Line(t, 1.6) -- (its border art is itself dark)
+  f:SetBackdropBorderColor(c[1], c[2], c[3], 0.9)
+end
+
+-- the theme's line colour, k times as bright
+function Theme.Line(t, k)
+  local c = t.line
+  return { math.min(1, c[1] * k), math.min(1, c[2] * k), math.min(1, c[3] * k) }
 end
 
 -- A panel button (UIPanelButtonTemplate) that follows the theme: classic red art, or flat (a fill,
@@ -361,11 +374,106 @@ function Theme.ScrollBar(scroll)
   return register(rec)
 end
 
--- a list row's hover highlight: the quest-title glow, or a wash of the accent colour
-Theme.ROW_HIGHLIGHT = "Interface\\QuestFrame\\UI-QuestTitleHighlight"
+-- a list row's highlight (under the mouse, and the row selected): a wash of the line colour, or of
+-- the accent colour with flat controls
+Theme.ROW_HIGHLIGHT = "Interface\\QuestFrame\\UI-QuestTitleHighlight" -- until a theme is applied
 function Theme.RowHighlight(b)
   b:SetHighlightTexture(Theme.ROW_HIGHLIGHT, "ADD")
   return register({ kind = "row", obj = b })
+end
+
+-- An area of the window: a fill and the lines that set it off, drawn on the frame itself, so it is
+-- always behind what the frame holds. Roles: "panel" (a framed box), "bar" (the title bar),
+-- "head" (a box's heading), "foot" (the bottom bar), "strip" (the view icons' column). Place the
+-- returned texture; the lines follow it. place(section, t) places it when the theme decides where.
+Theme.SECTION_EDGES = { panel = { "TOP", "BOTTOM", "LEFT", "RIGHT" }, bar = { "BOTTOM" }, head = { "BOTTOM" }, foot = { "TOP" }, strip = { "RIGHT" } }
+function Theme.Section(frame, role, place)
+  local s = frame:CreateTexture(nil, "BACKGROUND", nil, role == "head" and 1 or -6)
+  local rec = { kind = "section", obj = s, role = role, place = place, edges = {} }
+  for _, side in ipairs(Theme.SECTION_EDGES[role]) do
+    local e = frame:CreateTexture(nil, "BACKGROUND", nil, 2)
+    if side == "TOP" or side == "BOTTOM" then
+      e:SetPoint(side .. "LEFT", s, side .. "LEFT", 0, 0) e:SetPoint(side .. "RIGHT", s, side .. "RIGHT", 0, 0) e:SetHeight(1)
+    else
+      e:SetPoint("TOP" .. side, s, "TOP" .. side, 0, 0) e:SetPoint("BOTTOM" .. side, s, "BOTTOM" .. side, 0, 0) e:SetWidth(1)
+    end
+    rec.edges[#rec.edges + 1] = e
+  end
+  register(rec)
+  return s
+end
+
+-- a thin line across, in the theme's line colour (place and size the returned texture)
+function Theme.Rule(frame)
+  local x = frame:CreateTexture(nil, "ARTWORK")
+  x:SetHeight(1)
+  register({ kind = "rule", obj = x })
+  return x
+end
+
+-- every other row of a list, a little lighter
+function Theme.Stripe(row)
+  local x = row:CreateTexture(nil, "BACKGROUND", nil, 1)
+  x:SetAllPoints()
+  return register({ kind = "stripe", obj = x })
+end
+
+-- A tab: plain text, the one chosen (b:SetActive) in the accent colour with a line under it.
+function Theme.Tab(parent)
+  local b = CreateFrame("Button", nil, parent)
+  local rec = { kind = "tab", obj = b }
+  b.text = b:CreateFontString(nil, "ARTWORK", "WoogleFontNormal")
+  b.text:SetPoint("CENTER", 0, 0)
+  b:SetFontString(b.text)
+  b.line = b:CreateTexture(nil, "ARTWORK")
+  b.line:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 4, 0)
+  b.line:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -4, 0)
+  b.line:SetHeight(2)
+  b.hl = b:CreateTexture(nil, "HIGHLIGHT")
+  b.hl:SetAllPoints()
+  function b:SetActive(on)
+    self.active = on and true or false
+    if Theme.current then Theme.ApplyControl(rec, Theme.current) end
+  end
+  b:SetActive(false)
+  register(rec)
+  return b
+end
+
+-- A quiet button: plain text in a thin box, drawn the same with classic and flat controls (the
+-- Items sidebar's Filters and Clear, and the tags of the filters that are on: lit).
+function Theme.Box(parent, lit)
+  local b = CreateFrame("Button", nil, parent)
+  b.text = b:CreateFontString(nil, "ARTWORK", "WoogleFontNormalSmall")
+  b.text:SetPoint("CENTER", 0, 0)
+  b:SetFontString(b.text)
+  register({ kind = "box", obj = b, lit = lit, flat = flatPieces(b) })
+  return b
+end
+
+-- an icon button of the window's view strip: a square with a thin border; b:SetActive(on) marks the
+-- view shown (full colour, an accent border and bar at its left edge; the others are dimmed).
+-- iconInset: how far the icon stays off the edges (art that isn't a framed icon needs more room).
+function Theme.NavButton(parent, icon, iconInset)
+  local b = CreateFrame("Button", nil, parent)
+  local rec = { kind = "nav", obj = b, flat = flatPieces(b) }
+  local i = iconInset or 2
+  b.icon = b:CreateTexture(nil, "ARTWORK")
+  b.icon:SetPoint("TOPLEFT", b, "TOPLEFT", i, -i)
+  b.icon:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -i, i)
+  b.icon:SetTexture(icon)
+  if not iconInset then b.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93) end -- cut the icon's own frame
+  b.bar = b:CreateTexture(nil, "OVERLAY")
+  b.bar:SetPoint("TOPRIGHT", b, "TOPLEFT", -1, 0)
+  b.bar:SetPoint("BOTTOMRIGHT", b, "BOTTOMLEFT", -1, 0)
+  b.bar:SetWidth(3)
+  function b:SetActive(on)
+    self.active = on and true or false
+    if Theme.current then Theme.ApplyControl(rec, Theme.current) end
+  end
+  b:SetActive(false)
+  register(rec)
+  return b
 end
 
 -- textures that only take a tint (the resize grip): the border colour, or as drawn
@@ -442,10 +550,39 @@ function Theme.ApplyControl(rec, t)
       if flat then
         hl:SetColorTexture(accent[1], accent[2], accent[3], 0.16)
       else
-        hl:SetTexture(Theme.ROW_HIGHLIGHT)
+        local c = Theme.Line(t, 1.2)
+        hl:SetColorTexture(c[1], c[2], c[3], 0.5)
       end
       if hl.SetBlendMode then hl:SetBlendMode("ADD") end
     end
+  elseif rec.kind == "section" then
+    local a = math.max(t.opacity, 0.5)
+    local fill = panel
+    if rec.role == "strip" then fill, a = { 0, 0, 0 }, a * 0.45
+    elseif rec.role == "foot" then fill, a = { 0, 0, 0 }, a * 0.3
+    elseif rec.role ~= "panel" then fill = Theme.Mix(panel, t.line, 0.2) end
+    o:SetColorTexture(fill[1], fill[2], fill[3], a * (rec.role == "panel" and 0.9 or 1))
+    local c = t.line
+    for _, e in ipairs(rec.edges) do e:SetColorTexture(c[1], c[2], c[3], 1) end
+    if rec.place then o:ClearAllPoints() rec.place(o, t) end
+  elseif rec.kind == "rule" then
+    o:SetColorTexture(t.line[1], t.line[2], t.line[3], 1)
+  elseif rec.kind == "stripe" then
+    o:SetColorTexture(t.text[1], t.text[2], t.text[3], 0.035)
+  elseif rec.kind == "box" then
+    showFlat(rec.flat, true, Theme.Mix(panel, t.line, rec.lit and 0.45 or 0.15), Theme.Line(t, 1.5), accent)
+    o.text:SetTextColor(t.text[1] * 0.9, t.text[2] * 0.9, t.text[3] * 0.9)
+  elseif rec.kind == "tab" then
+    local c = o.active and accent or Theme.Mix({ 0, 0, 0 }, t.text, 0.7)
+    o.text:SetTextColor(c[1], c[2], c[3])
+    o.line:SetColorTexture(accent[1], accent[2], accent[3], 1)
+    o.line:SetShown(o.active)
+    o.hl:SetColorTexture(accent[1], accent[2], accent[3], 0.12)
+  elseif rec.kind == "nav" then -- drawn the same with classic and flat controls
+    showFlat(rec.flat, true, o.active and Theme.Mix(panel, t.line, 0.6) or panel, o.active and accent or Theme.Line(t, 1.3), accent)
+    o.bar:SetColorTexture(accent[1], accent[2], accent[3], 1)
+    o.bar:SetShown(o.active)
+    o.icon:SetAlpha(o.active and 1 or 0.65)
   elseif rec.kind == "tint" then
     for _, tex in ipairs(stateTextures(o)) do
       if flat then tex:SetVertexColor(edge[1], edge[2], edge[3]) else tex:SetVertexColor(1, 1, 1) end

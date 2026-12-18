@@ -5,6 +5,181 @@ numbers from `IMPROVEMENTS.md` (kept there, so the two files can be read side by
 without one were built outside the backlog. Open ideas, and what is still open on partly done ones,
 stay in `IMPROVEMENTS.md`.
 
+## 0.15.0 (released 2026-12-18)
+
+Built on branch `feature/next-release` after 0.14.0.
+
+### 2026-12-18
+
+- **Ctrl-click to try on**: an item anywhere in Woogle's window (a result, a row, the header) opens in
+  the dressing room on Ctrl-click, as in your bags; Shift-click still links it in chat (the game's own
+  modified-click bindings, `UI.itemModifiedClick`). Something you can't wear opens as a plain click.
+- **Setup, What's new and Options in the window**: a first-time setup (`UI/Welcome.lua`: what Woogle
+  does, then tooltips, recording and the window, whose choices set the real options, then commands
+  and where everything is; `/woogle welcome`); after an update a popup with what's new since the
+  version last seen (option `whatsNew`); two pages over the window, opened from icons at the bottom
+  of the view strip: **What's new** (every version's changes, `UI/Changelog.lua`, `UI/NewsPage.lua`,
+  `/woogle news`) and **Options** (the same options as the game's page, `UI/OptionsPage.lua`: both are
+  built from one list, `Options.Spec`).
+- **Woogle's own data source** (21): `/woogle export` copies the recorder's data, without character
+  names, times, lists, settings or other players' data, into the **Woogle Export** companion addon
+  (`Woogle_Export/`, load-on-demand, its own SavedVariables file, `Recorder/Export.lua`), with an
+  anonymous submitter id. `tools/woogle-source.mjs` adds up a folder of those files (one per
+  submitter: the newest export wins; no id: the file name) into `tools/woogle-source.json`, and
+  `build.mjs` merges it last: two submitters agreeing take over (quest rewards, money, experience,
+  vendor prices, removing an unlimited item two saw missing from a whole inventory); drop rates add
+  up every submitter's corpses and finds and replace Classic's from 100 corpses in all; one fills gaps (rewards with unknown counts, "?" chances from 10 corpses, items
+  vendors sell, qualities, positions, new NPCs, items and quests). Limited stock, conditions, events,
+  quest-only drops and world drops are never overridden. Packaged as a second folder (`.pkgmeta`
+  move-folders, `package.mjs`).
+- **Prices per vendor and source disagreements** (63, 64): an item whose vendors differ (price, cost,
+  or the reputation it needs) keeps each vendor's own (`VendorCosts.lua` `VV`): 14 Forever items need
+  a faction's Alliance half at one vendor and its Horde half at another, and are now rewards of both
+  factions, each vendor showing its own requirement. The build counts where its sources disagree
+  (AllTheThings' price against the client's, CMaNGOS's NPC flags against QuestieDB's, a standing)
+  with examples in `build-summary.json`; `validate.mjs` prints the counts.
+- **Services and flight masters** (37, 10): NPCs know their services (flight master, innkeeper, repairs,
+  banker, auctioneer, stable master, spirit healer, battlemaster; NPC field 8 from CMaNGOS's and
+  QuestieDB's NPC flags together, and titles). The NPCs view's filter lists each, nearest first ("the
+  nearest repair"); an NPC's header names them; a zone's NPCs say "Innkeeper",
+  "Armorer (repairs)" (`DB.HasService`, `DB.ServiceNpcs`, `DB.NearestService`, `DB.WorldPoint`).
+  Respawn times from two minutes up read in minutes.
+- **Events view** (59): every world event, on now first, then the soonest, with when it is on and
+  how long is left, from the game's calendar (`C_Calendar`, matched by name); events it doesn't show
+  go by Classic's schedule (CMaNGOS game_event and game_event_time, `Events.lua` `ET`), and say so.
+  Tabs for what each brings: NPCs, quests, items and objects (`DB.GetEvents`, `DB.EventWindow`,
+  `DB.EventMembers`). Filters: on now, within 30 days. Header click: the calendar. `/woogle events`.
+
+### 2026-12-17
+
+- **Mob details** (62): an NPC's header says its creature type and, for open-world mobs, how long it
+  takes to respawn ("respawns 90 min - 2.5 h"); a new **Abilities** tab lists what it is immune to
+  (stun, fear, mind control, fire, ...) and the spells it casts, each with the game's tooltip. Mob
+  tooltips say "Immune: Stun, Fear" and when a rare comes back (option "Immunities and respawns on
+  mobs", `tipMobDetails`). Classic's data (CMaNGOS creature_template immune masks, spell lists,
+  spawn times; `Data/MobDetails.lua`, `DB.GetMobDetails`, `DB.FormatRespawn`); none for NPCs new in Forever.
+- **Item sets** (56): a piece of a set gets a **Set** tab in Items: every piece with where it comes
+  from and whether you have it (bags, bank or worn), then the set bonuses, green once you have enough
+  pieces, and "Dreadmist Raiment: 8 pieces, 2 yours". 219 sets from the Forever client's ItemSet and
+  ItemSetSpell tables (Forever's reworked bonuses too, e.g. Defias Leather), the values filled in at
+  build time; for the few left (proc chances, durations) the game's own text (`DB.GetItemSet`,
+  `DB.ItemSetOf`, `Data/ItemSets.lua`).
+- **Bosses and drops in the Zones view** (57, 8): a dungeon or raid's **Bosses** tab lists its bosses
+  in fight order (the Forever client's DungeonEncounter table, matched to NPCs by name; events like
+  The Seven by name only), each with how many of the place's notable drops are its own; click one for
+  its loot in NPCs. The header says the level to enter and any key (Onyxia's Drakefire Amulet), and
+  the tab notes shortcut quests (Molten Core's window), from CMaNGOS's entry rules. Every zone and
+  instance gets a **Drops** tab: Uncommon or better items its mobs drop that belong to the place
+  (most of their droppers are here, or 5% or more), bosses in orange (`DB.InstanceInfo`,
+  `DB.ZoneDrops`, Instances.lua fields 4 and 5). Hunter pets (55) put off.
+- **Data refresh**: Forever client build 1.60.1.71427 (was 71346), AllTheThings 5.5.8 (was 5.5.5),
+  Classic Era 1.15.9.71313 for telling recipes apart, QuestieDB's latest Forever data: 14 more quests,
+  10 more NPCs, 6 more recipes, about 530 more drops; CMaNGOS classic-db unchanged.
+- **More Forever items and quest rewards from AllTheThings**: about 1,300 Forever items the client's
+  item tables don't name yet (added by hotfix) are now in Woogle when AllTheThings lists them and
+  QuestieDB names them (e.g. Operator's Gloves); their quality comes from the game. Quests get the
+  rewards Forever added that the open data lacks (about 720, e.g. Gyrodrillmatic Excavationators,
+  Wanted: "Hogger"), and new items the mobs AllTheThings says drop them (`att.mjs`, `build.mjs`).
+- **My Data names quest rewards**: rewards Woogle's data doesn't have keep their name and quality
+  from the quest window; ones recorded before are named by asking the game.
+
+### 2026-12-15
+
+- **My Data** (was My Loot; 41): everything the recorder captured, whether or not Woogle's data has it
+  (`Core/MyData.lua`, pure: `MyData.Search`, `Totals`).
+  - Types: NPCs, looted mobs, items, quests, nodes and chests, vendors, fishing. "All activity" is
+    everything, what you came across last (hovering counts) at the top; it keeps up while the window
+    is open (`UI.mineTick`). Filter: Not in Woogle's data.
+  - Pages of their own for items (where you got it with your own rates, who sold it, quests that gave
+    it) and quests (rewards, experience, giver and ender as you saw them); NPCs say when you first and
+    last saw them. Nothing selected: an overview with a count per type.
+  - Right-click, Forget this: deletes one thing from the record (`Recorder.Forget`).
+  - The recorder keeps a log of what you come across (`rec.seen`, `Recorder.See`: every NPC targeted,
+    moused over or whose nameplate shows, every item looted, carried, on sale or offered; one number
+    each, first and last time), and every quest, not only Forever's. Drop counts stay per source, as
+    before: an item's rate needs the corpses that didn't have it. Option: Record what you come across.
+- **Experience rounded as the client does** (`DB.RoundXP`), checked against amounts seen in game.
+- **Quests: what can I do now** (11, 33, 35), filters of every quest:
+  - Available now (`questAvailable` in `Core/DB.lua`): your faction, class, level and profession
+    skill, not in your log or completed, every quest before it done (`DB.QuestUnlocked`), and
+    neither what it leads to done nor, for a breadcrumb, its target picked up. World event quests
+    are left out. Nothing typed: the zone you are in first (`QuestLog.byZone`).
+  - Reward: gear your class can use, or a slot or weapon type of it. Reputation: quests that raise
+    a faction (`DB.QuestFactions`). My level now leaves out other classes' quests.
+- **Quest experience**: in the Rewards panel, the quest tooltip and `/woogle quest`, with what you
+  would get at your level (`DB.QuestXP`), for 3,492 quests: the full Classic amount, worked out in the
+  build from CMaNGOS's money paid at the level cap (`Data/QuestXP.lua`). The recorder adds it for
+  Forever's own quests, and what you saw wins. A list of quests can go by "Most XP first".
+- **Who can take a quest** (`Data/QuestLimits.lua`, from QuestieDB, 1,240 quests): races (also in the
+  quest's header), quests that rule each other out, reputation needed, highest level, a spell you must
+  or must not know. Available now follows them.
+- **Quests as their giver showed them** (13): the recorder keeps the rewards (choices, counts,
+  money), giver and ender of quests new or changed in Forever from the quest window
+  (`Recorder.RecordQuest`, `WoogleDB.rec.quests`): no open data has the item rewards of 1,608 of
+  the 1,872 new ones. `DB.GetQuest` merges them in ("as you saw them"), items and NPCs list them,
+  and quests the data doesn't know at all can be searched and opened.
+- **Items: required level and kinds** (27, 29): the My level checkbox is now a Level filter (up to
+  my level, my last 10 levels, the next 5 or 10: `DB.ITEM_LEVEL_WINDOWS`), and the slot dropdown
+  also has consumables, trade goods, recipes per profession, mounts, pets, keys and quest items.
+- **Spells: not learned yet, learnable now, already learned** (44): `DB.IsSpellKnown`,
+  `DB.CanLearnSpell` (class and level, or your skill in the profession, `DB.MySkills`).
+- **View strip**: an icon per view down the window's left edge (`UI.NAV`, `UI.buildNav`,
+  `Theme.NavButton`) instead of ten buttons along the top: All and the database views, then My Loot
+  and Lists; a tooltip names each, and the view shown is marked. Room for more views.
+- **New window layout**: a title bar with the view's icon and name (`UI.buildBars`; Clear map pins
+  is a small icon there), the sidebar and the details each in a framed box with the selection's name
+  in a tinted heading (`UI.buildBoxes`, `Theme.Section`), a bottom bar with the version and, on
+  hover, the data sources. Lists have every other row tinted (`Theme.Stripe`), drop chances a thin
+  bar against the list's best (`UI.chanceBar`), and tabs are text with a line under the one chosen
+  (`Theme.Tab`).
+- **Recent lookups**: a view with nothing selected says what to do and lists the last eight things
+  you looked up in it (`UI.noteRecent`, `WoogleDB.ui.recent`); the All page lists them for every
+  kind while nothing is typed.
+- **Filters in every view** (40, 46 in part): one strip for all sidebars (`UI/FilterStrip.lua`,
+  `UI.buildStrip`): a Filters button with how many are on, a tag per filter (a click takes it off),
+  the controls folded away until you open them (remembered per view), and Clear. New filters:
+  - NPCs: rank (elites, rares, bosses) apart from what they do, place (your zone, dungeons and
+    raids, open world), New.
+  - Quests: My zone, My level (`DB.FilterQuests`, `DB.GreyLevel`; quests without a known level
+    pass), New, Hide completed; "In my quest log" is a checkbox above the filters.
+  - Zones: continent, My level. Objects: place, Starts a quest, New. Spells: how it is learned, My
+    level, New. Factions: gained by quests, your standing. My Loot: My zone. Lists: what they hold,
+    Tracked, Unfinished.
+  - An id typed in Objects or Spells finds its entry whatever the filters, as in Items.
+- **Classic theme recoloured** ("stone and gold"): charcoal and cool grey, the game's yellow only
+  for titles and what is selected. Every theme has a line colour of its own (`line`: lines, tags,
+  headings, the highlighted row), also a Custom colour.
+
+### 2026-12-14
+
+- **Memory, phase 2** (49-53): what Woogle keeps after use, measured with `/woogle mem`.
+  - Slimmer search indexes (49): the item and NPC search indexes are parallel lists (ids,
+    lower-case names, a normalized name only where punctuation makes it differ) instead of a table
+    per entry (about 40,000 of them), and scoring builds no strings per entry.
+  - Release indexes when idle (50): five minutes after the window closes (`UI.INDEX_RELEASE_DELAY`)
+    the lazy indexes go too (`DB.ReleaseIndexes`: zones, quest chains and objectives, objects,
+    spells, factions, trainer lists, vendor and loot sets, other players' data;
+    `Search.ReleaseIndexes`: item, NPC and quest search), built again on first use.
+    `/woogle mem clear` releases them as well, and `/woogle mem` says when the automatic cleanup
+    runs next ("auto-cleanup: caches in 0:42, indexes in 4:42 (window closed 0:18 ago; ...)",
+    `UI.CleanupStatus`).
+  - No freeze on the first search: an All search needs every index, which took about a second to
+    build after they were released. The page now shows "Searching..." and builds them in slices of
+    about 10 ms per frame (`Search.Prepare`, `DB.RunInSlices`, `DB.Pause`), starting when the page
+    opens. The work itself is about half: the zone index checks a spawn only against the subzone
+    outlines near it (a grid), plain names aren't normalized, and names sort letter by letter.
+  - `/woogle mem` no longer runs a full garbage collection (it covers every addon and froze the
+    game): `/woogle mem full` does, as does `clear`.
+  - Sparse item fields (52): item rows stop at field 15; fields 16-28 (vendors, price, fishing,
+    containers, disenchanting, events, pools, origin, slot, classes) are one table per field
+    (`WoogleData.itemX`), so only the items that have them pay (about 3.4 MB less at login; the
+    data files are about 10% smaller too).
+  - Lighter spawns (51): decoded spawn points are flat lists (x1, y1, x2, y2, ...), not a table
+    per point (`DB.PointCount`).
+  - Fewer short-lived tables (53, tooltips): the game redraws an item tooltip about once a second
+    while you hover it; Woogle's lines for it are kept for two seconds and replayed, so a hover no
+    longer builds the item, its sorted sources and their NPCs again each time.
+
 ## 0.14.0 (released 2026-12-13)
 
 Built on branch `feature/objects-spells` (and the branches merged into it) after 0.13.0, then on

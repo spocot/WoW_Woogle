@@ -7,7 +7,7 @@ and the `fengari` dev dependency (`npm install` once).
 node fetch.mjs        # downloads inputs into .cache/
 node extract.mjs      # streams the CMaNGOS SQL dump -> .cache/extract/*.json         (~1 s)
 node corrections.mjs  # QuestieDB Forever quests/NPCs/objects + corrections -> .cache/corrected.json (~13 s)
-node att.mjs          # AllTheThings' Forever vendor items (vendor, cost, reputation) -> .cache/att.json (~2 s)
+node att.mjs          # AllTheThings' Forever vendor items, items, quest rewards, drops -> .cache/att.json (~2 s)
 node build.mjs        # resolves loot, spawns, recipes, quests -> ../Data/*.lua + Data.xml (~3 s)
 node validate.mjs     # parses the output back and checks known facts
 node analyze.mjs      # optional statistics / spot checks (pass item ids as args)
@@ -22,7 +22,14 @@ shows what changed (only `Meta.lua`'s timestamp means nothing did).
 
 `att.mjs` runs AllTheThings' database files the same way, against stub constructors that only
 record their arguments, and keeps an item with a cost or a reputation requirement under an NPC as
-that NPC's vendor item.
+that NPC's vendor item. It also lists every item ATT puts in the game (not in `NeverImplemented` or
+`HiddenQuestTriggers`, nor marked never implemented or removed, `u` 1 or 2), the items directly in a
+quest's `g` (what it gives) and the items under an NPC that aren't sold (drops). `build.mjs` adds the
+listed items the client's ItemSparse lacks (hotfixed since) when QuestieDB names them: class, subclass
+and slot from the client's Item table, no quality (the addon asks the game: `itemQuality` in
+`Core/DB.lua`), and not QuestieDB's vendors for them (it lists some quest givers as vendors). Quest
+rewards a quest row lacks are added as `r:id:0`; drops only for items Classic doesn't have, with an
+unknown chance.
 
 `corrections.mjs` runs QuestieDB's own Forever correction files (generated delta-base, player
 traces, quest relation traces, authored fixes) and its own `TablePatch` merge module inside
@@ -53,6 +60,10 @@ to check every file.
 | `classicItemDrops.lua` | QuestieDB `support/DropTables` | Wowhead-derived rates for quest items (off unless `WOOGLE_USE_WOWHEAD=1`) |
 | `ItemSparse`, `Item`, `UiMap` CSV | wago.tools, product `wowf`, build `FOREVER_BUILD` | Forever item names/quality/class (incl. new 270000+ ids), map names |
 | `SpellReagents`, `SpellEffect`, `SkillLineAbility`, `SkillLine`, `SpellName` CSV | wago.tools, `wowf` build | recipes: reagents, created item/count, profession, yellow/grey difficulty |
+| `DungeonEncounter`, `ItemSet`, `ItemSetSpell` CSV | wago.tools, `wowf` build | bosses per instance in fight order (Instances.lua field 4); item sets and their bonuses |
+| `creature_template` immune masks, `creature_template_spells`, `creature_spell_list`, `creature` spawn times | CMaNGOS dump | mob details: `MobDetails.lua` `MD[npcId]="type;mechanicMask;schoolMask;respawnMin;respawnMax;spellId,..."` (trailing empties left out), `MS[spellId]=name` |
+| `woogle-source.json` (committed) | players' `/woogle export` files in `tools/submissions/`, by `woogle-source.mjs` | Woogle's own source, merged last in `build.mjs` (rules at its "Woogle players' data" section): counts per fact and how many submitters back each; no ids |
+| `areatrigger_teleport` | CMaNGOS dump | what an instance takes to enter: level, key items, quests (Instances.lua field 5) |
 | `SkillLineAbility` CSV (Era) | wago.tools, `wow_classic_era` build `ERA_BUILD` | recipe origin: Classic vs Season of Discovery vs new in Forever |
 | `npc_trainer*`, `spell_template`, recipe items | CMaNGOS dump | recipe learn-at skill and the pattern/plans item that teaches it |
 | `foreverQuestDB.lua` + `src/corrections/Forever/{generated,traces}/*` and `forever*Fixes.lua` | QuestieDB | quests (incl. ~1,830 Forever-new), ~5,440 Forever-new NPCs, ~800 objects, with spawns |
@@ -62,7 +73,7 @@ to check every file.
 | `AreaTable`, `QuestSort`, `Faction`, `QuestV2` CSV | wago.tools, `wowf` build | quest zone/category names, reputation faction names, quest id list |
 | `npc_vendor`, `npc_vendor_template`, `conditions` | CMaNGOS dump | vendor inventories (limited stock, restock time) and item requirements (reputation, quest, event) |
 | `ItemSparse` BuyPrice / VendorStackCount | wago.tools, `wowf` build | vendor prices (CMaNGOS `BuyPrice`/`BuyCount` for items missing there) |
-| `db/Camelot/Categories/*.lua` at `ATT_TAG` (5.5.5) | github.com/ATTWoWAddon/AllTheThings (MIT) | Forever vendor items the open data lacks: vendor, item/currency cost, reputation needed; run in the fengari VM by `att.mjs` against stub constructors -> `.cache/att.json` |
+| `db/Camelot/Categories/*.lua` at `ATT_TAG` (5.5.8) | github.com/ATTWoWAddon/AllTheThings (MIT) | Forever vendor items the open data lacks: vendor, item/currency cost, reputation needed; items in the game, quest rewards and drops; run in the fengari VM by `att.mjs` against stub constructors -> `.cache/att.json` |
 | `ItemSparse` InventoryType / AllowableClass | wago.tools, `wowf` build | equip slot and class restrictions for the Items filters (CMaNGOS `item_template` for items missing there) |
 | `creature_template` `NpcFlags`, QuestieDB `npcFlags` | CMaNGOS dump, QuestieDB | trainers without a known spell list (the trainer flag, 16) |
 | `fishing_loot_template`, `item_loot_template`, `disenchant_loot_template`, `item_template.DisenchantID` | CMaNGOS dump | fishing by area, container contents (clams, lockboxes, sacks), disenchanting results |
@@ -86,6 +97,11 @@ Each `Data/*.lua` file is a list of assignments into `WoogleData.*` (created by
   (percent, 2 decimals), `q` = quest-only drop, `+N` = pruned rarer sources (only with pruning
   turned on, see below). Drops leave out loot pools (field 25). `npcId:?` is a source QuestieDB
   lists for Forever without a chance (sorted last; your own loot gives it a rate from the first corpse).
+- Item rows stop at field 15. Fields 16-28 (below) are filled for few items, so each has a table of its
+  own, `WoogleData.itemX[n][itemId]`: lines `X16[id]=...` after the rows of the same file (a Lua row
+  reserves a slot for every field up to its last one; this saved about 3.4 MB in game). Field numbers
+  stay as documented here; `Core/DB.lua` reads them from `X[n][id]`, and `validate.mjs` puts them back
+  into whole rows.
 - Item field 26, NPC field 14, object field 6: origin, 2 = new in WoW: Forever (QuestieDB's Forever
   data creates it and CMaNGOS classic-db doesn't have it), 1 = Season of Discovery (items only: every
   recipe that makes or teaches it is a SoD recipe), nil = Classic. Shown as New / SoD in the window.
@@ -95,7 +111,9 @@ Each `Data/*.lua` file is a list of assignments into `WoogleData.*` (created by
   filters (`DB.ItemMatches`, `DB.FilterItems`).
 - `Npcs.lua`: `N[id]={name, minLvl, maxLvl, rank, spawns, zoneUiMap, subName, flags}` with spawns
   `"uiMapId:x,y|x,y;uiMapId:...;i<areaId>"` (`i` = inside that instance area) and flags 1 friendly to
-  the Alliance, 2 friendly to the Horde, 4 has an NPC function (vendor, trainer, ...).
+  the Alliance, 2 friendly to the Horde, 4 has an NPC function (vendor, trainer, ...), and services: 8 flight
+  master, 16 innkeeper, 32 repairs, 64 banker, 128 auctioneer, 256 stable master, 512 spirit healer, 1024
+  battlemaster (from CMaNGOS's and QuestieDB's NPC flags together, and the title when neither says).
 - NPC field 15: reputation per kill, `"factionId:value:maxStanding[:a|h];..."` (value can be
   negative; maxStanding 0 Hated .. 7 Exalted, a kill counts while you are at that standing or below;
   `a` / `h`: CMaNGOS TeamDependent rows, the faction only for the Alliance / the Horde).
@@ -103,7 +121,7 @@ Each `Data/*.lua` file is a list of assignments into `WoogleData.*` (created by
 - `Recipes.lua`: `P[skillLineId]=name` and `R[spellId]={name, skillLine, learnAt, yellow, grey,
   createdItem, createdCount, "reagent:n;...", teachItem, origin}` (origin 0 Classic, 1 SoD, 2 Forever;
   learnAt 0 = unknown, typically starter or Forever-new recipes).
-- `Objects.lua`: `O[id]={name, spawns, startsQuests, endsQuests}`; `Instances.lua`: `D[areaId]={name, parentUiMap, "uiMap:x,y;..."}`;
+- `Objects.lua`: `O[id]={name, spawns, startsQuests, endsQuests}`; `Instances.lua`: `D[areaId]={name, parentUiMap, "uiMap:x,y;...", bosses, entry}` (bosses in fight order from the client's DungeonEncounter, "npcId;...", "=Name" for an encounter no NPC is named like; entry from CMaNGOS areatrigger_teleport, "l:level;i:keyItem;q:quest every entrance needs;o:quest some need");
   `UiMaps.lua`: `M[uiMapId]=name`; `Factions.lua`: `F[factionId]=name` and `RR[factionId]="itemId:standing;..."` (reputation rewards: items
   that need that standing, 0 Hated .. 7 Exalted, lowest first); `Meta.lua`: build info and counts.
 - `Quests_NN.lua`: `Q[id]={name, level, reqLevel, side(0 any/1 A/2 H), classes, zoneName, zoneUiMap,
@@ -112,6 +130,13 @@ Each `Data/*.lua` file is a list of assignments into `WoogleData.*` (created by
   origin(0 Classic/1 changed/2 Forever), flags(1 repeatable, 2 dungeon, 4 raid, 8 group: CMaNGOS
   quest Type 81/62/1, else a dungeon or raid zone; 16 = deduced from the zone), sourceItem, skill "id:value",
   breadcrumbFor, spell}`.
+- `QuestXP.lua`: `XQ[questId]=experience`, the full Classic amount, worked out from CMaNGOS's
+  `RewMoneyMaxLevel` (copper paid instead at the level cap: 0.6 per point). Forever-new quests have none.
+- `QuestLimits.lua`: `QL[questId]="kind:value;..."` from QuestieDB, who can take a quest beyond faction,
+  level and class: `r:raceId,...` (only when not a whole faction; 95 / 96 Skyborne), `x:questId,...` (ruled
+  out once one of these is done or in your log), `m:faction:points` / `M:faction:points` (reputation needed /
+  no longer offered at; 0 = Neutral, 3000 Friendly, 9000 Honored, ...), `l:level` (highest), `s:spell`
+  (must know; negative: must not).
 - Quest back-references: item fields 13 rewardedBy, 14 neededFor, 15 startsQuest; NPC fields 9
   startsQuests, 10 endsQuests (all `"id;id"`).
 - Vendors: item field 16 soldBy `"npcId[:maxcount:restockSeconds][~conditionId];..."`, 17 buy
@@ -127,6 +152,13 @@ Each `Data/*.lua` file is a list of assignments into `WoogleData.*` (created by
   `"itemId:chance[q][xMin[-Max]];...;+N"` (`x2-8` = stack of 2 to 8).
 - Disenchanting: item field 22 disenchantId; 23 disenchantedFrom `"disenchantId:chance[xMin[-Max]];..."`;
   `Disenchant.lua`: `DE[disenchantId]={"Uncommon armor, item level 16-20", "itemId:chance[xMin[-Max]];..."}`.
+  `VendorCosts.lua` also holds `VV[itemId]="npc|copper|cost|factionId-rank;..."`: each vendor's own price, cost and
+  reputation needed, only for items whose vendors differ (a Forever faction's Alliance and Horde halves).
+  Where the sources disagree (an AllTheThings price against the client's, CMaNGOS's NPC flags against
+  QuestieDB's, a reputation standing) `build.mjs` counts it with examples in `.cache/build-summary.json`
+  (`disagreements`); `validate.mjs` prints the counts. Nothing is changed by it.
+  `ItemSets.lua`: `S[setId]={name, "itemId;...", {"[~]pieces:spellId:bonus text", ...}}` (sets with a piece Woogle knows; values
+  filled in from SpellEffect; `~`: a value is left as "?" and the addon asks the game for the text).
 - Trainers: NPC field 12 trainer list id, 13 kind (`c<classId>`, `t<skillLine>` profession, `m` riding,
   `p` pet skills, `x` other). `Trainers.lua`: `TL[listId]="spellId:cost:reqLevel[:skillLine:skillValue];..."`
   (identical lists stored once; the teach spells CMaNGOS lists are resolved to the spell they teach, and
@@ -134,7 +166,9 @@ Each `Data/*.lua` file is a list of assignments into `WoogleData.*` (created by
   type or class count as profession trainers when they teach recipes. NPCs with the trainer flag
   (`npcFlags` 16, QuestieDB's value first) that CMaNGOS has no list for (mostly new in Forever) get field 13
   only, read from their title ("Tailor" `t197`, "Druid Trainer" `c11`): what they teach is server data.
-- World events: `Events.lua`: `E[eventId]=name` (ambient timers such as day/night and fishing
+- World events: `Events.lua`: `E[eventId]=name` and `ET[eventId]="holiday;firstStart;everyMinutes;lengthMinutes"`
+  (Classic's schedule from `game_event` and `game_event_time`; holiday: the client's, which the in-game calendar
+  shows; the Lunar Festival and Noblegarden have none: they follow the moon and Easter) (ambient timers such as day/night and fishing
   seasons are left out); item field 24, NPC field 11, object field 5 and quest field 24 hold the
   event id. An NPC or object is an event one when every CMaNGOS spawn of it belongs to the event;
   an item when every drop, object, vendor (or event-condition vendor row) and quest-reward source is.
