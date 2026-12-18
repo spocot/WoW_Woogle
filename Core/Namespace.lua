@@ -11,7 +11,10 @@ WoogleData.recipes = WoogleData.recipes or {}     -- [spellId] = {name, skillLin
 WoogleData.professions = WoogleData.professions or {} -- [skillLineId] = name
 WoogleData.npcs = WoogleData.npcs or {}           -- [npcId]  = {name, minLvl, maxLvl, rank, spawns, zoneUiMap, subName, flags(1 friendly A, 2 friendly H, 4 NPC function)}
 WoogleData.objects = WoogleData.objects or {}     -- [objId]  = {name, spawns}
-WoogleData.instances = WoogleData.instances or {} -- [areaId] = {name, parentUiMap, entrances}
+WoogleData.mobDetails = WoogleData.mobDetails or {} -- [npcId] = "type;mechanicImmuneMask;schoolImmuneMask;respawnMin;respawnMax;spellId,..." (Classic's)
+WoogleData.mobSpells = WoogleData.mobSpells or {} -- [spellId] = name (the spells mobs cast)
+WoogleData.itemSets = WoogleData.itemSets or {} -- [setId] = {name, "itemId;...", {"[~]count:spellId:bonus text", ...}} (~: ask the game for the text)
+WoogleData.instances = WoogleData.instances or {} -- [areaId] = {name, parentUiMap, entrances, bosses ("npcId;...;=Name"), entry ("l:level;i:item;q:quest;o:shortcut quest")}
 WoogleData.uiMapNames = WoogleData.uiMapNames or {} -- [uiMapId] = name
 -- [questId] = {name, level, reqLevel, side(0 any,1 A,2 H), classes, zoneName, zoneUiMap, starts, ends, objectives,
 --              objectiveText, pre, preAll, next, rewards("i|c|r:id:count", r = QuestieDB, count unknown), money, rep, origin(0 Classic,1 changed,2 Forever), flags(1 repeatable,2 dungeon,4 raid,8 group,16 kind from zone),

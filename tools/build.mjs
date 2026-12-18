@@ -42,6 +42,7 @@ const itemTemplate = table("item_template");
 const gameobjectTemplate = table("gameobject_template");
 const creatureSpawns = table("creature");
 const creatureSpawnEntry = table("creature_spawn_entry");
+const areatriggerTeleport = table("areatrigger_teleport"); // what an instance needs to enter
 
 function readLuaBlock(file, varName) {
   const blocks = extractLuaStringBlocks(fs.readFileSync(inputPath(file), "utf8"));
@@ -1480,8 +1481,105 @@ const orphanItems = [...itemSources.keys()].filter((id) => !items.has(id));
   for (const [id, list] of [...deLoot].sort((a, b) => a[0] - b[0])) de.push(`DE[${id}]=${luaRow([deDesc.get(id), encodeCounted(list)])}`);
   writeData("Disenchant", de.join("\n") + "\n");
 }
+// Bosses: the Forever client's DungeonEncounter (name, instance map, order). Each boss is the NPC
+// named like it inside the instance, else the one of that name anywhere with the most loot ("A and
+// B": both; inside, a name that begins the other also does: Kirtonos the Herald); none found, the
+// name alone. An encounter map belongs to the instance whose NPCs its
+// names match most (the client's AreaTable puts Blackrock Depths and Onyxia's Lair on the wrong
+// map), else the instance area on that map. What it takes to enter: CMaNGOS areatrigger_teleport
+// (Classic's) per map: the lowest required level, and key items and quests every entrance needs;
+// a quest only some need is a shortcut (Molten Core's window).
+const instanceBosses = new Map(); // dungeons value -> ["npcId" | "=Name", ...]
+const instanceEntry = new Map();  // dungeons value -> "l:45;i:16309;q:7761;o:7848"
+let bossStats = {};
 {
-  // Instance areas: name + parent zone UiMap + entrance coords, so "inside <dungeon>" can be shown and pinned.
+  const norm = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const groups = new Map(); // dungeons value -> [areaIds]
+  for (const [area, d] of Object.entries(dungeons)) (groups.get(d) || groups.set(d, []).get(d)).push(Number(area));
+  const inside = new Map(); // dungeons value -> Map(norm name -> npcId)
+  const anywhere = new Map(); // norm name -> [npcIds]
+  const lootCount = new Map();
+  for (const s of itemSources.values()) for (const x of s.direct) lootCount.set(x.id, (lootCount.get(x.id) || 0) + 1);
+  for (const [id, n] of npcs) {
+    const k = norm(n.name);
+    (anywhere.get(k) || anywhere.set(k, []).get(k)).push(id);
+    for (const area of n.inst) {
+      const d = dungeons[area];
+      if (!d) continue;
+      const m = inside.get(d) || inside.set(d, new Map()).get(d);
+      if (!m.has(k) || (lootCount.get(id) || 0) > (lootCount.get(m.get(k)) || 0)) m.set(k, id);
+    }
+  }
+  const best = (k) => (anywhere.get(k) || []).slice().sort((a, b) => (lootCount.get(b) || 0) - (lootCount.get(a) || 0) || a - b)[0];
+  const at = parseCsv(fs.readFileSync(inputPath("areaTable"), "utf8"));
+  const continentOf = new Map(at.rows.map((r) => [Number(r[csvIndex(at.header, "ID")]), Number(r[csvIndex(at.header, "ContinentID")])]));
+  const enc = parseCsv(fs.readFileSync(inputPath("dungeonEncounter"), "utf8"));
+  const ex = (n) => csvIndex(enc.header, n);
+  const byMap = new Map(); // mapId -> [{ name, order, id }]
+  for (const r of enc.rows) {
+    const map = Number(r[ex("MapID")]);
+    (byMap.get(map) || byMap.set(map, []).get(map)).push({ name: r[ex("Name_lang")], order: Number(r[ex("OrderIndex")]) || 0, id: Number(r[ex("ID")]) });
+  }
+  const groupOfMap = new Map();
+  let matched = 0, named = 0, unmatched = 0, maps = 0;
+  for (const [map, list] of byMap) {
+    let pick = null, score = 0;
+    for (const [d] of groups) {
+      const m = inside.get(d);
+      const s = m ? list.filter((e) => m.has(norm(e.name))).length : 0;
+      if (s > score) { pick = d; score = s; }
+    }
+    if (!pick) for (const [d, areas] of groups) if (areas.some((a) => continentOf.get(a) === map)) { pick = d; break; }
+    if (!pick) continue;
+    groupOfMap.set(map, pick);
+    maps++;
+    const m = inside.get(pick) || new Map();
+    const out = instanceBosses.get(pick) || [];
+    const names = new Set();
+    for (const e of list.sort((a, b) => a.order - b.order || a.id - b.id)) {
+      const k = norm(e.name);
+      if (!k || names.has(k) || /no longer in use|unused|\btest\b/i.test(e.name)) continue; // (the same boss at several difficulties; placeholders)
+      names.add(k);
+      let ids = m.has(k) ? [m.get(k)] : best(k) ? [best(k)] : null;
+      if (!ids && k.length >= 6) {
+        const near = [...m.keys()].filter((n) => n.length >= 6 && (n.startsWith(k) || k.startsWith(n)));
+        if (near.length === 1) ids = [m.get(near[0])];
+      }
+      if (!ids && / and /.test(e.name)) {
+        const parts = e.name.split(/ and /).map((p) => m.get(norm(p)) || best(norm(p)));
+        if (parts.every(Boolean)) ids = parts;
+      }
+      if (ids) { for (const id of ids) if (!out.includes(String(id))) out.push(String(id)); matched++; if (!m.has(k)) named++; }
+      else { out.push("=" + e.name.replace(/;/g, ",")); unmatched++; }
+    }
+    instanceBosses.set(pick, out);
+  }
+  // entry rules
+  const tc = (r, n) => areatriggerTeleport.col(r, n);
+  const triggers = new Map(); // map -> rows
+  for (const r of areatriggerTeleport.rows) (triggers.get(tc(r, "target_map")) || triggers.set(tc(r, "target_map"), []).get(tc(r, "target_map"))).push(r);
+  for (const [map, rows] of triggers) {
+    let d = groupOfMap.get(map);
+    if (!d) for (const [g, areas] of groups) if (areas.some((a) => continentOf.get(a) === map)) { d = g; break; }
+    if (!d) continue;
+    const level = Math.min(...rows.map((r) => tc(r, "required_level") || 0));
+    const all = (key) => [...new Set(rows.flatMap((r) => [tc(r, key)]).filter(Boolean))];
+    const every = (key) => all(key).filter((v) => rows.every((r) => tc(r, key) === v));
+    const items = [...new Set([...every("required_item"), ...every("required_item2")])];
+    const quests = every("required_quest_done");
+    const shortcut = all("required_quest_done").filter((q) => !quests.includes(q));
+    const parts = [];
+    if (level > 0) parts.push(`l:${level}`);
+    for (const i of items) parts.push(`i:${i}`);
+    for (const q of quests) parts.push(`q:${q}`);
+    for (const q of shortcut) parts.push(`o:${q}`);
+    if (parts.length) instanceEntry.set(d, parts.join(";"));
+  }
+  bossStats = { bossMaps: maps, bosses: matched, bossesNamedElsewhere: named, bossesNameOnly: unmatched, instancesWithEntry: instanceEntry.size };
+}
+{
+  // Instance areas: name + parent zone UiMap + entrance coords, so "inside <dungeon>" can be shown and
+  // pinned; then its bosses in order and what it takes to enter.
   const lines = ["local D = WoogleData.instances"];
   const seen = new Set();
   for (const [area, d] of Object.entries(dungeons)) {
@@ -1490,9 +1588,118 @@ const orphanItems = [...itemSources.keys()].filter((id) => !items.has(id));
     const ent = d.entrances.map((e) => `${areaToUiMap[e[0]] || 0}:${luaNumber(e[1])},${luaNumber(e[2])}`).join(";");
     // parent zone: QuestieDB's, else the map of its first entrance (Naxxramas has none in Forever)
     const entMap = d.entrances.map((e) => areaToUiMap[e[0]]).find((m) => m);
-    lines.push(`D[${area}]=${luaRow([d.name, areaToUiMap[d.parentArea] || entMap || null, ent || null])}`);
+    lines.push(`D[${area}]=${luaRow([d.name, areaToUiMap[d.parentArea] || entMap || null, ent || null,
+      instanceBosses.get(d)?.join(";") || null, instanceEntry.get(d) || null])}`);
   }
   writeData("Instances", lines.join("\n") + "\n");
+}
+// Item sets: the Forever client's ItemSet (name, pieces) and ItemSetSpell (the bonus spell for N pieces),
+// for sets with a piece Woogle knows. Bonus texts are the spells' descriptions with their values
+// filled in from SpellEffect ($s1 = EffectBasePointsF, "$/1000;s1" divided, "$12345s1" another
+// spell's); one with something else left ($d, $h) is marked "~" and the addon asks the game for it.
+let itemSetStats = {};
+{
+  const sets = parseCsv(fs.readFileSync(inputPath("itemSet"), "utf8"));
+  const bonusCsv = parseCsv(fs.readFileSync(inputPath("itemSetSpell"), "utf8"));
+  const sp = parseCsv(fs.readFileSync(inputPath("spell"), "utf8"));
+  const se = parseCsv(fs.readFileSync(inputPath("spellEffect"), "utf8"));
+  const desc = new Map(sp.rows.map((r) => [Number(r[csvIndex(sp.header, "ID")]), r[csvIndex(sp.header, "Description_lang")] || ""]));
+  const points = new Map(); // "spell:index" -> value
+  const eS = csvIndex(se.header, "SpellID"), eI = csvIndex(se.header, "EffectIndex"), eB = csvIndex(se.header, "EffectBasePointsF");
+  for (const r of se.rows) points.set(`${r[eS]}:${r[eI]}`, Number(r[eB]) || 0);
+  const num = (v) => String(Math.round(Math.abs(v) * 100) / 100);
+  const fill = (spell) => {
+    let t = (desc.get(spell) || "").replace(/\r?\n/g, " ").trim();
+    const val = (other, n) => points.get(`${other || spell}:${Number(n) - 1}`);
+    t = t.replace(/\$\/(\d+);(\d*)[sSmM](\d)/g, (m, div, other, n) => { const v = val(other, n); return v == null ? m : num(v / Number(div)); });
+    t = t.replace(/\$(\d*)[sSmM](\d)/g, (m, other, n) => { const v = val(other, n); return v == null ? m : num(v); });
+    // the newer form, a sum in braces with the decimals to show: "${5/10}.1%" (only digits and
+    // operators are worked out)
+    t = t.replace(/\$\{([\d\s.+\-*\/()]+)\}(?:\.\d)?/g, (m, expr) => {
+      const v = Function(`"use strict"; return (${expr});`)();
+      return Number.isFinite(v) ? num(v) : m;
+    });
+    return t;
+  };
+  const bonusesOf = new Map();
+  const bS = csvIndex(bonusCsv.header, "SpellID"), bT = csvIndex(bonusCsv.header, "Threshold"), bSet = csvIndex(bonusCsv.header, "ItemSetID");
+  for (const r of bonusCsv.rows) (bonusesOf.get(Number(r[bSet])) || bonusesOf.set(Number(r[bSet]), []).get(Number(r[bSet]))).push({ spell: Number(r[bS]), n: Number(r[bT]) });
+  const lines = ["local S = WoogleData.itemSets"];
+  let kept = 0, bonuses = 0, partial = 0;
+  const iId = csvIndex(sets.header, "ID"), iName = csvIndex(sets.header, "Name_lang");
+  const pieceCols = sets.header.map((h, i) => (/^ItemID_\d+$/.test(h) ? i : -1)).filter((i) => i >= 0);
+  for (const r of sets.rows) {
+    const id = Number(r[iId]);
+    const pieces = pieceCols.map((i) => Number(r[i])).filter((x) => x > 0);
+    if (!r[iName] || !pieces.some((p) => items.has(p))) continue;
+    const bs = (bonusesOf.get(id) || []).sort((a, b) => a.n - b.n || a.spell - b.spell).map((b) => {
+      const text = fill(b.spell);
+      const left = /\$/.test(text);
+      bonuses++;
+      if (left) partial++;
+      return (left ? "~" : "") + `${b.n}:${b.spell}:${left ? text.replace(/\$\{[^}]*\}(?:\.\d)?/g, "?").replace(/\$[\w\/;@<>]+/g, "?") : text}`;
+    });
+    lines.push(`S[${id}]={${luaString(r[iName])},${luaString(pieces.join(";"))}${bs.length ? ",{" + bs.map(luaString).join(",") + "}" : ""}}`);
+    kept++;
+  }
+  writeData("ItemSets", lines.join("\n") + "\n");
+  itemSetStats = { itemSets: kept, itemSetBonuses: bonuses, itemSetBonusesAskGame: partial };
+}
+// Mob details (Classic's, CMaNGOS): creature type, what it is immune to (MechanicImmuneMask,
+// SchoolImmuneMask), the spells it casts (creature_template_spells and its creature_spell_list), and
+// how long its spawns take to come back (creature spawntimesecsmin/max, over all its spawns).
+// MD[npcId]="type;mechanicMask;schoolMask;respawnMin;respawnMax;spellId,..." (trailing empties left
+// out), MS[spellId]=name for those spells (the client's SpellName).
+let mobStats = {};
+{
+  const cts = table("creature_template_spells"), csl = table("creature_spell_list");
+  const listSpells = new Map();
+  for (const r of csl.rows) (listSpells.get(csl.col(r, "Id")) || listSpells.set(csl.col(r, "Id"), []).get(csl.col(r, "Id"))).push(csl.col(r, "SpellId"));
+  const tplSpells = new Map();
+  for (const r of cts.rows) {
+    if (cts.col(r, "setId") !== 0) continue;
+    const list = [];
+    for (let i = 1; i <= 10; i++) { const s = cts.col(r, "spell" + i); if (s) list.push(s); }
+    tplSpells.set(cts.col(r, "entry"), list);
+  }
+  // respawn per creature: guids of spawn groups name their entries in creature_spawn_entry
+  const groupEntries = new Map();
+  for (const r of creatureSpawnEntry.rows) {
+    const g = creatureSpawnEntry.col(r, "guid");
+    (groupEntries.get(g) || groupEntries.set(g, []).get(g)).push(creatureSpawnEntry.col(r, "entry"));
+  }
+  const respawn = new Map(); // id -> [min, max]
+  for (const r of creatureSpawns.rows) {
+    const lo = creatureSpawns.col(r, "spawntimesecsmin"), hi = creatureSpawns.col(r, "spawntimesecsmax");
+    if (!(lo > 0)) continue;
+    const id = creatureSpawns.col(r, "id");
+    for (const e of id ? [id] : groupEntries.get(creatureSpawns.col(r, "guid")) || []) {
+      const cur = respawn.get(e);
+      respawn.set(e, cur ? [Math.min(cur[0], lo), Math.max(cur[1], Math.max(lo, hi))] : [lo, Math.max(lo, hi)]);
+    }
+  }
+  const nameCsv = parseCsv(fs.readFileSync(inputPath("spellName"), "utf8"));
+  const spellNames = new Map(nameCsv.rows.map((r) => [Number(r[csvIndex(nameCsv.header, "ID")]), r[csvIndex(nameCsv.header, "Name_lang")]]));
+  const used = new Set();
+  const lines = ["local MD, MS = WoogleData.mobDetails, WoogleData.mobSpells"];
+  let withSpells = 0, withImmune = 0;
+  for (const r of creatureTemplate.rows) {
+    const c = (n) => creatureTemplate.col(r, n);
+    const id = c("Entry");
+    if (!npcs.has(id)) continue;
+    const spells = [...new Set([...(tplSpells.get(id) || []), ...(listSpells.get(c("SpellList")) || [])])]
+      .filter((s) => spellNames.get(s) && !/\[DNT\]|\(DND\)|\bTEST\b|\bDND\b/.test(spellNames.get(s)));
+    spells.forEach((s) => used.add(s));
+    if (spells.length) withSpells++;
+    if (c("MechanicImmuneMask") || c("SchoolImmuneMask")) withImmune++;
+    const rs = respawn.get(id);
+    const f = [c("CreatureType") || "", c("MechanicImmuneMask") || "", c("SchoolImmuneMask") || "", rs ? rs[0] : "", rs && rs[1] !== rs[0] ? rs[1] : "", spells.join(",")];
+    while (f.length && f[f.length - 1] === "") f.pop();
+    if (f.length) lines.push(`MD[${id}]=${luaString(f.join(";"))}`);
+  }
+  for (const s of [...used].sort((a, b) => a - b)) lines.push(`MS[${s}]=${luaString(spellNames.get(s))}`);
+  writeData("MobDetails", lines.join("\n") + "\n");
+  mobStats = { mobDetails: lines.length - 1 - used.size, mobsWithSpells: withSpells, mobsWithImmunities: withImmune, mobSpells: used.size, mobsWithRespawn: respawn.size };
 }
 let subzoneStats = {};
 {
@@ -1580,7 +1787,7 @@ const meta = {
   sources: ["cmangos/classic-db (GPLv3)", "Questie/QuestieDB data/Forever (GPLv3)", "wago.tools ItemSparse/Item/UiMap/Spell*/SkillLine*/AreaTable/WorldMapOverlay " + FOREVER_BUILD,
             ...(att.tag ? ["AllTheThings db/Camelot " + att.tag + " (MIT)"] : [])],
   pruning: { minChance: MIN_CHANCE, keepTop: KEEP_TOP, maxSources: Number.isFinite(MAX_SOURCES) ? MAX_SOURCES : 0, prunedPairs, longestContainerList: countedMax }, // maxSources 0 = no cap
-  counts: { items: items.size, itemsWithAnySource, dropPairs, directPairs, ...poolStats, npcs: npcs.size, npcWithSpawns, npcQuestieOnly, objects: objects.size, classicOnlyItems, orphanLootItems: orphanItems.length, itemsUsedInRecipes, itemsCrafted, npcForeverNew, objectNames: objectNames.size, ...recipeStats, ...questStats, ...vendorStats, ...questieStats, itemsSoldEmitted: itemsSold, ...sourceStats, ...eventStats, ...trainerStats, ...originStats, ...subzoneStats, ...attStats },
+  counts: { items: items.size, itemsWithAnySource, dropPairs, directPairs, ...poolStats, npcs: npcs.size, npcWithSpawns, npcQuestieOnly, objects: objects.size, classicOnlyItems, orphanLootItems: orphanItems.length, itemsUsedInRecipes, itemsCrafted, npcForeverNew, objectNames: objectNames.size, ...recipeStats, ...questStats, ...vendorStats, ...questieStats, itemsSoldEmitted: itemsSold, ...sourceStats, ...eventStats, ...trainerStats, ...originStats, ...subzoneStats, ...attStats, ...bossStats, ...itemSetStats, ...mobStats },
 };
 writeData("Meta", `WoogleData.meta=${JSON.stringify(meta).replace(/"(\w+)":/g, "$1=").replace(/\[/g, "{").replace(/\]/g, "}")}\n`);
 

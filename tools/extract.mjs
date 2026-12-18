@@ -14,6 +14,11 @@ const WANTED = new Set([
   "pickpocketing_loot_template",
   "item_template",
   "creature_template",
+  // what an instance needs to enter: level, key items, a quest
+  "areatrigger_teleport",
+  // the spells a mob casts (its template's list and its spell list)
+  "creature_template_spells",
+  "creature_spell_list",
   "creature",
   "creature_spawn_entry",
   "creature_zone",
@@ -55,7 +60,7 @@ for (const t of WANTED) {
   if (!cols.length) { console.warn(`WARN table ${t} not found in dump`); continue; }
   // Keep only columns we use for the big tables to shrink the JSON.
   let keep = cols;
-  if (t === "creature_template") keep = cols.filter((c) => /^(Entry|Name|SubName|MinLevel|MaxLevel|Rank|CreatureType|LootId|PickpocketLootId|SkinningLootId|NpcFlags|Faction|VendorTemplateId|TrainerType|TrainerClass|TrainerTemplateId)$/i.test(c));
+  if (t === "creature_template") keep = cols.filter((c) => /^(Entry|Name|SubName|MinLevel|MaxLevel|Rank|CreatureType|MechanicImmuneMask|SchoolImmuneMask|SpellList|LootId|PickpocketLootId|SkinningLootId|NpcFlags|Faction|VendorTemplateId|TrainerType|TrainerClass|TrainerTemplateId)$/i.test(c));
   if (t === "item_template") keep = cols.filter((c) => /^(entry|class|subclass|name|Quality|ItemLevel|RequiredLevel|InventoryType|AllowableClass|RequiredReputationFaction|RequiredReputationRank|RequiredSkill|RequiredSkillRank|spellid_[12]|BuyPrice|BuyCount|DisenchantID|Flags)$/i.test(c));
   if (t === "game_event") keep = cols.filter((c) => /^(entry|schedule_type|occurence|length|holiday|linkedTo|description)$/i.test(c));
   if (t === "spell_template") keep = cols.filter((c) => /^(Id|Effect[123]|EffectTriggerSpell[123])$/.test(c));
@@ -64,7 +69,9 @@ for (const t of WANTED) {
   if (/^npc_trainer/.test(t)) keep = cols.filter((c) => /^(entry|spell|spellcost|reqskill|reqskillvalue|reqlevel)$/i.test(c));
   if (t === "quest_template") keep = cols.filter((c) => /^(entry|Title|RewChoiceItemId\d|RewChoiceItemCount\d|RewItemId\d|RewItemCount\d|RewOrReqMoney|RewMoneyMaxLevel|QuestLevel|RewSpell|RewSpellCast|ReqItemId\d|ReqItemCount\d|ReqCreatureOrGOId\d|ReqCreatureOrGOCount\d|SrcItemId|Type|SuggestedPlayers)$/.test(c));
   if (t === "gameobject_template") keep = cols.filter((c) => /^(entry|type|name|data0|data1)$/i.test(c));
-  if (t === "creature" || t === "gameobject") keep = cols.filter((c) => /^(guid|id|map|position_x|position_y)$/i.test(c));
+  if (t === "creature") keep = cols.filter((c) => /^(guid|id|map|position_x|position_y|spawntimesecsmin|spawntimesecsmax)$/i.test(c));
+  if (t === "gameobject") keep = cols.filter((c) => /^(guid|id|map|position_x|position_y)$/i.test(c));
+  if (t === "creature_spell_list") keep = cols.filter((c) => /^(Id|Position|SpellId)$/.test(c));
   if (/_loot_template$/.test(t)) keep = cols.filter((c) => /^(entry|item|ChanceOrQuestChance|groupid|mincountOrRef|maxcount)$/i.test(c));
   const idx = keep.map((c) => cols.indexOf(c));
   const out = { columns: keep, rows: rows[t].map((r) => idx.map((i) => r[i])) };

@@ -178,10 +178,13 @@ local function mySide()
 end
 
 -- Mob tooltips: the reputation one kill gives (green) or costs (red), and where it stops
--- (grey once your standing is past it). Option tipRep.
+-- (grey once your standing is past it), option tipRep; what it is immune to (the commoner crowd
+-- control) and, for a rare, how long it takes to come back, option tipMobDetails.
 local function onUnitTooltip(tooltip, tooltipData)
   if not tooltipData or tooltipData.type ~= Enum.TooltipDataType.Unit then return end
-  if opt("tipRep") == false or (ns.Options and not ns.Options.TooltipActive()) then return end
+  if ns.Options and not ns.Options.TooltipActive() then return end
+  local showRep, showDetails = opt("tipRep") ~= false, opt("tipMobDetails") ~= false
+  if not showRep and not showDetails then return end
   local id = npcIdOf(tooltipData.guid)
   if not id and tooltip.GetUnit then
     local _, unit = tooltip:GetUnit()
@@ -190,13 +193,25 @@ local function onUnitTooltip(tooltip, tooltipData)
   end
   if not id then return end
   local side = mySide()
-  for _, r in ipairs(DB.GetNpcRep(id)) do
+  for _, r in ipairs(showRep and DB.GetNpcRep(id) or {}) do
     if DB.RepAppliesTo(r, side) then
       local left, right, capped = DB.RepText(r, DB.FactionStanding(r.faction))
       local lr, lg, lb = 0.25, 1, 0.25
       if capped then lr, lg, lb = 0.6, 0.6, 0.6 elseif r.value < 0 then lr, lg, lb = 1, 0.3, 0.3 end
       tooltip:AddDoubleLine(left, right, lr, lg, lb, 0.6, 0.6, 0.6)
     end
+  end
+  local md = showDetails and DB.GetMobDetails(id)
+  if not md then return end
+  local immune = {}
+  for i, name in ipairs(md.immune) do
+    for j = 1, DB.MECHANICS_ON_TOOLTIP do if DB.MECHANICS[j][2] == name then immune[#immune + 1] = name end end
+  end
+  for _, s in ipairs(md.schools) do immune[#immune + 1] = s end
+  if #immune > 0 then tooltip:AddLine("Immune: " .. table.concat(immune, ", "), 1, 0.5, 0.25, true) end
+  local n = DB.GetNpc(id)
+  if md.respawnMin and n and (n.rank == 2 or n.rank == 4) and n.spawns and next(n.spawns) then
+    tooltip:AddLine("Respawns in " .. DB.FormatRespawn(md.respawnMin, md.respawnMax) .. " (Classic)", 0.6, 0.6, 0.6)
   end
 end
 

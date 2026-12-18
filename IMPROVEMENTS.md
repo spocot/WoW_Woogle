@@ -36,11 +36,12 @@ add-ons last. Within a phase, top to bottom. Move an idea up when players ask fo
 14. ~~Reputation rewards (58)~~: built 2026-12-12 (`FEATURES.md`).
 
 **Phase 4: new things to look up** (new data, in the side tables of 52)
-15. Hunter pets (55).
-16. Dungeon and raid loot by boss (57), with Zone guide, the rest (8): the same loot data, per boss
-    and per zone.
-17. Item sets (56).
-18. Mob details (62): creature type, abilities, immunities, respawn times.
+15. Hunter pets (55): put off (2026-12-17): which beast teaches which ability needs Classic Era's
+    CreatureSpellData, and the Forever client has no Beast Training window to confirm it works so.
+16. ~~Dungeon and raid loot by boss (57), with Zone guide, the rest (8)~~: Bosses and Drops tabs
+    built 2026-12-17 (`FEATURES.md`); open: opening quest chains, rares and level suggestions.
+17. ~~Item sets (56)~~: the Set tab, built 2026-12-17 (`FEATURES.md`).
+18. ~~Mob details (62)~~: built 2026-12-17 (`FEATURES.md`).
 19. World event calendar (59).
 20. Services (37) and Flight masters (10): "nearest repair", "nearest flight point".
 20b. Prices per vendor (63) and Source disagreements (64): before more vendor data arrives.
@@ -78,9 +79,9 @@ Flight paths would come from wago.tools (`TaxiNodes`, `TaxiPath`) for the Foreve
 
 ## Places and NPCs
 
-8. **Zone guide, the rest** (M). The Zones view and subzones are built (`FEATURES.md`). Still
-   open: a Drops tab (notable drops and world-drop pools of the zone's mobs), rares, and level
-   suggestions (which zones suit your level).
+8. **Zone guide, the rest** (M). The Zones view, subzones and the Drops tab are built (`FEATURES.md`).
+   Still open: the world-drop pools of a zone's mobs on the Drops tab, rares, and level suggestions
+   (which zones suit your level).
 10. **Flight masters** (M). Flight points per zone and the nearest one to a source.
 
 ## Quests
@@ -200,14 +201,12 @@ client's tables on wago.tools.
     zone, nearest first, and the pet abilities each one teaches when tamed ("Bite (Rank 3): tame a
     Savannah Prowler"). Classic data: `creature_template` `Family`, `CreatureTypeFlags` (tameable),
     `creature_template_spells` (what a beast knows). Neither the game nor Questie answers this.
-56. **Item sets** (M). A set page: every piece, where each comes from, the set bonuses, which
-    pieces you have (`GetItemCount`): "Dreadmist Raiment: 8 pieces, 3 owned". Classic data:
-    `item_template` `itemset`; set names and bonuses from the client's `ItemSet` table (not fetched
-    yet).
-57. **Dungeon and raid loot by boss** (M). Each boss of an instance with its drops and chances,
-    plus what you need to get in or start it: keys, opening quests and chains, level range,
-    entrance. Uses which mobs are inside which instance and what they drop (both in the data).
-    Idea 8's Drops tab is the general zone version; this is per boss, plus keys and opening quests.
+56. **Item sets** (M). Built (`FEATURES.md`): an item's Set tab. Still open: set names in search
+    (All and Items), and a list of every set to browse by class or level.
+57. **Dungeon and raid loot by boss** (M). Built (`FEATURES.md`): the Bosses tab, entry level,
+    keys and attunement quests. Still open: the quest chains that open an instance or start an
+    encounter (Onyxia's attunement, the Scepter of the Shifting Sands), and encounters with no
+    single NPC (The Seven, The Four Horsemen) listed as their members.
 59. **World event calendar** (S-M). An Events page: what is on now, what is next and when, how
     long it lasts, and each event's quests, NPCs, items and vendors. Classic data: `game_event`
     start, `occurence`, `length` (Forever's dates may differ: say they are Classic's). Event
@@ -217,12 +216,9 @@ client's tables on wago.tools.
     (`page_text`, `item_template` `PageText`), NPC dialogue (`npc_text`, `gossip_menu`). "Who
     mentions Mankrik's wife"; read a book's pages from its item. Item descriptions are also in the
     client's `ItemSparse` (`Description_lang`). A lot of text: suits load on demand (54).
-62. **Mob details** (S-M). Creature type (Beast, Humanoid, Undead, ...: whether it can be skinned
-    or pickpocketed), the spells it casts, what it is immune to (stuns, fears, fire, ...), and its
-    respawn time ("respawns in 5 min"; a rare: "2-8 h"). Classic data: `creature_template`
-    `CreatureType`, `MechanicImmuneMask`, `SchoolImmuneMask`, `creature_template_spells`;
-    `creature` `spawntimesecsmin` / `spawntimesecsmax`. Respawn windows help rare hunting and
-    farming, and fit Everyday mobs first.
+62. **Mob details** (S-M). Built (`FEATURES.md`): type, immunities, spells, respawn times. Still
+    open: an NPCs filter by creature type or immunity, and using respawn windows in Everyday mobs
+    first.
 
 ## Data quality
 

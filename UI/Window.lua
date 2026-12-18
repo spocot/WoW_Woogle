@@ -43,6 +43,7 @@ local KINDS = { -- `npcLabel`: the NPCs view
   { key = "contents", label = "Contents" },
   { key = "de", label = "Disenchants" },
   { key = "defrom", label = "Disenchanted from" },
+  { key = "iset", label = "Set" },
   -- the Objects view (`objLabel`): what a chest, herb or vein holds, where it spawns; the Spells
   -- view (`spellLabel`): who teaches a spell, a recipe's item, reagents and pattern
   { key = "oloot", objLabel = "Contains" },
@@ -62,9 +63,14 @@ local KINDS = { -- `npcLabel`: the NPCs view
   { key = "dgiv", mobLabel = "Givers" },
   { key = "dquest", mobLabel = "Quests" },
   { key = "quests", label = "Quests", npcLabel = "Quests", objLabel = "Quests", spellLabel = "Quests" },
-  -- the Zones view (`zoneLabel`): a zone's quests, mobs, NPCs with a role, herbs/veins/chests, fish
+  -- the NPCs view: what a mob casts and is immune to (Classic's)
+  { key = "nabil", npcLabel = "Abilities" },
+  -- the Zones view (`zoneLabel`): an instance's bosses, a zone's quests, mobs, their notable drops,
+  -- NPCs with a role, herbs/veins/chests, fish
+  { key = "zbosses", zoneLabel = "Bosses" },
   { key = "zquests", zoneLabel = "Quests" },
   { key = "zmobs", zoneLabel = "Mobs" },
+  { key = "zdrops", zoneLabel = "Drops" },
   { key = "znpcs", zoneLabel = "NPCs" },
   { key = "zgather", zoneLabel = "Gathering" },
   { key = "zfish", zoneLabel = "Fishing" },
@@ -99,7 +105,7 @@ local Obj, Spell, Rep = {}, {}, {}
 local ItemFilter = {}
 local VIEWS = { objects = Obj, spells = Spell, factions = Rep }
 -- Items-view tabs whose rows are other items (click opens that item) or disenchant groups
-local ITEM_LIST_KINDS = { found = true, contents = true, de = true, defrom = true }
+local ITEM_LIST_KINDS = { found = true, contents = true, de = true, defrom = true, iset = true }
 -- Column header labels per mode.
 local COLUMN_LABELS = {
   src = { name = "Source", level = "Lvl", zone = "Zone", dist = "Dist", chance = "Chance" },
@@ -119,11 +125,15 @@ local COLUMN_LABELS = {
   contents = { name = "Item", level = "Count", zone = "Also from", chance = "Chance" },
   de = { name = "Material", level = "Count", zone = "Also from", chance = "Chance" },
   defrom = { name = "Disenchanting", level = "Count", zone = "", chance = "Chance" },
+  iset = { name = "Piece", level = "Have", zone = "Where from", chance = "" },
   npcloot = { name = "Item", level = "", zone = "Also from", chance = "Chance" },
   npcvend = { name = "Item", level = "Stock", zone = "Requires", chance = "Price" },
   trains = { name = "Spell", level = "Lvl", zone = "Skill", chance = "Cost" },
+  nabil = { name = "Ability", level = "", zone = "", chance = "" },
   zquests = { name = "Quest", level = "Lvl", req = "Req", zone = "Starts at", chance = "Side" },
   zmobs = { name = "Mob", level = "Lvl", zone = "Rank", dist = "Dist", chance = "" },
+  zbosses = { name = "Boss", level = "Lvl", zone = "Notable drops", chance = "" },
+  zdrops = { name = "Item", level = "Req", zone = "Dropped by", chance = "Chance" },
   znpcs = { name = "NPC", level = "Lvl", zone = "Role", dist = "Dist", chance = "" },
   zgather = { name = "Herb, vein or chest", level = "", zone = "Spawns here", dist = "Dist", chance = "" },
   zfish = { name = "Catch", level = "", zone = "Where", chance = "Chance" },
@@ -208,10 +218,11 @@ local state = {
             vend = { key = "dist", desc = false }, mobvend = { key = "name", desc = false },
             quests = { key = "chance", desc = false }, qdetail = { key = "order", desc = false },
             fish = { key = "chance", desc = true }, found = { key = "chance", desc = true }, contents = { key = "chance", desc = true },
-            de = { key = "chance", desc = true }, defrom = { key = "chance", desc = true },
-            npcloot = { key = "chance", desc = true }, npcvend = { key = "name", desc = false }, trains = { key = "order", desc = false },
+            de = { key = "chance", desc = true }, defrom = { key = "chance", desc = true }, iset = { key = "order", desc = false },
+            npcloot = { key = "chance", desc = true }, npcvend = { key = "name", desc = false }, trains = { key = "order", desc = false }, nabil = { key = "order", desc = false },
             zquests = { key = "level", desc = false }, zmobs = { key = "level", desc = false }, znpcs = { key = "zone", desc = false },
             zgather = { key = "name", desc = false }, zfish = { key = "chance", desc = true }, zsubs = { key = "level", desc = false },
+            zbosses = { key = "order", desc = false }, zdrops = { key = "chance", desc = true },
             litems = { key = "order", desc = false }, lquests = { key = "chance", desc = false }, lnpcs = { key = "order", desc = false },
             lobjects = { key = "order", desc = false }, lspells = { key = "order", desc = false },
             oloot = { key = "chance", desc = true }, ospawns = { key = "dist", desc = false },
@@ -232,7 +243,7 @@ local function mode()
   if state.view == "quests" or state.view == "zones" or state.view == "lists" or VIEWS[state.view] then return state.kind end
   if state.view == "npcs" then
     if state.kind == "vend" then return "npcvend" end
-    if state.kind == "trains" or state.kind == "quests" then return state.kind end
+    if state.kind == "trains" or state.kind == "quests" or state.kind == "nabil" then return state.kind end
     return "npcloot"
   end
   if state.kind == "used" or state.kind == "made" or state.kind == "quests" or state.kind == "vend" or state.kind == "fish"
@@ -1035,6 +1046,8 @@ local function buildSources()
     local list, more = DB.GetFished(state.item.id)
     state.more = more or 0
     for i, f in ipairs(list) do state.all[i] = enrichFish(f) end
+  elseif state.kind == "iset" then
+    UI.setRows()
   elseif state.kind == "found" or state.kind == "contents" or state.kind == "de" then
     local list, more
     if state.kind == "found" then list, more = DB.GetFoundIn(state.item.id)
@@ -1558,6 +1571,10 @@ local function refreshSources()
       note = string.format("What disenchanting it gives%s. Click a row to look it up.", desc and (" (" .. desc .. ")") or "")
     elseif mode() == "defrom" then
       note = string.format("Disenchanting items from these %d groups%s gives it. Click a group to list its items.", #state.all, filtered)
+    elseif mode() == "iset" then
+      local set = state.set or {}
+      note = string.format("%s: %d pieces, %d yours (bags, bank and worn). Bonuses in green are on. Click a piece to look it up.",
+        set.name or "Set", set.items and #set.items or 0, state.setOwned or 0)
     elseif state.kind == "pool" then
       local pools = DB.GetItemPools(state.item.id)
       local first = pools[1] and pools[1].pool.label or ""
@@ -1673,7 +1690,7 @@ local function kindHasData(item, kind)
     or (kind == "pick" and item.hasPickpocket) or (kind == "made" and item.hasCreatedBy) or (kind == "used" and item.hasUsedIn)
     or (kind == "quests" and item.hasQuests) or (kind == "vend" and item.hasVendors)
     or (kind == "fish" and item.hasFished) or (kind == "found" and item.hasFoundIn) or (kind == "contents" and item.hasContents)
-    or (kind == "de" and item.hasDisenchant) or (kind == "defrom" and item.hasDisenchantedFrom) or false
+    or (kind == "de" and item.hasDisenchant) or (kind == "defrom" and item.hasDisenchantedFrom) or (kind == "iset" and item.itemSet ~= nil) or false
 end
 
 local function mobKindHasData(mob, kind)
@@ -2991,7 +3008,7 @@ end
 
 -- Everything shown for one NPC, built once per selection.
 function Npc.load(id)
-  state.npcData = { drops = DB.GetNpcLoot(id, "drops"), skin = DB.GetNpcLoot(id, "skin"), pick = DB.GetNpcLoot(id, "pick"),
+  state.npcData = { details = DB.GetMobDetails(id), drops = DB.GetNpcLoot(id, "drops"), skin = DB.GetNpcLoot(id, "skin"), pick = DB.GetNpcLoot(id, "pick"),
                     pools = DB.GetNpcPools(id),
                     wares = DB.GetNpcWares(id), trainer = DB.GetTrainer(id), quests = DB.QuestsForNpc(id) }
 end
@@ -3003,6 +3020,7 @@ function Npc.hasKind(kind)
   if kind == "drops" or kind == "skin" or kind == "pick" then return #d[kind] > 0 end
   if kind == "vend" then return #d.wares > 0 end
   if kind == "trains" then return d.trainer ~= nil end
+  if kind == "nabil" then return d.details ~= nil and (#d.details.spells + #d.details.immune + #d.details.schools) > 0 end
   if kind == "quests" then return #d.quests.starts + #d.quests.ends + #d.quests.objective > 0 end
   return false
 end
@@ -3029,6 +3047,10 @@ function Npc.select(id, restoring)
     parts[#parts + 1] = "Lvl " .. (n.minLevel == n.maxLevel and n.minLevel or (n.minLevel .. "-" .. n.maxLevel))
   end
   if n.rankName and n.rankName ~= "" then parts[#parts + 1] = "|cffff8800" .. n.rankName .. "|r" end
+  local md = state.npcData and state.npcData.details
+  if md and md.typeName and md.type ~= 10 then parts[#parts + 1] = md.typeName end
+  -- (open-world spawns only: inside an instance it's the reset that counts)
+  if md and md.respawnMin and n.spawns and next(n.spawns) then parts[#parts + 1] = "respawns " .. DB.FormatRespawn(md.respawnMin, md.respawnMax) end
   parts[#parts + 1] = DB.DescribeLocation(n)
   local from = playerPosition()
   local dist = from and DB.DistanceTo(n, from)
@@ -3104,6 +3126,8 @@ function Npc.rows(kind)
       e.rightText = v.fromPeer and ("|cff40e0d0" .. price .. "|r") or v.fromSeen and ("|cff33ccff" .. price .. "|r") or price
       state.all[i] = e
     end
+  elseif kind == "nabil" then
+    Npc.abilityRows(d.details)
   elseif kind == "trains" then
     for i, s in ipairs(d.trainer and d.trainer.spells or {}) do state.all[i] = Npc.spellRow(s, i) end
     local f = d.trainer and d.trainer.noList and Npc.spellFilterOf(d.trainer)
@@ -3128,6 +3152,18 @@ function Npc.spellFilterOf(t)
   if t.kind == "mount" then return "riding" end
   if t.kind == "pet" then return "pet" end
   return nil
+end
+
+-- The Abilities tab: what it's immune to, then the spells it casts (hover one for the game's tooltip)
+function Npc.abilityRows(md)
+  local function add(e) e.order = #state.all + 1 state.all[#state.all + 1] = e end
+  if #md.immune > 0 then add(infoRow("Immune to: " .. table.concat(md.immune, ", "))) end
+  if #md.schools > 0 then add(infoRow("Immune to " .. table.concat(md.schools, ", ") .. " damage")) end
+  for _, s in ipairs(md.spells) do
+    local e = infoRow(s.name)
+    e.name, e.spellId = s.name, s.id
+    add(e)
+  end
 end
 
 function Npc.note(filtered)
@@ -3592,6 +3628,7 @@ function Zone.load(z)
     if n and n.hasNpcFunction then d.npcs[#d.npcs + 1] = id else d.mobs[#d.mobs + 1] = id end
   end
   for _, id in ipairs(DB.ZoneObjects(z.key)) do if DB.ObjectHasLoot(id) then d.nodes[#d.nodes + 1] = id end end
+  d.instance = DB.InstanceInfo(z.key)
   state.zoneData = d
 end
 
@@ -3600,6 +3637,8 @@ function Zone.hasKind(kind)
   if not d then return false end
   if kind == "zquests" then return #d.quests > 0 end
   if kind == "zmobs" then return #d.mobs > 0 end
+  if kind == "zbosses" then return d.instance ~= nil and #d.instance.bosses > 0 end
+  if kind == "zdrops" then return #DB.ZoneDrops(state.zone.key) > 0 end
   if kind == "znpcs" then return #d.npcs > 0 end
   if kind == "zgather" then return #d.nodes > 0 end
   if kind == "zfish" then return #DB.ZoneFishing(state.zone.key) > 0 end
@@ -3632,11 +3671,28 @@ function Zone.select(key, restoring)
   parts[#parts + 1] = DB.ZONE_KIND[z.kind] .. ((z.kind == "instance" and z.uiMap) and (" in " .. DB.GetMapName(z.uiMap)) or "")
     .. (z.kind == "subzone" and (" of " .. z.within) or "")
   parts[#parts + 1] = string.format("%d quests  ·  %d mobs  ·  %d NPCs", #d.quests, #d.mobs, #d.npcs)
+  if d.instance then parts[#parts + 1] = Zone.entryText(d.instance) end
   if key == DB.CurrentZoneKey() or key == DB.CurrentSubzoneKey() then parts[#parts + 1] = "|cff33ff99you are here|r" end
   frame.header.info:SetText(table.concat(parts, "  ·  ") .. (z.uiMap and "  |cff888888click: map|r" or "")
     .. (z.kind == "subzone" and ("  |cff888888right-click: " .. z.within .. "|r") or ""))
   selectKind(layoutTabs(Zone.hasKind, state.kind))
   refreshResults()
+end
+
+-- What it takes to enter an instance, for the header: "enter at 50 · key: Drakefire Amulet"
+-- (Classic's rules; a quest only some entrances need is the Bosses tab's note)
+function Zone.entryText(info)
+  local parts = {}
+  if info.level then parts[#parts + 1] = "enter at " .. info.level end
+  for _, id in ipairs(info.items) do
+    local it = DB.GetItem(id)
+    parts[#parts + 1] = "key: " .. (it and it.name or ("item " .. id))
+  end
+  for _, id in ipairs(info.quests) do
+    local q = DB.GetQuest(id)
+    parts[#parts + 1] = "quest: " .. (q and q.name or ("quest " .. id))
+  end
+  return #parts > 0 and ("|cffffd100" .. table.concat(parts, "  ·  ") .. "|r") or nil
 end
 
 -- True for a quest only the other faction can take (side 1 Alliance, 2 Horde, 0 both).
@@ -3696,6 +3752,35 @@ function Zone.rows(kind)
         e.zoneSort = (e.zone:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
       end
       e.chance, e.rightText = 0, ""
+      add(e)
+    end
+  elseif kind == "zbosses" then
+    -- fight order; each with how many of the instance's notable drops are its own
+    local own = {}
+    for _, x in ipairs(DB.ZoneDrops(z.key)) do own[x.npc] = (own[x.npc] or 0) + 1 end
+    for i, b in ipairs(d.instance.bosses) do
+      local e
+      if b.id then
+        e = enrich({ id = b.id, chance = 0 }, false, from)
+        local n = own[b.id] or 0
+        e.zone, e.zoneSort, e.chance, e.rightText = n > 0 and (n .. (n == 1 and " item" or " items")) or "", string.format("%04d", n), 0, ""
+      else
+        e = infoRow(b.name)
+      end
+      e.order = i
+      add(e)
+    end
+  elseif kind == "zdrops" then
+    local bosses = {}
+    for _, b in ipairs(d.instance and d.instance.bosses or {}) do if b.id then bosses[b.id] = true end end
+    for _, x in ipairs(DB.ZoneDrops(z.key)) do
+      local e = enrichItemRef({ id = x.id, chance = x.chance, quest = x.quest })
+      local n = DB.GetNpc(x.npc)
+      local who = n and n.name or ("NPC " .. x.npc)
+      e.zone, e.zoneSort = bosses[x.npc] and ("|cffff8800" .. who .. "|r") or who, who
+      e.level = e.item and e.item.requiredLevel or 0
+      e.levelText = e.level > 0 and tostring(e.level) or ""
+      if x.unknown then e.rightText = "?" end
       add(e)
     end
   elseif kind == "zgather" then
@@ -3764,6 +3849,18 @@ function Zone.note(filtered)
       done > 0 and (", " .. done .. " completed") or "")
   end
   if k == "zmobs" then return string.format("%d mobs%s. Click one to open it in NPCs; right-click to show it on the map.", n, filtered) end
+  if k == "zbosses" then
+    local cut = {}
+    for _, id in ipairs(state.zoneData.instance.shortcuts) do
+      local q = DB.GetQuest(id)
+      cut[#cut + 1] = q and q.name or ("quest " .. id)
+    end
+    return string.format("%d bosses in fight order%s. Click one for its loot in NPCs.%s", n, filtered,
+      #cut > 0 and ("  Shortcut in: " .. table.concat(cut, ", ") .. ".") or "")
+  end
+  if k == "zdrops" then
+    return string.format("%d Uncommon or better items%s dropped by mobs here (bosses in orange), each from the mob with the best chance. World drops aren't listed. Click one to look it up.", n, filtered)
+  end
   if k == "znpcs" then
     return string.format("%d NPCs%s: vendors, trainers, flight masters, quest givers. Click one to open it in NPCs; right-click to show it on the map.", n, filtered)
   end
@@ -5904,6 +6001,7 @@ local function sourceRowEnter(row)
     GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
     if e.isMine then UI.mineTooltip({ kind = e.isMine, id = e.id, name = e.plainName, t = e.t or 0 }) GameTooltip:Show() return end
     if e.listEntry then ListView.rowTooltip(e)
+    elseif e.isInfo and e.spellId and GameTooltip.SetSpellByID then GameTooltip:SetSpellByID(e.spellId)
     elseif e.isInfo then GameTooltip:SetText(e.name, 1, 1, 1)
     elseif e.isFish then fishTooltip(e)
     elseif e.isSpawnZone then Obj.spawnTooltip(e)
@@ -6363,6 +6461,32 @@ function UI.mineShow(total)
   local m = UI.more("mobs")
   if total.key == "new" then m.new, state.loot.kind = true, "all" else m.new, state.loot.kind = nil, total.key end
   UI.searchAgain(mobSearch)
+end
+
+-- The Items view's Set tab: every piece of the item's set (yours marked, where each comes from),
+-- then the set bonuses, green when you have enough pieces
+function UI.setRows()
+  local set = DB.GetItemSet(DB.ItemSetOf(state.item.id))
+  state.set, state.setOwned = set, 0
+  if not set then return end
+  local owned = 0
+  for i, id in ipairs(set.items) do
+    local e = enrichItemRef({ id = id, chance = 0 })
+    local have = ns.Lists and ns.Lists.ItemCount(id) or 0
+    if (have or 0) > 0 then owned = owned + 1 end
+    e.level, e.levelText = (have or 0) > 0 and 1 or 0, (have or 0) > 0 and "|cff33ff99yes|r" or ""
+    local from = DB.ItemSourceLines(id, 1)[1] or ""
+    e.zone, e.zoneSort, e.rightText, e.order = from, from, "", i
+    state.all[#state.all + 1] = e
+  end
+  for i, b in ipairs(set.bonuses) do
+    local text = string.format("(%d) %s", b.count, DB.ItemSetBonusText(b))
+    local r = infoRow(text)
+    if owned >= b.count then r.name = "|cff33ff99" .. text .. "|r" end
+    r.order = #set.items + i
+    state.all[#state.all + 1] = r
+  end
+  state.setOwned = owned
 end
 
 -- "Forget this", once confirmed

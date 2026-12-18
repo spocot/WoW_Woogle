@@ -43,6 +43,8 @@
   <Script file="Trainers.lua"/>
   <Script file="Disenchant.lua"/>
   <Script file="Instances.lua"/>
+  <Script file="ItemSets.lua"/>
+  <Script file="MobDetails.lua"/>
   <Script file="Subzones.lua"/>
   <Script file="Recipes.lua"/>
   <Script file="UiMaps.lua"/>

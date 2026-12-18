@@ -19,6 +19,7 @@ Options.DEFAULTS = {
   tipEvent = true,             -- "Only during Hallow's End"
   tipLists = true,             -- "On your list: Westfall run (14/20)" (Core/Lists.lua)
   tipRep = true,               -- mob tooltips: "+5 Timbermaw Hold" per kill
+  tipMobDetails = true,        -- mob tooltips: "Immune: Stun, Fear", a rare's respawn time
   -- window
   openView = "last",           -- "last" | "all" | "items" | "mobs" | "quests" | "npcs" | "zones" | "objects" | "spells" | "factions" | "lists"
   scale = 1,
@@ -269,6 +270,8 @@ function Options.BuildPanel()
   dependsOn(addControl("check", "tipEvent", "World events", "Mark items you can only get during a world event."), tip, "tooltip")
   dependsOn(addControl("check", "tipLists", "Your lists", "Say which of your lists an item is on, with how many you have of how many you want."), tip, "tooltip")
   dependsOn(addControl("check", "tipRep", "Reputation on mobs", "On a mob's tooltip, the reputation one kill gives or costs, and the standing where it stops."), tip, "tooltip")
+  dependsOn(addControl("check", "tipMobDetails", "Immunities and respawns on mobs",
+    "On a mob's tooltip, the crowd control and spell schools it is immune to, and how long a rare takes to come back (Classic's times)."), tip, "tooltip")
 
   addHeader(layout, "Window")
   addControl("check", "minimap", "Minimap button", "Show Woogle's button on the minimap (also /woogle minimap).",

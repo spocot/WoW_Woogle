@@ -245,7 +245,7 @@ function DB.GetItem(id)
            buyPrice = X[17][id], buyStack = X[18][id],
            hasFished = X[19][id] ~= nil or recHas(id, "fish"), hasFoundIn = X[20][id] ~= nil, hasContents = X[21][id] ~= nil,
            hasDisenchant = X[22][id] ~= nil and data.disenchant[X[22][id]] ~= nil, hasDisenchantedFrom = X[23][id] ~= nil,
-           event = X[24][id], eventName = X[24][id] and DB.GetEventName(X[24][id]) or nil,
+           event = X[24][id], eventName = X[24][id] and DB.GetEventName(X[24][id]) or nil, itemSet = DB.ItemSetOf(id),
            hasPool = X[25][id] ~= nil, -- a world drop: in loot pools many mobs share (DB.GetItemPools)
            isNewInForever = X[26][id] == 2, isSoD = X[26][id] == 1,
            slot = X[27][id], classMask = X[28][id] } -- equip slot (InventoryType), classes allowed (nil: any)
@@ -1876,6 +1876,89 @@ function DB.GetObject(id)
            event = row[5], eventName = DB.GetEventName(row[5]), isNewInForever = row[6] == 2 }
 end
 
+-- Mob details (Data/MobDetails.lua, Classic's): { type = 7, typeName = "Humanoid", immune = { "Stun", ... }
+-- (mechanics, DB.MECHANICS order), schools = { "Fire", ... }, respawnMin =, respawnMax = (seconds),
+-- spells = { { id =, name = }, ... } }, or nil for an NPC the data has none for (Forever's own).
+DB.CREATURE_TYPES = { "Beast", "Dragonkin", "Demon", "Elemental", "Giant", "Undead", "Humanoid", "Critter", "Mechanical",
+  "Not specified", "Totem" }
+-- the mechanics worth knowing, by bit (1 << (mechanic - 1)); the first ones also go on mob tooltips
+DB.MECHANICS = { { 12, "Stun" }, { 5, "Fear" }, { 7, "Root" }, { 11, "Slow" }, { 9, "Silence" }, { 26, "Interrupt" },
+  { 17, "Polymorph" }, { 10, "Sleep" }, { 1, "Mind Control" }, { 15, "Bleed" }, { 30, "Sap" }, { 14, "Incapacitate" },
+  { 24, "Horror" }, { 2, "Disorient" }, { 3, "Disarm" }, { 13, "Freeze" }, { 18, "Banish" }, { 20, "Shackle" },
+  { 23, "Turn Undead" }, { 27, "Daze" }, { 4, "Distract" }, { 8, "Pacify" } }
+DB.MECHANICS_ON_TOOLTIP = 10
+DB.SCHOOLS = { { 1, "Physical" }, { 2, "Holy" }, { 4, "Fire" }, { 8, "Nature" }, { 16, "Frost" }, { 32, "Shadow" }, { 64, "Arcane" } }
+local function hasBit(mask, bit) return mask % (bit * 2) >= bit end
+function DB.GetMobDetails(npcId)
+  local s = data.mobDetails[npcId]
+  if not s then return nil end
+  local f, i = {}, 0
+  for part in gmatch(s .. ";", "([^;]*);") do i = i + 1 f[i] = part end
+  local mech, school = tonumber(f[2]) or 0, tonumber(f[3]) or 0
+  local d = { type = tonumber(f[1]), immune = {}, schools = {}, spells = {},
+              respawnMin = tonumber(f[4]), respawnMax = tonumber(f[5]) or tonumber(f[4]) }
+  d.typeName = d.type and DB.CREATURE_TYPES[d.type] or nil
+  for _, m in ipairs(DB.MECHANICS) do if hasBit(mech, 2 ^ (m[1] - 1)) then d.immune[#d.immune + 1] = m[2] end end
+  for _, sc in ipairs(DB.SCHOOLS) do if hasBit(school, sc[1]) then d.schools[#d.schools + 1] = sc[2] end end
+  for id in gmatch(f[6] or "", "%d+") do
+    id = tonumber(id)
+    d.spells[#d.spells + 1] = { id = id, name = data.mobSpells[id] or ("spell " .. id) }
+  end
+  return d
+end
+
+-- A respawn time as words: "5 min", "2-8 h", "90 sec"
+function DB.FormatRespawn(lo, hi)
+  if not lo then return nil end
+  hi = hi or lo
+  local function unit(s)
+    if s >= 3600 and s % 3600 == 0 or s >= 7200 then return s / 3600, "h" end
+    if s >= 60 and s % 60 == 0 or s >= 600 then return s / 60, "min" end
+    return s, "sec"
+  end
+  local a, ua = unit(lo)
+  local b, ub = unit(hi)
+  local function n(x) return x == floor(x) and string.format("%d", x) or string.format("%.1f", x) end
+  if lo == hi then return n(a) .. " " .. ua end
+  if ua == ub then return n(a) .. "-" .. n(b) .. " " .. ub end
+  return n(a) .. " " .. ua .. " - " .. n(b) .. " " .. ub
+end
+
+-- Item sets (Data/ItemSets.lua): { id, name, items = { itemId, ... }, bonuses = { { count =, spell =,
+-- text = }, ... } }; DB.ItemSetOf(itemId) -> the set an item belongs to (an index built on first use).
+local setOfItem
+function DB.ItemSetOf(itemId)
+  if not setOfItem then
+    setOfItem = {}
+    for id, row in pairs(data.itemSets) do
+      for piece in gmatch(row[2] or "", "%d+") do setOfItem[tonumber(piece)] = id end
+    end
+  end
+  return setOfItem[itemId]
+end
+
+function DB.GetItemSet(id)
+  local row = id and data.itemSets[id]
+  if not row then return nil end
+  local set = { id = id, name = row[1], items = {}, bonuses = {} }
+  for piece in gmatch(row[2] or "", "%d+") do set.items[#set.items + 1] = tonumber(piece) end
+  for _, b in ipairs(row[3] or {}) do
+    local ask, n, spell, text = b:match("^(~?)(%d+):(%d+):(.*)$")
+    if n then set.bonuses[#set.bonuses + 1] = { count = tonumber(n), spell = tonumber(spell), text = text, ask = ask == "~" } end
+  end
+  return set
+end
+
+-- A set bonus's text: the bundled one, or the game's own description when the bundled one has a
+-- value it couldn't fill in ("?"), once the game has it.
+function DB.ItemSetBonusText(b)
+  if b.ask and C_Spell and C_Spell.GetSpellDescription then
+    local ok, t = pcall(C_Spell.GetSpellDescription, b.spell)
+    if ok and type(t) == "string" and t ~= "" then return t end
+  end
+  return b.text
+end
+
 function DB.GetInstance(areaId)
   local row = data.instances[areaId]
   if not row then return nil end
@@ -2523,6 +2606,71 @@ function DB.ZoneObjects(key) return zoneIndex().objs[key] or {} end
 -- A zone's outlined subzones (pages of their own), lowest level first (shared list)
 function DB.ZoneSubzones(key) return zoneIndex().subs[key] or {} end
 
+-- An instance's bosses in fight order and what it takes to enter (Data/Instances.lua fields 4 and 5,
+-- over every area named like it: Stratholme and Dire Maul have several), or nil for other pages:
+-- { bosses = { { id = npcId } | { name = "The Seven" }, ... }, level = | nil, items = { itemId, ... },
+--   quests = { questId, ... } (every entrance), shortcuts = { questId, ... } (some entrances) }
+function DB.InstanceInfo(key)
+  local z = DB.GetZone(key)
+  if not z or z.kind ~= "instance" then return nil end
+  local areas = {}
+  for area, row in pairs(data.instances) do if row[1] == z.name then areas[#areas + 1] = area end end
+  table.sort(areas)
+  local info, seen, rowsDone = { bosses = {}, items = {}, quests = {}, shortcuts = {} }, {}, {}
+  local lists = { i = info.items, q = info.quests, o = info.shortcuts }
+  for _, area in ipairs(areas) do
+    local row = data.instances[area]
+    if not rowsDone[row] then
+      rowsDone[row] = true
+      for tok in gmatch(row[4] or "", "[^;]+") do
+        if not seen[tok] then
+          seen[tok] = true
+          local id = tonumber(tok)
+          info.bosses[#info.bosses + 1] = id and { id = id } or { name = tok:sub(2) }
+        end
+      end
+      for k, v in gmatch(row[5] or "", "(%a):(%d+)") do
+        v = tonumber(v)
+        if k == "l" then info.level = math.min(info.level or v, v)
+        elseif lists[k] and not seen[k .. v] then seen[k .. v] = true lists[k][#lists[k] + 1] = v end
+      end
+    end
+  end
+  return info
+end
+
+-- A zone's notable drops from its mobs, the Zones view's Drops tab: Uncommon or better, and of this
+-- place: most of the mobs that drop it are here, or its best chance here is 5% or more (not the world
+-- drops every mob of a level rolls). One per item, from the mob with the best chance: { { id = itemId, chance = (0 when unknown), unknown =,
+-- npc = npcId, quest = only on a quest }, ... }. One pass over the item rows, kept per zone until
+-- DB.ClearCaches. World-drop pools aren't in it.
+local zoneDropCache = {}
+function DB.ZoneDrops(key)
+  if zoneDropCache[key] then return zoneDropCache[key] end
+  local mobs, out = {}, {}
+  for _, id in ipairs(DB.ZoneNpcs(key)) do mobs[id] = true end
+  if next(mobs) then
+    for itemId, row in pairs(data.items) do
+      local str = row[7]
+      if str and (row[2] or 2) >= 2 then
+        local best, npc, quest, total, inside = nil, nil, nil, 0, 0
+        for n, ch, fl in gmatch(str, "(%d+):([%d%.%?]+)(%a*)") do
+          n = tonumber(n)
+          total = total + 1
+          if mobs[n] then
+            inside = inside + 1
+            local c = tonumber(ch) or -1 -- ("?": a source with no known chance)
+            if not best or c > best then best, npc, quest = c, n, fl:find("q") ~= nil end
+          end
+        end
+        if npc and (inside * 2 >= total or best >= 5) then out[#out + 1] = { id = itemId, chance = math.max(best, 0), unknown = best < 0 or nil, npc = npc, quest = quest } end
+      end
+    end
+  end
+  zoneDropCache[key] = out
+  return out
+end
+
 -- Where a quest takes you, as keys of Zones view pages (zones and instances, not subzones), for
 -- grouping your quest log:
 --   by = "end": where the NPCs and objects that take it back stand;
@@ -3098,6 +3246,7 @@ function DB.ClearCaches()
   poolCache, poolSourceCache, poolPerKill = {}, {}, {}
   npcSortKeys, npcRepCache = {}, {}
   questZones, entityZones = { ["end"] = {}, objective = {} }, nil
+  zoneDropCache = {}
 end
 
 -- The indexes too (zones, quest chains and objectives, objects, spells, factions, trainer lists,
@@ -3107,6 +3256,7 @@ function DB.ReleaseIndexes()
   DB.ClearCaches()
   zoneIdx, chainIndex, objectiveIndex, objectList, spellList, spellQuests = nil, nil, nil, nil, nil, nil
   factionIdx, npcsByTrainerList, vendorSet, lootObjects, deMembers, peerIdx = nil, nil, nil, nil, nil, nil
+  setOfItem = nil
 end
 
 -- The indexes a search of everything reads (Search.Prepare): built yet? And the missing ones, each
@@ -3134,6 +3284,7 @@ function DB.MemoryStats()
     { "containers & disenchant", countKeys(countedCache) }, { "vendors", countKeys(vendorCache) },
     { "loot pools", countKeys(poolCache) }, { "world-drop sources", countKeys(poolSourceCache) },
     { "NPC sort keys", countKeys(npcSortKeys) }, { "kill reputation", countKeys(npcRepCache) },
+    { "zone drops", countKeys(zoneDropCache) },
     { "quest zones", countKeys(questZones["end"]) + countKeys(questZones.objective) },
   }
   local indexes = {

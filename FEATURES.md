@@ -11,6 +11,26 @@ Built on branch `feature/next-release` after 0.14.0.
 
 ### 2026-12-17
 
+- **Mob details** (62): an NPC's header says its creature type and, for open-world mobs, how long it
+  takes to respawn ("respawns 90 min - 2.5 h"); a new **Abilities** tab lists what it is immune to
+  (stun, fear, mind control, fire, ...) and the spells it casts, each with the game's tooltip. Mob
+  tooltips say "Immune: Stun, Fear" and when a rare comes back (option "Immunities and respawns on
+  mobs", `tipMobDetails`). Classic's data (CMaNGOS creature_template immune masks, spell lists,
+  spawn times; `Data/MobDetails.lua`, `DB.GetMobDetails`, `DB.FormatRespawn`); none for NPCs new in Forever.
+- **Item sets** (56): a piece of a set gets a **Set** tab in Items: every piece with where it comes
+  from and whether you have it (bags, bank or worn), then the set bonuses, green once you have enough
+  pieces, and "Dreadmist Raiment: 8 pieces, 2 yours". 219 sets from the Forever client's ItemSet and
+  ItemSetSpell tables (Forever's reworked bonuses too, e.g. Defias Leather), the values filled in at
+  build time; for the few left (proc chances, durations) the game's own text (`DB.GetItemSet`,
+  `DB.ItemSetOf`, `Data/ItemSets.lua`).
+- **Bosses and drops in the Zones view** (57, 8): a dungeon or raid's **Bosses** tab lists its bosses
+  in fight order (the Forever client's DungeonEncounter table, matched to NPCs by name; events like
+  The Seven by name only), each with how many of the place's notable drops are its own; click one for
+  its loot in NPCs. The header says the level to enter and any key (Onyxia's Drakefire Amulet), and
+  the tab notes shortcut quests (Molten Core's window), from CMaNGOS's entry rules. Every zone and
+  instance gets a **Drops** tab: Uncommon or better items its mobs drop that belong to the place
+  (most of their droppers are here, or 5% or more), bosses in orange (`DB.InstanceInfo`,
+  `DB.ZoneDrops`, Instances.lua fields 4 and 5). Hunter pets (55) put off.
 - **Data refresh**: Forever client build 1.60.1.71427 (was 71346), AllTheThings 5.5.8 (was 5.5.5),
   Classic Era 1.15.9.71313 for telling recipes apart, QuestieDB's latest Forever data: 14 more quests,
   10 more NPCs, 6 more recipes, about 530 more drops; CMaNGOS classic-db unchanged.

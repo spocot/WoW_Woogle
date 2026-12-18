@@ -1456,7 +1456,8 @@ do
   if not first:find("^> Elwynn Forest %[%d+%-%d+%]$") then fail("your zone leads the list: " .. first) end
   if not strip(F.zoneFilters.count._text):find("zones, lowest level first") then fail("zone count: " .. strip(F.zoneFilters.count._text)) end
   hover(visibleRows(F.results)[1])
-  for _, k in ipairs({ "zquests", "zmobs", "znpcs", "zgather", "zfish" }) do if not tab(k) then fail("Elwynn tab " .. k) end end
+  for _, k in ipairs({ "zquests", "zmobs", "znpcs", "zgather", "zfish", "zdrops" }) do if not tab(k) then fail("Elwynn tab " .. k) end end
+  if tab("zbosses") then fail("no Bosses tab outside instances") end
   if strip(tab("zquests")._text) ~= "Quests" or strip(tab("zgather")._text) ~= "Gathering" then fail("zone tab labels") end
   -- Quests: Starts at, Side; completed ones can be hidden
   clickTab("zquests")
@@ -1556,6 +1557,21 @@ do
   F.nameFilter:SetText("vancleef"); F.nameFilter._scripts.OnTextChanged(F.nameFilter)
   if rowsWith("Edwin VanCleef") ~= 1 then fail("Edwin VanCleef in the Deadmines") end
   F.nameFilter:SetText(""); F.nameFilter._scripts.OnTextChanged(F.nameFilter)
+  -- Bosses: fight order (Rhahk'Zor first, VanCleef last), each with its notable drops; the header
+  -- says the level to enter
+  if not strip(F.header.info._text):find("enter at 10") then fail("Deadmines entry level: " .. strip(F.header.info._text)) end
+  clickTab("zbosses")
+  local bossRows = rowTexts()
+  if colLabel("name") ~= "Boss" or #bossRows ~= 8 or not bossRows[1]:find("^Rhahk'Zor") or not bossRows[8]:find("^Edwin VanCleef")
+    or not bossRows[8]:find("items") then fail("Deadmines bosses: " .. table.concat(bossRows, " / ")) end
+  if not strip(F.sourceNote._text):find("bosses in fight order") then fail("bosses note: " .. strip(F.sourceNote._text)) end
+  -- Drops: Cruel Barb from VanCleef; world drops left out
+  clickTab("zdrops")
+  F.nameFilter:SetText("cruel barb"); F.nameFilter._scripts.OnTextChanged(F.nameFilter)
+  if rowsWith("Cruel Barb") ~= 1 or not rowTexts()[1]:find("Edwin VanCleef") or colLabel("zone") ~= "Dropped by" then
+    fail("Deadmines drops: " .. table.concat(rowTexts(), " / ")) end
+  F.nameFilter:SetText(""); F.nameFilter._scripts.OnTextChanged(F.nameFilter)
+  if #Woogle.DB.ZoneDrops(-1581) > 100 then fail("only this place's drops") end
   pick(F.zoneFilters.kind, "All zones")
   -- /woogle zone <name>, and /woogle zone for the one you are in
   SlashCmdList.WOOGLE("zone westfall")
@@ -1563,6 +1579,37 @@ do
   SlashCmdList.WOOGLE("zone")
   if strip(F.header.name._text) ~= "Elwynn Forest" then fail("/woogle zone: your zone") end
   C_Map.GetBestMapForUnit, C_QuestLog = nil, nil
+end
+
+-- 34a. An NPC's Abilities tab: immunities, then the spells it casts; type in the header
+do
+  UI.OpenNpcs("edwin vancleef")
+  if not strip(F.header.info._text):find("Humanoid") then fail("NPC type in the header: " .. strip(F.header.info._text)) end
+  clickTab("nabil")
+  local t = rowTexts()
+  if #t < 1 or not t[1]:find("^Immune to: Fear, Mind Control, Horror") then fail("Abilities: " .. table.concat(t, " / ")) end
+end
+
+-- 34b. An item's Set tab: every piece (yours marked, where each comes from), then the bonuses, green
+-- when you have enough pieces
+do
+  local realCount = C_Item and C_Item.GetItemCount
+  C_Item = C_Item or {}
+  C_Item.GetItemCount = function(id) return (id == 16702 or id == 16703) and 1 or 0 end
+  UI.Open("16702")
+  clickTab("iset")
+  local t = rowTexts()
+  if colLabel("name") ~= "Piece" or colLabel("level") ~= "Have" or #t < 9 then fail("Set tab: " .. table.concat(t, " / ")) end
+  local mine, bonus2, bonus3 = 0, nil, nil
+  for _, r in ipairs(visibleRows(F.sources)) do
+    if strip(r.lvl._text) == "yes" then mine = mine + 1 end
+    if r.left._text:find("%(2%)") then bonus2 = r.left._text end
+    if r.left._text:find("%(3%)") then bonus3 = r.left._text end
+  end
+  if mine ~= 2 or not (bonus2 and bonus2:find("33ff99")) or not (bonus3 and bonus3:find("888888")) then
+    fail("owned pieces and bonuses: " .. mine .. " " .. tostring(bonus2) .. " " .. tostring(bonus3)) end
+  if not strip(F.sourceNote._text):find("Dreadmist Raiment: 8 pieces, 2 yours") then fail("set note: " .. strip(F.sourceNote._text)) end
+  C_Item.GetItemCount = realCount
 end
 
 -- 35. Click to look up (UI/Lookup.lua): the chosen key with the left button opens an item or a quest

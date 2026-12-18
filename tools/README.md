@@ -60,6 +60,9 @@ to check every file.
 | `classicItemDrops.lua` | QuestieDB `support/DropTables` | Wowhead-derived rates for quest items (off unless `WOOGLE_USE_WOWHEAD=1`) |
 | `ItemSparse`, `Item`, `UiMap` CSV | wago.tools, product `wowf`, build `FOREVER_BUILD` | Forever item names/quality/class (incl. new 270000+ ids), map names |
 | `SpellReagents`, `SpellEffect`, `SkillLineAbility`, `SkillLine`, `SpellName` CSV | wago.tools, `wowf` build | recipes: reagents, created item/count, profession, yellow/grey difficulty |
+| `DungeonEncounter`, `ItemSet`, `ItemSetSpell` CSV | wago.tools, `wowf` build | bosses per instance in fight order (Instances.lua field 4); item sets and their bonuses |
+| `creature_template` immune masks, `creature_template_spells`, `creature_spell_list`, `creature` spawn times | CMaNGOS dump | mob details: `MobDetails.lua` `MD[npcId]="type;mechanicMask;schoolMask;respawnMin;respawnMax;spellId,..."` (trailing empties left out), `MS[spellId]=name` |
+| `areatrigger_teleport` | CMaNGOS dump | what an instance takes to enter: level, key items, quests (Instances.lua field 5) |
 | `SkillLineAbility` CSV (Era) | wago.tools, `wow_classic_era` build `ERA_BUILD` | recipe origin: Classic vs Season of Discovery vs new in Forever |
 | `npc_trainer*`, `spell_template`, recipe items | CMaNGOS dump | recipe learn-at skill and the pattern/plans item that teaches it |
 | `foreverQuestDB.lua` + `src/corrections/Forever/{generated,traces}/*` and `forever*Fixes.lua` | QuestieDB | quests (incl. ~1,830 Forever-new), ~5,440 Forever-new NPCs, ~800 objects, with spawns |
@@ -115,7 +118,7 @@ Each `Data/*.lua` file is a list of assignments into `WoogleData.*` (created by
 - `Recipes.lua`: `P[skillLineId]=name` and `R[spellId]={name, skillLine, learnAt, yellow, grey,
   createdItem, createdCount, "reagent:n;...", teachItem, origin}` (origin 0 Classic, 1 SoD, 2 Forever;
   learnAt 0 = unknown, typically starter or Forever-new recipes).
-- `Objects.lua`: `O[id]={name, spawns, startsQuests, endsQuests}`; `Instances.lua`: `D[areaId]={name, parentUiMap, "uiMap:x,y;..."}`;
+- `Objects.lua`: `O[id]={name, spawns, startsQuests, endsQuests}`; `Instances.lua`: `D[areaId]={name, parentUiMap, "uiMap:x,y;...", bosses, entry}` (bosses in fight order from the client's DungeonEncounter, "npcId;...", "=Name" for an encounter no NPC is named like; entry from CMaNGOS areatrigger_teleport, "l:level;i:keyItem;q:quest every entrance needs;o:quest some need");
   `UiMaps.lua`: `M[uiMapId]=name`; `Factions.lua`: `F[factionId]=name` and `RR[factionId]="itemId:standing;..."` (reputation rewards: items
   that need that standing, 0 Hated .. 7 Exalted, lowest first); `Meta.lua`: build info and counts.
 - `Quests_NN.lua`: `Q[id]={name, level, reqLevel, side(0 any/1 A/2 H), classes, zoneName, zoneUiMap,
@@ -146,6 +149,8 @@ Each `Data/*.lua` file is a list of assignments into `WoogleData.*` (created by
   `"itemId:chance[q][xMin[-Max]];...;+N"` (`x2-8` = stack of 2 to 8).
 - Disenchanting: item field 22 disenchantId; 23 disenchantedFrom `"disenchantId:chance[xMin[-Max]];..."`;
   `Disenchant.lua`: `DE[disenchantId]={"Uncommon armor, item level 16-20", "itemId:chance[xMin[-Max]];..."}`.
+  `ItemSets.lua`: `S[setId]={name, "itemId;...", {"[~]pieces:spellId:bonus text", ...}}` (sets with a piece Woogle knows; values
+  filled in from SpellEffect; `~`: a value is left as "?" and the addon asks the game for the text).
 - Trainers: NPC field 12 trainer list id, 13 kind (`c<classId>`, `t<skillLine>` profession, `m` riding,
   `p` pet skills, `x` other). `Trainers.lua`: `TL[listId]="spellId:cost:reqLevel[:skillLine:skillValue];..."`
   (identical lists stored once; the teach spells CMaNGOS lists are resolved to the spell they teach, and

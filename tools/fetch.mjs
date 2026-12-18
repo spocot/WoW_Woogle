@@ -75,6 +75,10 @@ export const INPUTS = {
   faction: { url: `https://wago.tools/db2/Faction/csv?build=${FOREVER_BUILD}`, dir: "wago", file: `Faction.${FOREVER_BUILD}.csv` },
   questV2: { url: `https://wago.tools/db2/QuestV2/csv?build=${FOREVER_BUILD}`, dir: "wago", file: `QuestV2.${FOREVER_BUILD}.csv` },
   // subzone outlines: the explored-map overlays of each zone map (rectangles in map art pixels)
+  // dungeon and raid bosses (name, instance map, order) and item sets (pieces; bonuses)
+  dungeonEncounter: { url: `https://wago.tools/db2/DungeonEncounter/csv?build=${FOREVER_BUILD}`, dir: "wago", file: `DungeonEncounter.${FOREVER_BUILD}.csv` },
+  itemSet: { url: `https://wago.tools/db2/ItemSet/csv?build=${FOREVER_BUILD}`, dir: "wago", file: `ItemSet.${FOREVER_BUILD}.csv` },
+  itemSetSpell: { url: `https://wago.tools/db2/ItemSetSpell/csv?build=${FOREVER_BUILD}`, dir: "wago", file: `ItemSetSpell.${FOREVER_BUILD}.csv` },
   worldMapOverlay: { url: `https://wago.tools/db2/WorldMapOverlay/csv?build=${FOREVER_BUILD}`, dir: "wago", file: `WorldMapOverlay.${FOREVER_BUILD}.csv` },
   uiMapXMapArt: { url: `https://wago.tools/db2/UiMapXMapArt/csv?build=${FOREVER_BUILD}`, dir: "wago", file: `UiMapXMapArt.${FOREVER_BUILD}.csv` },
   uiMapArtStyleLayer: { url: `https://wago.tools/db2/UiMapArtStyleLayer/csv?build=${FOREVER_BUILD}`, dir: "wago", file: `UiMapArtStyleLayer.${FOREVER_BUILD}.csv` },

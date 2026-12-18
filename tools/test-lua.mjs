@@ -1395,8 +1395,31 @@ check(tl:find("+5 Timbermaw Hold  up to Honored", 1, true), "mob tooltip: kill r
 check(#__runUnitTooltip("Player-1-00000001") == 0 and #__runUnitTooltip("Creature-0-1-2-3-198-00001") == 0, "no line for players or mobs without reputation")
 check(table.concat(__runUnitTooltip("Creature-0-1-2-3-2552-00001"), "/"):find("Wildhammer", 1, true), "an Alliance-only kill shows for an Alliance player")
 Woogle.Options.Set("tipRep", false)
-check(#__runUnitTooltip("Creature-0-1-2-3-7440-00001") == 0, "the option turns mob reputation off")
+check(not table.concat(__runUnitTooltip("Creature-0-1-2-3-7440-00001"), "/"):find("Timbermaw", 1, true), "the option turns mob reputation off")
 Woogle.Options.Set("tipRep", true)
+-- mob details (Classic's): type, immunities, spells, respawn; on the tooltip the commoner crowd control
+-- and a rare's respawn time (option tipMobDetails)
+do
+  local van = DB.GetMobDetails(639)
+  check(van and van.typeName == "Humanoid" and table.concat(van.immune, ",") == "Fear,Mind Control,Horror", "VanCleef: Humanoid, immune to fear: " .. table.concat(van and van.immune or {}, ","))
+  local ony = DB.GetMobDetails(10184)
+  check(ony and ony.typeName == "Dragonkin" and ony.schools[1] == "Fire" and #ony.spells >= 3 and ony.spells[1].name ~= "", "Onyxia: Dragonkin, immune to fire, her spells")
+  check(DB.FormatRespawn(300) == "5 min" and DB.FormatRespawn(7200, 28800) == "2-8 h" and DB.FormatRespawn(5400, 9000) == "90 min - 2.5 h"
+    and DB.FormatRespawn(90) == "90 sec", "respawn times in words")
+  check(DB.GetMobDetails(99999999) == nil, "nothing for an NPC the data doesn't know")
+  local t = table.concat(__runUnitTooltip("Creature-0-1-2-3-639-00001"), " / ")
+  check(t:find("Immune: Fear, Mind Control", 1, true) and not t:find("Respawns", 1, true), "VanCleef's tooltip: immunities, no instance respawn: " .. t)
+  -- a rare in the open world: when it comes back
+  local rare
+  for id, row in pairs(Woogle.data.npcs) do
+    local md = DB.GetMobDetails(id)
+    if row[4] == 4 and md and md.respawnMin and row[5] and not row[5]:find("^i") then rare = id break end
+  end
+  check(rare and table.concat(__runUnitTooltip("Creature-0-1-2-3-" .. rare .. "-00001"), "/"):find("Respawns in", 1, true), "a rare's tooltip says when it respawns")
+  Woogle.Options.Set("tipMobDetails", false)
+  check(#__runUnitTooltip("Creature-0-1-2-3-639-00001") == 0, "the option turns mob details off")
+  Woogle.Options.Set("tipMobDetails", true)
+end
 check(#DB.QuestZones(99999999, "end") == 0 and #DB.QuestZones(176, "start") == 0 and DB.QuestZones(176, "end") == DB.QuestZones(176, "end"),
   "unknown quests and groupings give nothing; lists are cached")
 
@@ -1665,6 +1688,37 @@ for _, r in ipairs(gate.rewards) do if r.id == 414 then sharp = r end end
 check(gate.isNewInForever and sharp and sharp.kind == "reward" and sharp.count == 0, "Gatehouse Goods rewards Dalaran Sharp (kind reward, no count)")
 local sharpQuest = findIn(DB.QuestsForItem(414), 97222)
 check(sharpQuest and sharpQuest.rel == "reward", "Dalaran Sharp lists Gatehouse Goods as a reward quest")
+-- item sets: pieces and bonuses with their values filled in; the item knows its set
+do
+  local setId = DB.ItemSetOf(16702)
+  local set = DB.GetItemSet(setId)
+  check(set and set.name == "Dreadmist Raiment" and #set.items == 8 and DB.GetItem(16702).itemSet == setId, "Dreadmist Raiment: 8 pieces")
+  local three
+  for _, b in ipairs(set.bonuses) do if b.count == 3 then three = b end end
+  check(three and three.text:find("up to 18") and not three.ask, "a bonus with its value filled in: " .. tostring(three and three.text))
+  local augur = DB.GetItemSet(DB.ItemSetOf(19609))
+  check(augur and augur.bonuses[1].text == "Restores 4 mana per 5 sec.", "Augur's Regalia 2-piece bonus")
+  check(DB.ItemSetOf(2589) == nil and DB.GetItem(2589).itemSet == nil, "Linen Cloth is in no set")
+end
+-- instances: bosses in fight order, what it takes to enter; a zone's notable drops
+do
+  local function key(name) for _, z in ipairs(DB.GetZones()) do if z.name == name then return z.key end end end
+  local dm = DB.InstanceInfo(key("The Deadmines"))
+  check(dm and #dm.bosses == 8 and DB.GetNpc(dm.bosses[1].id).name == "Rhahk'Zor" and dm.bosses[8].id == 639 and dm.level == 10, "Deadmines bosses and level")
+  local ony = DB.InstanceInfo(key("Onyxia's Lair"))
+  check(ony and ony.items[1] == 16309 and ony.level == 50, "Onyxia's Lair needs the Drakefire Amulet")
+  local mc = DB.InstanceInfo(key("Molten Core"))
+  check(mc and mc.shortcuts[1] == 7848 and #mc.quests == 0, "Molten Core: Attunement to the Core is a shortcut, not a requirement")
+  local brd, named = DB.InstanceInfo(key("Blackrock Depths")), false
+  for _, b in ipairs(brd.bosses) do if b.name == "The Seven" then named = true end end
+  check(named, "an encounter with no single NPC keeps its name")
+  check(DB.InstanceInfo(key("Elwynn Forest")) == nil, "zones have no bosses")
+  local barb
+  for _, x in ipairs(DB.ZoneDrops(key("The Deadmines"))) do if x.id == 5191 then barb = x end end
+  check(barb and barb.npc == 639 and barb.chance > 0, "Cruel Barb drops from VanCleef")
+  local n = #DB.ZoneDrops(key("The Deadmines"))
+  check(n > 20 and n < 100, "only the Deadmines' own drops, not world drops: " .. n)
+end
 -- the build date, stored in UTC, on your own clock (summer time too); the stored day without time()
 do
   local g = Woogle.data.meta.generated

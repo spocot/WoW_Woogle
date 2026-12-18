@@ -390,6 +390,35 @@ check(/(^|;)r:270045:0/.test(quests.get(2928)?.[14] || ""), "Gyrodrillmatic Exca
 const copper = [...objects.values()].filter((o) => o[0] === "Copper Vein");
 check(copper.length > 0 && copper.some((o) => o[1]), "Copper Vein objects with spawns expected");
 check(instances.get(1581) && instances.get(1581)[0] === "The Deadmines", "Deadmines instance entry expected");
+// mob details (Classic's): VanCleef is a Humanoid immune to fear; every spell named
+{
+  const t = fs.readFileSync(path.join(dir, "MobDetails.lua"), "utf8");
+  const md = [...t.matchAll(/^MD\[(\d+)\]="([^"]*)"/gm)], ms = new Set([...t.matchAll(/^MS\[(\d+)\]=/gm)].map((m) => +m[1]));
+  let unnamed = 0;
+  for (const m of md) for (const s of (m[2].split(";")[5] || "").split(",").filter(Boolean)) if (!ms.has(+s)) unnamed++;
+  check(md.length > 9000 && /^MD\[639\]="7;\d+/m.test(t) && unnamed === 0, `mob details: ${md.length}, ${unnamed} spells without a name`);
+}
+// item sets (the client's ItemSet and ItemSetSpell)
+{
+  const sets = loadTable("ItemSets.lua", "S");
+  const dread = [...sets.values()].find((s) => s[0] === "Dreadmist Raiment" && s[1].includes("16702"));
+  check(sets.size > 150 && dread && dread[1].split(";").length === 8 && dread[2]?.some((b) => /^3:\d+:.*up to 18/.test(b)), `item sets: ${sets.size}, Dreadmist Raiment`);
+  let bad = 0;
+  for (const s of sets.values()) for (const b of s[2] || []) if (!/^~?\d+:\d+:/.test(b) || /\$/.test(b)) bad++;
+  check(bad === 0, `${bad} malformed set bonuses`);
+}
+// bosses in fight order (the client's DungeonEncounter), and what it takes to enter (CMaNGOS)
+check(/^644;.*;639$/.test(instances.get(1581)?.[3] || "") && instances.get(1581)?.[4] === "l:10", "Deadmines: Rhahk'Zor first, VanCleef last; level 10");
+check(/i:16309/.test(instances.get(2159)?.[4] || ""), "Onyxia's Lair needs the Drakefire Amulet");
+{
+  let withBosses = 0, bossIds = 0, danglingBoss = 0;
+  for (const row of instances.values()) {
+    if (!row[3]) continue;
+    withBosses++;
+    for (const t of row[3].split(";")) if (!t.startsWith("=")) { bossIds++; if (!npcs.has(+t)) danglingBoss++; }
+  }
+  check(withBosses >= 30 && bossIds >= 250 && danglingBoss === 0, `bosses: ${withBosses} instances, ${bossIds} NPCs, ${danglingBoss} missing`);
+}
 
 // Vendors: item field 16 "npc[:max:restock][~cond];...", 17 price, 18 stack
 {
