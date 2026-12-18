@@ -2909,9 +2909,12 @@ end
 
 ---------------------------------------------------------------- NPCs view
 -- The sidebar filter; "trainer:<kind code>" (NPC field 13) is one kind of trainer (Trainers submenu)
-Npc.FILTERS = { { "all", "All NPCs" }, { "vendor", "Vendors" }, { "trainer", "Trainers" }, { "quest", "Quest givers" } }
+Npc.FILTERS = { { "all", "All NPCs" }, { "vendor", "Vendors" }, { "trainer", "Trainers" }, { "quest", "Quest givers" },
+  { "flight", "Flight masters" }, { "inn", "Innkeepers" }, { "repair", "Repairs" }, { "bank", "Bankers" },
+  { "auction", "Auctioneers" }, { "stable", "Stable masters" }, { "spirit", "Spirit healers" }, { "battle", "Battlemasters" } }
 Npc.RANKS = { { "any", "Any rank" }, { "elite", "Elites" }, { "rare", "Rares" }, { "boss", "Bosses" } }
 Npc.PRED = { vendor = DB.IsVendor, trainer = DB.IsTrainer, quest = DB.IsQuestGiver, elite = DB.IsElite, rare = DB.IsRare, boss = DB.IsBoss }
+for _, s in ipairs(DB.SERVICES) do Npc.PRED[s.key] = function(id) return DB.HasService(id, s.key) end end
 -- The filters as one test on an NPC id (nil: every NPC). The cheap tests run first.
 function Npc.pred()
   local f, m, tests = state.npcFilter or "all", UI.more("npcs"), {}
@@ -3073,6 +3076,8 @@ function Npc.select(id, restoring)
   elseif n.friendlyAlliance then parts[#parts + 1] = "|cff3399ffAlliance|r"
   elseif n.friendlyHorde then parts[#parts + 1] = "|cffff3333Horde|r" end
   if d.trainer then parts[#parts + 1] = "|cffffd100" .. d.trainer.label .. "|r" end
+  local services = DB.NpcServices(n.id)
+  if #services > 0 then parts[#parts + 1] = "|cff66ccff" .. table.concat(services, ", ") .. "|r" end
   if n.eventName then parts[#parts + 1] = "|cff" .. EVENT_HEX .. n.eventName .. "|r" end
   -- the reputation a kill gives or costs ("+5 Timbermaw Hold")
   for _, r in ipairs(DB.GetNpcRep(id)) do
@@ -3627,8 +3632,11 @@ function Zone.role(n)
   local tr = DB.GetTrainer(n.id)
   if tr then return tr.label end
   local sub = n.subName or ""
+  if DB.HasService(n.id, "flight") then return "|cff66ccffFlight master|r" end
   for _, f in ipairs(Zone.FLIGHT) do if sub:find(f, 1, true) then return "|cff66ccffFlight master|r" end end
-  if sub ~= "" then return sub end
+  local services = DB.NpcServices(n.id)
+  if sub ~= "" then return sub .. ((DB.HasService(n.id, "repair") and not sub:find("Repair")) and " |cff888888(repairs)|r" or "") end
+  if #services > 0 then return table.concat(services, ", ") end
   if DB.IsVendor(n.id) then return "Vendor" end
   if DB.IsQuestGiver(n.id) then return "Quest giver" end
   return ""

@@ -110,7 +110,9 @@ Each `Data/*.lua` file is a list of assignments into `WoogleData.*` (created by
   filters (`DB.ItemMatches`, `DB.FilterItems`).
 - `Npcs.lua`: `N[id]={name, minLvl, maxLvl, rank, spawns, zoneUiMap, subName, flags}` with spawns
   `"uiMapId:x,y|x,y;uiMapId:...;i<areaId>"` (`i` = inside that instance area) and flags 1 friendly to
-  the Alliance, 2 friendly to the Horde, 4 has an NPC function (vendor, trainer, ...).
+  the Alliance, 2 friendly to the Horde, 4 has an NPC function (vendor, trainer, ...), and services: 8 flight
+  master, 16 innkeeper, 32 repairs, 64 banker, 128 auctioneer, 256 stable master, 512 spirit healer, 1024
+  battlemaster (from CMaNGOS's and QuestieDB's NPC flags together, and the title when neither says).
 - NPC field 15: reputation per kill, `"factionId:value:maxStanding[:a|h];..."` (value can be
   negative; maxStanding 0 Hated .. 7 Exalted, a kill counts while you are at that standing or below;
   `a` / `h`: CMaNGOS TeamDependent rows, the faction only for the Alliance / the Horde).

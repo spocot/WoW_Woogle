@@ -70,6 +70,8 @@ const items = new Map();
   check(orphans === 0, `${orphans} item field values (X tables) for items without a row`);
 }
 const npcs = loadTable("Npcs.lua", "N");
+// services in NPC field 8: Thor is a flight master (8), Innkeeper Farley an innkeeper (16)
+check(((npcs.get(523)?.[7] || 0) & 8) && ((npcs.get(295)?.[7] || 0) & 16), "NPC services: Thor flies, Farley keeps an inn");
 const objects = loadTable("Objects.lua", "O");
 const instances = loadTable("Instances.lua", "D");
 const uiMaps = loadTable("UiMaps.lua", "M");

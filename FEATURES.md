@@ -11,6 +11,12 @@ Built on branch `feature/next-release` after 0.14.0.
 
 ### 2026-12-18
 
+- **Services and flight masters** (37, 10): NPCs know their services (flight master, innkeeper, repairs,
+  banker, auctioneer, stable master, spirit healer, battlemaster; NPC field 8 from CMaNGOS's and
+  QuestieDB's NPC flags together, and titles). The NPCs view's filter lists each, nearest first ("the
+  nearest repair"); an NPC's header names them; a zone's NPCs say "Innkeeper",
+  "Armorer (repairs)" (`DB.HasService`, `DB.ServiceNpcs`, `DB.NearestService`, `DB.WorldPoint`).
+  Respawn times from two minutes up read in minutes.
 - **Events view** (59): every world event, on now first, then the soonest, with when it is on and
   how long is left, from the game's calendar (`C_Calendar`, matched by name); events it doesn't show
   go by Classic's schedule (CMaNGOS game_event and game_event_time, `Events.lua` `ET`), and say so.

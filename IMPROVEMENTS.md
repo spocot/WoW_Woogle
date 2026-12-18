@@ -43,7 +43,7 @@ add-ons last. Within a phase, top to bottom. Move an idea up when players ask fo
 17. ~~Item sets (56)~~: the Set tab, built 2026-12-17 (`FEATURES.md`).
 18. ~~Mob details (62)~~: built 2026-12-17 (`FEATURES.md`).
 19. ~~World event calendar (59)~~: the Events view, built 2026-12-18 (`FEATURES.md`).
-20. Services (37) and Flight masters (10): "nearest repair", "nearest flight point".
+20. ~~Services (37) and Flight masters (10)~~: built 2026-12-18 (`FEATURES.md`).
 20b. Prices per vendor (63) and Source disagreements (64): before more vendor data arrives.
 
 **Phase 5: gear and professions in depth**
@@ -82,7 +82,10 @@ Flight paths would come from wago.tools (`TaxiNodes`, `TaxiPath`) for the Foreve
 8. **Zone guide, the rest** (M). The Zones view, subzones and the Drops tab are built (`FEATURES.md`).
    Still open: the world-drop pools of a zone's mobs on the Drops tab, rares, and level suggestions
    (which zones suit your level).
-10. **Flight masters** (M). Flight points per zone and the nearest one to a source.
+10. **Flight masters** (M). Built (`FEATURES.md`): flight masters by zone (the NPCs filter, a zone's NPC
+    roles). The nearest one of your side to a place is worked out (`DB.NearestService`) but not shown:
+    on an NPC's header it read as clutter (2026-12-18); maybe in a tooltip or a quest's map pins.
+    Still open: the flight paths between them.
 
 ## Quests
 
@@ -135,9 +138,8 @@ each view filters by is in `FEATURES.md`. Ideas to take filtering further, per v
 
 ### NPCs
 
-37. **Services** (M). Flight master, innkeeper, repair, banker, stable master, auctioneer. The
-    client's NPC flags say so, but `build.mjs` keeps only "has a function" and the trainer bit;
-    keep more bits in NPC field 8 (or a new field). "Nearest repair".
+37. **Services** (M). Built (`FEATURES.md`): the NPCs filter (nearest first) and the services in an
+    NPC's header and a zone's NPC roles.
 38. **What a vendor sells** (M). Recipes, limited stock, reagents, ammo, food and drink: a scan of
     the vendor's wares (`DB.GetNpcWares`).
 

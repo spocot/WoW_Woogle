@@ -1405,7 +1405,7 @@ do
   local ony = DB.GetMobDetails(10184)
   check(ony and ony.typeName == "Dragonkin" and ony.schools[1] == "Fire" and #ony.spells >= 3 and ony.spells[1].name ~= "", "Onyxia: Dragonkin, immune to fire, her spells")
   check(DB.FormatRespawn(300) == "5 min" and DB.FormatRespawn(7200, 28800) == "2-8 h" and DB.FormatRespawn(5400, 9000) == "90 min - 2.5 h"
-    and DB.FormatRespawn(90) == "90 sec", "respawn times in words")
+    and DB.FormatRespawn(90) == "90 sec" and DB.FormatRespawn(310) == "5.2 min", "respawn times in words")
   check(DB.GetMobDetails(99999999) == nil, "nothing for an NPC the data doesn't know")
   local t = table.concat(__runUnitTooltip("Creature-0-1-2-3-639-00001"), " / ")
   check(t:find("Immune: Fear, Mind Control", 1, true) and not t:find("Respawns", 1, true), "VanCleef's tooltip: immunities, no instance respawn: " .. t)
@@ -1528,6 +1528,13 @@ check(DB.DistanceTo({ spawns = { [1429] = { 50, 50 } } }, nil) == nil, "no posit
 d, m, ent = DB.DistanceTo(DB.GetNpc(639), here)
 local ex, ey = 0.425 * 3000 - 1500, 2000 + 0.717 * 2000 - 1000
 check(d and math.abs(d - math.sqrt(ex * ex + ey * ey)) < 0.01 and m == 1436 and ent, "instance mob: distance to the entrance")
+-- services: NPC flags of both sources and titles; the nearest flight master of your side to a place
+check(DB.HasService(523, "flight") and DB.HasService(295, "inn") and DB.HasService(2455, "bank") and DB.HasService(8719, "auction")
+  and DB.HasService(10063, "stable") and not DB.HasService(295, "bank"), "services: Thor, Farley, Olivia, Fitch, Reggifuz")
+check(table.concat(DB.NpcServices(295), ",") == "Innkeeper" and #DB.ServiceNpcs("flight") > 60 and #DB.ServiceNpcs("repair") > 200, "service lists")
+local fm, fd = DB.NearestService(DB.GetNpc(234), "flight", 1)
+check(fm == 523 and fd and fd < 300, "Gryan Stoutmantle's nearest Alliance flight master: Thor at Sentinel Hill: " .. tostring(fm))
+check(DB.NearestService({ spawns = {} }, "flight", 1) == nil, "no place: none")
 check(DB.FormatDistance(84.6) == "85 yd" and DB.FormatDistance(1234) == "1.2k yd" and DB.FormatDistance(23456) == "23k yd", "FormatDistance")
 CreateVector2D, C_Map.GetWorldPosFromMapPos, C_Map.GetBestMapForUnit, C_Map.GetPlayerMapPosition = nil, nil, nil, nil
 `);

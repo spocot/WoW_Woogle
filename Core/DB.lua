@@ -1995,7 +1995,7 @@ function DB.FormatRespawn(lo, hi)
   hi = hi or lo
   local function unit(s)
     if s >= 3600 and s % 3600 == 0 or s >= 7200 then return s / 3600, "h" end
-    if s >= 60 and s % 60 == 0 or s >= 600 then return s / 60, "min" end
+    if s >= 60 and s % 60 == 0 or s >= 120 then return s / 60, "min" end
     return s, "sec"
   end
   local a, ua = unit(lo)
@@ -2283,6 +2283,61 @@ function DB.IsVendor(npcId)
   return vendorSet[npcId] or (r ~= nil and r.HasVendor(npcId)) or false
 end
 
+-- Services (NPC field 8): what an NPC does for you, by key; DB.HasService(npcId, key), and every NPC
+-- with one (an index built on first use)
+DB.SERVICES = { { key = "flight", bit = 8, label = "Flight master" }, { key = "inn", bit = 16, label = "Innkeeper" },
+  { key = "repair", bit = 32, label = "Repairs" }, { key = "bank", bit = 64, label = "Banker" },
+  { key = "auction", bit = 128, label = "Auctioneer" }, { key = "stable", bit = 256, label = "Stable master" },
+  { key = "spirit", bit = 512, label = "Spirit healer" }, { key = "battle", bit = 1024, label = "Battlemaster" } }
+local serviceBit, serviceNpcs = {}, nil
+for _, s in ipairs(DB.SERVICES) do serviceBit[s.key] = s.bit end
+local function flagSet(flags, bit) return (flags or 0) % (bit * 2) >= bit end
+function DB.HasService(npcId, key)
+  local row = data.npcs[npcId]
+  return row ~= nil and serviceBit[key] ~= nil and flagSet(row[8], serviceBit[key])
+end
+-- The services of an NPC as labels, in DB.SERVICES order
+function DB.NpcServices(npcId)
+  local row, out = data.npcs[npcId], {}
+  if row and (row[8] or 0) >= 8 then
+    for _, s in ipairs(DB.SERVICES) do if flagSet(row[8], s.bit) then out[#out + 1] = s.label end end
+  end
+  return out
+end
+function DB.ServiceNpcs(key)
+  if not serviceNpcs then
+    serviceNpcs = {}
+    for _, s in ipairs(DB.SERVICES) do serviceNpcs[s.key] = {} end
+    for id, row in pairs(data.npcs) do
+      if (row[8] or 0) >= 8 then
+        for _, s in ipairs(DB.SERVICES) do if flagSet(row[8], s.bit) then local l = serviceNpcs[s.key] l[#l + 1] = id end end
+      end
+    end
+  end
+  return serviceNpcs[key] or {}
+end
+
+-- The nearest NPC with a service to a place (an entity's first open-world spawn), friendly to your
+-- side (1 Alliance, 2 Horde, nil either): npcId, distance; nil without a position or a map
+function DB.NearestService(entity, key, side)
+  local from
+  for uiMap, pts in pairs(entity and entity.spawns or {}) do
+    if pts[1] then from = DB.WorldPoint(uiMap, pts[1], pts[2]) end
+    if from then break end
+  end
+  if not from then return nil end
+  local best, bestD
+  for _, id in ipairs(DB.ServiceNpcs(key)) do
+    local row = data.npcs[id]
+    local ok = side == nil or flagSet(row[8], side == 1 and 1 or 2)
+    if ok and id ~= entity.id then
+      local d = DB.DistanceTo(DB.GetNpc(id), from)
+      if d and (not bestD or d < bestD) then best, bestD = id, d end
+    end
+  end
+  return best, bestD
+end
+
 function DB.IsTrainer(npcId) local row = data.npcs[npcId] return row ~= nil and (row[12] ~= nil or row[13] ~= nil) end
 function DB.IsQuestGiver(npcId) local row = data.npcs[npcId] return row ~= nil and (row[9] ~= nil or row[10] ~= nil) end
 function DB.IsEliteOrRare(npcId) local row = data.npcs[npcId] return row ~= nil and (row[4] or 0) > 0 end
@@ -2345,6 +2400,14 @@ end
 function DB.MapContinent(uiMap) local t = uiMap and mapTransform(uiMap) return t and t.cont or nil end
 
 -- The player's world position as { cont =, x =, y =, uiMap = }, or nil (instances, loading screens).
+-- A map point (percent) as a world position, like DB.PlayerPosition's; nil without the client's maps
+function DB.WorldPoint(uiMap, x, y)
+  local t = mapTransform(uiMap)
+  if not t then return nil end
+  local u, v = x / 100, y / 100
+  return { cont = t.cont, x = t.x0 + u * t.ux + v * t.vx, y = t.y0 + u * t.uy + v * t.vy, uiMap = uiMap }
+end
+
 function DB.PlayerPosition()
   if not (C_Map and C_Map.GetBestMapForUnit and C_Map.GetPlayerMapPosition) then return nil end
   local here = C_Map.GetBestMapForUnit("player")
@@ -3338,7 +3401,7 @@ function DB.ReleaseIndexes()
   DB.ClearCaches()
   zoneIdx, chainIndex, objectiveIndex, objectList, spellList, spellQuests = nil, nil, nil, nil, nil, nil
   factionIdx, npcsByTrainerList, vendorSet, lootObjects, deMembers, peerIdx = nil, nil, nil, nil, nil, nil
-  setOfItem, eventList, eventMembers = nil, nil, nil
+  setOfItem, eventList, eventMembers, serviceNpcs = nil, nil, nil, nil
 end
 
 -- The indexes a search of everything reads (Search.Prepare): built yet? And the missing ones, each
@@ -3377,7 +3440,7 @@ function DB.MemoryStats()
     { "factions", factionIdx and #factionIdx.list }, { "trainer lists", countKeys(npcsByTrainerList) },
     { "other players' items", peerIdx and countKeys(peerIdx.itemNames) },
     { "item sets", setOfItem and countKeys(setOfItem) }, { "world events", eventList and #eventList },
-    { "event members", eventMembers and countKeys(eventMembers) },
+    { "event members", eventMembers and countKeys(eventMembers) }, { "NPC services", serviceNpcs and countKeys(serviceNpcs) },
   }
   return caches, indexes
 end

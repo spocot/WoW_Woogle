@@ -9,7 +9,7 @@ WoogleData.itemX = WoogleData.itemX or {}
 for n = 16, 28 do WoogleData.itemX[n] = WoogleData.itemX[n] or {} end
 WoogleData.recipes = WoogleData.recipes or {}     -- [spellId] = {name, skillLine, learnAt, yellow, grey, createdItem, createdCount, reagents, teachItem, origin(0 Classic,1 SoD,2 Forever)}
 WoogleData.professions = WoogleData.professions or {} -- [skillLineId] = name
-WoogleData.npcs = WoogleData.npcs or {}           -- [npcId]  = {name, minLvl, maxLvl, rank, spawns, zoneUiMap, subName, flags(1 friendly A, 2 friendly H, 4 NPC function)}
+WoogleData.npcs = WoogleData.npcs or {}           -- [npcId]  = {name, minLvl, maxLvl, rank, spawns, zoneUiMap, subName, flags(1 friendly A, 2 friendly H, 4 NPC function; services: 8 flight master, 16 innkeeper, 32 repairs, 64 banker, 128 auctioneer, 256 stable master, 512 spirit healer, 1024 battlemaster)}
 WoogleData.objects = WoogleData.objects or {}     -- [objId]  = {name, spawns}
 WoogleData.mobDetails = WoogleData.mobDetails or {} -- [npcId] = "type;mechanicImmuneMask;schoolImmuneMask;respawnMin;respawnMax;spellId,..." (Classic's)
 WoogleData.mobSpells = WoogleData.mobSpells or {} -- [spellId] = name (the spells mobs cast)

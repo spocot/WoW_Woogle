@@ -1581,6 +1581,22 @@ do
   C_Map.GetBestMapForUnit, C_QuestLog = nil, nil
 end
 
+-- 33b. NPC services: the NPCs view's filter lists flight masters with no name typed, said in the header
+do
+  UI.OpenNpcs("")
+  local NF = F.npcFilters
+  for _ = 1, 80 do if strip(NF.kind._text) == "Flight masters" then break end NF.kind._scripts.OnClick(NF.kind) end
+  local names = {}
+  for _, r in ipairs(visibleRows(F.results)) do names[#names + 1] = strip(r.left._text) end
+  local all = table.concat(names, "/")
+  if strip(NF.kind._text) ~= "Flight masters" or #names < 10 or not all:find("Thor") and not all:find("Dungar") and #names < 10 then
+    fail("Flight masters list: " .. all) end
+  for _ = 1, 80 do if strip(NF.kind._text) == "All NPCs" then break end NF.kind._scripts.OnClick(NF.kind) end
+  UI.OpenNpcs("innkeeper farley")
+  if not strip(F.header.name._text):find("^Innkeeper Farley") or not strip(F.header.info._text):find("Innkeeper") then
+    fail("services in the header: " .. strip(F.header.name._text) .. " / " .. strip(F.header.info._text)) end
+end
+
 -- 34a. An NPC's Abilities tab: immunities, then the spells it casts; type in the header
 do
   UI.OpenNpcs("edwin vancleef")

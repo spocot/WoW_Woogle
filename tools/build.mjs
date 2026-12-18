@@ -1397,10 +1397,29 @@ for (const [b, ids] of bucketed) {
 // Items referenced by loot but absent from both item lists (hidden Forever items etc.)
 const orphanItems = [...itemSources.keys()].filter((id) => !items.has(id));
 
+// NPC services in NPC field 8 beside the friendly bits (1 Alliance, 2 Horde, 4 has a function):
+// 8 flight master, 16 innkeeper, 32 repairs, 64 banker, 128 auctioneer, 256 stable master, 512 spirit
+// healer, 1024 battlemaster, from the NPC flags of CMaNGOS and QuestieDB together (they disagree on
+// about a hundred) and the title ("<Innkeeper>") when neither says
+const SERVICE_FLAGS = [[8, 8, "flight"], [128, 16, "inn"], [16384, 32, "repair"], [256, 64, "bank"], [4096, 128, "auction"],
+  [8192, 256, "stable"], [32, 512, "spirit"], [2048, 1024, "battle"]];
+const SERVICE_TITLES = [[/Flight Master|Gryphon Master|Wind Rider Master|Hippogryph Master|Bat Handler/, 8], [/^Innkeeper$/, 16],
+  [/^Banker$/, 64], [/^Auctioneer$/, 128], [/^Stable Master$/, 256], [/^Spirit Healer$/, 512], [/Battlemaster$/, 1024]];
+const classicNpcFlags = new Map(creatureTemplate.rows.map((r) => [creatureTemplate.col(r, "Entry"), creatureTemplate.col(r, "NpcFlags") || 0]));
+const serviceStats = {};
+function serviceBits(id, n) {
+  const f = (n.npcFlags || 0) | (classicNpcFlags.get(id) || 0);
+  let bits = 0;
+  for (const [flag, bit] of SERVICE_FLAGS) if (f & flag) bits |= bit;
+  for (const [re, bit] of SERVICE_TITLES) if (re.test(n.sub || "")) bits |= bit;
+  for (const [, bit, name] of SERVICE_FLAGS) if (bits & bit) serviceStats[name] = (serviceStats[name] || 0) + 1;
+  return bits ? bits | 4 : 0;
+}
 {
   const lines = ["local N = WoogleData.npcs"];
   for (const id of [...npcs.keys()].sort((a, b) => a - b)) {
     const n = npcs.get(id);
+    n.flags = (n.flags || 0) | serviceBits(id, n);
     const zoneUi = n.zone ? areaToUiMap[n.zone] || null : null;
     const nq = npcQuests.get(id);
     const qlist = (set) => (set && set.size ? [...set].sort((a, b) => a - b).join(";") : null);
@@ -1803,7 +1822,7 @@ const meta = {
   sources: ["cmangos/classic-db (GPLv3)", "Questie/QuestieDB data/Forever (GPLv3)", "wago.tools ItemSparse/Item/UiMap/Spell*/SkillLine*/AreaTable/WorldMapOverlay " + FOREVER_BUILD,
             ...(att.tag ? ["AllTheThings db/Camelot " + att.tag + " (MIT)"] : [])],
   pruning: { minChance: MIN_CHANCE, keepTop: KEEP_TOP, maxSources: Number.isFinite(MAX_SOURCES) ? MAX_SOURCES : 0, prunedPairs, longestContainerList: countedMax }, // maxSources 0 = no cap
-  counts: { items: items.size, itemsWithAnySource, dropPairs, directPairs, ...poolStats, npcs: npcs.size, npcWithSpawns, npcQuestieOnly, objects: objects.size, classicOnlyItems, orphanLootItems: orphanItems.length, itemsUsedInRecipes, itemsCrafted, npcForeverNew, objectNames: objectNames.size, ...recipeStats, ...questStats, ...vendorStats, ...questieStats, itemsSoldEmitted: itemsSold, ...sourceStats, ...eventStats, ...trainerStats, ...originStats, ...subzoneStats, ...attStats, ...bossStats, ...itemSetStats, ...mobStats },
+  counts: { items: items.size, itemsWithAnySource, dropPairs, directPairs, ...poolStats, npcs: npcs.size, npcWithSpawns, npcQuestieOnly, objects: objects.size, classicOnlyItems, orphanLootItems: orphanItems.length, itemsUsedInRecipes, itemsCrafted, npcForeverNew, objectNames: objectNames.size, ...recipeStats, ...questStats, ...vendorStats, ...questieStats, itemsSoldEmitted: itemsSold, ...sourceStats, ...eventStats, ...trainerStats, ...originStats, ...subzoneStats, ...attStats, ...bossStats, ...itemSetStats, ...mobStats, npcServices: serviceStats },
 };
 writeData("Meta", `WoogleData.meta=${JSON.stringify(meta).replace(/"(\w+)":/g, "$1=").replace(/\[/g, "{").replace(/\]/g, "}")}\n`);
 
