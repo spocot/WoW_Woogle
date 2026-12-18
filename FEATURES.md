@@ -5,7 +5,7 @@ numbers from `IMPROVEMENTS.md` (kept there, so the two files can be read side by
 without one were built outside the backlog. Open ideas, and what is still open on partly done ones,
 stay in `IMPROVEMENTS.md`.
 
-## Next release (not released yet)
+## 0.15.0 (released 2026-12-18)
 
 Built on branch `feature/next-release` after 0.14.0.
 

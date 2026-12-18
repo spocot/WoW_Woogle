@@ -125,7 +125,8 @@ The gear icon in Woogle's window, or Options > AddOns > Woogle (`/woogle options
 - `/woogle object [name]`: open the Objects view (chests, containers, herbs, veins, quest objects)
 - `/woogle spell [name]`: open the Spells view (trainer spells and recipes)
 - `/woogle rep [faction]`: open the Factions view (where to gain reputation)
-- `/woogle loot [mob]`: open My Data
+- `/woogle events [name]`: open the Events view (what's on now and next)
+- `/woogle data [name]` (or `/woogle loot`): open My Data, on one thing you recorded if you name it
 - `/woogle lists`: open your lists; `/woogle add <link>`: put an item, quest or spell on your active list
 - `/woogle tracker`: show or hide the list tracker
 - `/woogle chat <item>` and `/woogle chat quest <name>`: print to chat
@@ -145,7 +146,7 @@ The minimap button opens Woogle (left-click) or Woogle's options (right-click) a
 
 ### Data sources
 
-Drop, fishing, container and disenchanting rates, vendors, trainers, reputation per kill, world events and Classic quest data come from [CMaNGOS classic-db](https://github.com/cmangos/classic-db) (GPLv3). Forever spawns, quests and NPCs, and who drops, sells or rewards Forever items, come from [QuestieDB](https://github.com/Questie/QuestieDB). Item, map, subzone and recipe data comes from the WoW: Forever client via [wago.tools](https://wago.tools). Forever vendors, item costs, reputation requirements, quest rewards and items the open data lacks come from [AllTheThings](https://github.com/ATTWoWAddon/AllTheThings) (MIT). Drop chances are Classic server data and may differ in Forever; Forever sources with no known chance show "?" until you (or players sharing with you) loot them. Your own recorded rates show in blue.
+Drop, fishing, container and disenchanting rates, vendors, trainers, reputation per kill, world events and Classic quest data come from [CMaNGOS classic-db](https://github.com/cmangos/classic-db) (GPLv3). Forever spawns, quests and NPCs, and who drops, sells or rewards Forever items, come from [QuestieDB](https://github.com/Questie/QuestieDB). Item, map, subzone, recipe, dungeon boss and item set data comes from the WoW: Forever client via [wago.tools](https://wago.tools). Forever vendors, item costs, reputation requirements, quest rewards and items the open data lacks come from [AllTheThings](https://github.com/ATTWoWAddon/AllTheThings) (MIT). What Woogle players recorded and sent in (`/woogle export`) fills gaps and, once confirmed, takes over: quest rewards, what vendors sell, and drop rates from 100 corpses. Other drop chances are Classic server data and may differ in Forever; Forever sources with no known chance show "?" until you (or players sharing with you) loot them. Your own recorded rates show in blue.
 
 Woogle is free software under the GNU GPL v3.
 

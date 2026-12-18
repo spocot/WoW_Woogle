@@ -57,9 +57,11 @@ The lookup tables in `Data/` are generated, not written by hand, from:
 - [QuestieDB](https://github.com/Questie/QuestieDB): WoW: Forever NPCs, objects, quests and item
   sources, with Forever's corrections.
 - The WoW: Forever client's tables, via [wago.tools](https://wago.tools): item, map, subzone,
-  recipe and spell data.
+  recipe, spell, dungeon boss and item set data.
 - [AllTheThings](https://github.com/ATTWoWAddon/AllTheThings) (MIT): Forever vendors, item costs,
   reputation requirements, quest rewards and items the open data lacks.
+- Woogle players' recordings (`/woogle export`, built by `tools/woogle-source.mjs`): quest rewards,
+  vendors, drop counts and more, anonymous.
 
 Drop chances are Classic server data and may differ in Forever; Forever sources with no known
 chance show "?" until you (or players sharing with you) loot them. Details and licences are in

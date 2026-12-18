@@ -6,7 +6,7 @@ local _, ns = ...
 
 ns.Changelog = {
   {
-    version = "0.15.0",
+    version = "0.15.0", date = "2026-12-18",
     highlights = {
       "A view strip of icons down the left, a new layout and colours, and Filters in every view",
       "My Data: everything you recorded, browsable, with what you came across",

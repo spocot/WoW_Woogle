@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: Woogle Export
 ## Notes: Holds a copy of your Woogle recordings to send in for Woogle's data (/woogle export). Loaded only when you export.
-## Version: 0.14.0
+## Version: 0.15.0
 ## Author: spocot
 ## Dependencies: Woogle
 ## LoadOnDemand: 1

@@ -72,7 +72,7 @@ before publishing removes the doubt.
 
 The project is **1839442** (`## X-Curse-Project-ID` in `Woogle.toc`). Version 0.11.4 was
 uploaded by hand on 2026-11-29; since then releases go out through the release workflow below
-(0.12.0 on 2026-12-01, 0.13.0 on 2026-12-07 with betas before it, 0.14.0 on 2026-12-13).
+(0.12.0 on 2026-12-01, 0.13.0 on 2026-12-07 with betas before it, 0.14.0 on 2026-12-13, 0.15.0 on 2026-12-18).
 
 ### One-time setup for automatic releases
 
@@ -93,7 +93,8 @@ uploaded by hand on 2026-11-29; since then releases go out through the release w
 3. Replace `RELEASE_NOTES.md` with the notes for this version. It is the changelog
    CurseForge shows, and every file needs one. Give the version its entry in `UI/Changelog.lua`
    too (the in-game What's new page and the popup after an update: a few highlights and short
-   lines for players), with its release date; its version must be `Woogle.toc`'s.
+   lines for players), with its release date; its version must be `Woogle.toc`'s (`npm test` fails
+   otherwise), and `Woogle_Export/Woogle_Export.toc`'s version too (`npm run package` checks it).
 4. Write everything that says the version is released into the same commit, before tagging,
    so the tagged commit is the finished release and nothing is left to commit after it:
    - `FEATURES.md`: the unreleased section's heading becomes `## 0.12.0 (released <date>)`.

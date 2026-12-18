@@ -46,6 +46,7 @@ if (lauxlib.luaL_dostring(L, to_luastring(stub)) !== lua.LUA_OK) throw new Error
 
 // --- load files in TOC order, passing (addonName, ns) like the client does --------------
 const toc = fs.readFileSync(path.join(root, "Woogle.toc"), "utf8").split(/\r?\n/).filter((l) => l && !l.startsWith("##") && !l.startsWith("#"));
+const tocVersion = (fs.readFileSync(path.join(root, "Woogle.toc"), "utf8").match(/^## Version:\s*(\S+)/m) || [])[1];
 const files = [];
 for (const entry of toc) {
   const p = path.join(root, entry.replace(/\\/g, "/"));
@@ -1707,6 +1708,14 @@ do
   check(W.Decide({ rec = { corpses = 5 }, welcome = { seen = "0.15.0" } }, "0.15.0", true) == nil, "nothing new")
   check(W.Decide({ rec = { corpses = 5 } }, "0.14.0", false) == nil, "the option turns the news off")
   check(W.Decide({ options = { tooltip = false } }, "0.14.0") ~= "setup", "options set: not new")
+  -- this release's changes show in this release: the changelog's newest entry is the TOC's version,
+  -- dated, and a player updating from the last one gets its popup
+  check(Woogle.Changelog[1].version == "${tocVersion}" and Woogle.Changelog[1].date ~= nil and #Woogle.Changelog[1].highlights > 0,
+    "UI/Changelog.lua's newest entry is Woogle.toc's version (${tocVersion}), dated, with highlights")
+  local upd, updList = W.Decide({ rec = { corpses = 5 }, welcome = { seen = Woogle.Changelog[2].version } }, "${tocVersion}", true)
+  check(upd == "news" and updList[1].version == "${tocVersion}", "an update to ${tocVersion} shows its news")
+  upd, updList = W.Decide({ rec = { corpses = 5 } }, "${tocVersion}", true)
+  check(upd == "news" and #updList == 1 and updList[1].version == "${tocVersion}", "a player from before the setup: this version's news")
   -- the What's new page's lines: the version you have marked, the next one ahead of it
   local lines = Woogle.NewsPage.Lines("0.14.0")
   local all = {}
