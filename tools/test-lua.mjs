@@ -1665,6 +1665,18 @@ for _, r in ipairs(gate.rewards) do if r.id == 414 then sharp = r end end
 check(gate.isNewInForever and sharp and sharp.kind == "reward" and sharp.count == 0, "Gatehouse Goods rewards Dalaran Sharp (kind reward, no count)")
 local sharpQuest = findIn(DB.QuestsForItem(414), 97222)
 check(sharpQuest and sharpQuest.rel == "reward", "Dalaran Sharp lists Gatehouse Goods as a reward quest")
+-- the build date, stored in UTC, on your own clock (summer time too); the stored day without time()
+do
+  local g = Woogle.data.meta.generated
+  check(DB.BuiltDate() == g:sub(1, 10), "build date without the game's time functions")
+  time, date = os.time, os.date
+  Woogle.data.meta.generated = "2026-12-18T00:53:28.678Z"
+  check(DB.BuiltDate(true) == os.date("%Y-%m-%d %H:%M", 1797555208), "build date in local time: " .. DB.BuiltDate(true))
+  Woogle.data.meta.generated = "2026-07-01T03:30:00Z"
+  check(DB.BuiltDate(true) == os.date("%Y-%m-%d %H:%M", 1782876600), "build date in summer: " .. DB.BuiltDate(true))
+  Woogle.data.meta.generated = g
+  time, date = nil, nil
+end
 `);
 
 if (failed) { console.error("\nTEST FAILED"); process.exit(1); }

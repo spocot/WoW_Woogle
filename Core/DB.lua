@@ -416,6 +416,21 @@ end
 -- A world event's name ("Hallow's End"), or nil.
 function DB.GetEventName(id) return id and data.events[id] or nil end
 
+-- When the data was built, on your own clock: Meta.lua stores UTC ("2026-12-18T00:53:28.678Z"), which
+-- is the evening before in America. "YYYY-MM-DD", or with the time ("YYYY-MM-DD HH:MM"); the stored
+-- day when the game's time functions aren't there.
+function DB.BuiltDate(withTime)
+  local g = data.meta and data.meta.generated
+  if type(g) ~= "string" then return "?" end
+  local y, mo, d, h, mi, s = g:match("^(%d+)-(%d+)-(%d+)T(%d+):(%d+):(%d+)")
+  if not (y and time and date) then return g:sub(1, 10) end
+  -- time() reads a table as local time: add the difference between local time and UTC
+  local asLocal = time({ year = tonumber(y), month = tonumber(mo), day = tonumber(d), hour = tonumber(h), min = tonumber(mi), sec = tonumber(s) })
+  local u = date("!*t", asLocal)
+  u.isdst = nil -- (let it work summer time out)
+  return date(withTime and "%Y-%m-%d %H:%M" or "%Y-%m-%d", asLocal + (asLocal - time(u)))
+end
+
 ---------------------------------------------------------------- fishing, containers, disenchanting
 -- "id:chance[q][xmin[-max]];...;+N" -> { {id=, chance=, quest=, min=, max=}, ... }, more
 local countedCache = {}

@@ -532,7 +532,7 @@ local function handler(input)
   if input == "stats" then
     local c, m = DB.Stats()
     msg(string.format("data build %s (Forever %s): %d items, %d with drop sources, %d NPCs (%d with spawns), %d objects",
-      m.generated or "?", m.foreverBuild or "?", c.items or 0, c.itemsWithAnySource or 0, c.npcs or 0, c.npcWithSpawns or 0, c.objects or 0))
+      DB.BuiltDate(true), m.foreverBuild or "?", c.items or 0, c.itemsWithAnySource or 0, c.npcs or 0, c.npcWithSpawns or 0, c.objects or 0))
     return
   end
   local results = Search.Find(input, 8)
