@@ -369,6 +369,8 @@ local HELP = {
     { "/woogle rep [faction]", "Factions: where to gain reputation" },
     { "/woogle events [name]", "World events: what's on now and next, and what each brings" },
     { "/woogle export", "copy what you recorded into the Woogle Export addon's file, to send in" },
+    { "/woogle news", "what changed in each version (the window's What's new page)" },
+    { "/woogle welcome", "the first-time setup again: what Woogle does, a few choices, commands" },
     { "/woogle data [name]", "My Data: everything you have recorded (also /woogle loot)" },
     { "/woogle lists [name]", "your lists" },
   } },
@@ -483,6 +485,14 @@ local function handler(input)
     or input:match("^rep%s+(.+)$") or input:match("^factions?%s+(.+)$")
   if repQuery then
     if ns.UI and ns.UI.OpenFactions then ns.UI.OpenFactions(repQuery) else msg("the window is not available") end
+    return
+  end
+  if input == "welcome" or input == "setup" then
+    if ns.Welcome and ns.Welcome.Open then ns.Welcome.Open() else msg("the setup is not available") end
+    return
+  end
+  if input == "news" or input == "whatsnew" or input == "changes" then
+    if ns.UI and ns.UI.OpenPage then ns.UI.OpenPage("news") else msg("the window is not available") end
     return
   end
   if input == "export" then

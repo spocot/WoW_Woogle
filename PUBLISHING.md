@@ -91,7 +91,9 @@ uploaded by hand on 2026-11-29; since then releases go out through the release w
    replaced, so a player who started over with a new id shows as a second line) and `node build.mjs && node validate.mjs`.
 2. Bump `## Version:` in `Woogle.toc` (for example `0.12.0`).
 3. Replace `RELEASE_NOTES.md` with the notes for this version. It is the changelog
-   CurseForge shows, and every file needs one.
+   CurseForge shows, and every file needs one. Give the version its entry in `UI/Changelog.lua`
+   too (the in-game What's new page and the popup after an update: a few highlights and short
+   lines for players), with its release date; its version must be `Woogle.toc`'s.
 4. Write everything that says the version is released into the same commit, before tagging,
    so the tagged commit is the finished release and nothing is left to commit after it:
    - `FEATURES.md`: the unreleased section's heading becomes `## 0.12.0 (released <date>)`.

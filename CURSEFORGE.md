@@ -16,7 +16,11 @@ The **All** button (or `/woogle <text>`) is one search box across everything: it
 
 ### Finding your way
 
-The icons down the left edge switch between the views (hover one for its name): All, Items, Quests, NPCs, Zones, Objects, Spells, Factions and Events, then your own My Data and Lists. Every view has a **Filters** button over its results. Each filter you turn on shows as a small tag: click a tag to take that filter off, or **Clear** for all of them. Filters combine (rares, in your zone, at your level), and Woogle remembers them. A view with nothing selected lists what you looked up last.
+The first time you log in with Woogle, a short setup shows what it does, lets you pick the main options (tooltips, recording, the window) and lists the commands; `/woogle welcome` opens it again. After an update, a small popup says what's new (you can turn it off), and the window's **What's new** page has every version's changes (`/woogle news`).
+
+Ctrl-click an item in Woogle to try it on in the dressing room, as in your bags; Shift-click links it in chat.
+
+The icons down the left edge switch between the views (hover one for its name): All, Items, Quests, NPCs, Zones, Objects, Spells, Factions and Events, then your own My Data and Lists, and at the bottom What's new and Options. Every view has a **Filters** button over its results. Each filter you turn on shows as a small tag: click a tag to take that filter off, or **Clear** for all of them. Filters combine (rares, in your zone, at your level), and Woogle remembers them. A view with nothing selected lists what you looked up last.
 
 ### Items
 
@@ -100,11 +104,11 @@ Woogle players in your guild or group can pool what their loot recorders learned
 
 ### Options
 
-Options > AddOns > Woogle (or `/woogle options`):
+The gear icon in Woogle's window, or Options > AddOns > Woogle (`/woogle options`); both show the same options:
 
 - **Item tooltips**: turn Woogle's lines on or off, show them only while holding Shift, Ctrl or Alt, and choose what they include: drop sources and vendors (and how many of each, everyday mobs first or not), vendors while a merchant is open, where an item is fished or found, world events, and which of your lists an item is on; on mob tooltips, the reputation a kill gives, and what a mob is immune to (stun, fear, fire, ...) and when a rare comes back.
 - **Appearance: theme**: a theme (Classic, Dark, Alliance, Horde, Arcane) or **Custom**: start it from any theme and change its colours (background, panels, lines and tags, border, accent, text, flat buttons), background pattern and border (silver or gold frame, thin, or none). **Appearance: any theme**: the look of the controls (the game's, or flat in the theme's colours: buttons, search boxes, checkboxes, the dropdown, scroll bars and highlights), the font, the font size and how see-through the window's background is.
-- **Window**: the minimap button, which view the window opens on, window scale, closing with Escape, the list tracker, the key for click to look up (Alt, Ctrl, Shift or off), the key for quest tooltips in the quest graph, and a reset for its size and position.
+- **Window**: the minimap button, which view the window opens on, the What's new popup after updates, the setup again, window scale, closing with Escape, the list tracker, the key for click to look up (Alt, Ctrl, Shift or off), the key for quest tooltips in the quest graph, and a reset for its size and position.
 - **Loot recorder**: record loot, fishing and vendor visits, and how many corpses you need to loot before your own drop rates replace the Classic ones.
 - **Sharing with other players**: share your data, use others', guild and group channels, players needed for a pooled rate, sharing anonymously, the version notice, and forgetting other players' data.
 
@@ -132,6 +136,7 @@ Options > AddOns > Woogle (or `/woogle options`):
 - `/woogle options`: open Woogle's options
 - `/woogle sync`: what other players shared with you; `/woogle sync forget <name>` removes one
 - `/woogle export`: copy your recordings into the Woogle Export addon's file, to send in
+- `/woogle news`: what changed in each version; `/woogle welcome`: the first-time setup again
 - `/woogle mem`: how much memory Woogle uses and what it has cached (`/woogle mem full` clears out leftovers first, for the real figure); `/woogle mem clear` also frees the data it has loaded, never your recorded data (closing the window does that by itself after a few minutes)
 
 **Alt-click to look up:** Alt-click an item in your bags, bank, character sheet, loot window or at a merchant, an item or quest link in chat, or a quest in your quest log or objective tracker, and Woogle opens on it. The key can be changed in the options.

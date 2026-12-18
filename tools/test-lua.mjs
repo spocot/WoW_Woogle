@@ -1695,6 +1695,35 @@ for _, r in ipairs(gate.rewards) do if r.id == 414 then sharp = r end end
 check(gate.isNewInForever and sharp and sharp.kind == "reward" and sharp.count == 0, "Gatehouse Goods rewards Dalaran Sharp (kind reward, no count)")
 local sharpQuest = findIn(DB.QuestsForItem(414), 97222)
 check(sharpQuest and sharpQuest.rel == "reward", "Dalaran Sharp lists Gatehouse Goods as a reward quest")
+-- first time and updates (UI/Welcome.lua, pure): the setup for a new player, what's new after an
+-- update (since the version seen; a player from before: this version's), nothing when seen
+do
+  local W = Woogle.Welcome
+  check(W.Decide({}, "0.14.0") == "setup", "a new player gets the setup")
+  local what, list = W.Decide({ rec = { corpses = 5 } }, "0.14.0", true)
+  check(what == "news" and #list == 1 and list[1].version == "0.14.0", "a player from before: this version's news")
+  what, list = W.Decide({ rec = { corpses = 5 }, welcome = { seen = "0.13.0" } }, "0.15.0", true)
+  check(what == "news" and #list == 2 and list[1].version == "0.15.0" and list[2].version == "0.14.0", "news since the version seen")
+  check(W.Decide({ rec = { corpses = 5 }, welcome = { seen = "0.15.0" } }, "0.15.0", true) == nil, "nothing new")
+  check(W.Decide({ rec = { corpses = 5 } }, "0.14.0", false) == nil, "the option turns the news off")
+  check(W.Decide({ options = { tooltip = false } }, "0.14.0") ~= "setup", "options set: not new")
+  -- the What's new page's lines: the version you have marked, the next one ahead of it
+  local lines = Woogle.NewsPage.Lines("0.14.0")
+  local all = {}
+  for _, l in ipairs(lines) do all[#all + 1] = l.text end
+  all = table.concat(all, "|")
+  check(lines[1].kind == "version" and lines[1].text:find("0.15.0") and lines[1].text:find("coming next") and all:find("0.14.0  |cff33ff99(you have this one)", 1, true),
+    "What's new lines")
+  -- the options list: every control's value is readable, every parent comes before its child
+  local seen = {}
+  for _, e in ipairs(Woogle.Options.Spec()) do
+    if e.kind and e.kind ~= "button" then
+      check(e.get ~= nil or Woogle.Options.DEFAULTS[e.key] ~= nil or (e.extra and e.extra.default ~= nil), "option " .. e.key .. " has a value")
+      check(not e.parent or seen[e.parent], "option " .. e.key .. "'s parent comes first")
+      seen[e.key] = true
+    end
+  end
+end
 -- /woogle export: a cleaned copy of the recorder's data; no character names, times, lists or other
 -- players' data; the same anonymous id every time
 do

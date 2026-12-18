@@ -25,11 +25,15 @@ UI\MapPins.lua
 UI\Theme.lua
 UI\QuestGraph.lua
 UI\SearchPage.lua
+UI\Changelog.lua
+UI\OptionsPage.lua
+UI\NewsPage.lua
 UI\FilterStrip.lua
 UI\Window.lua
 UI\Tracker.lua
 UI\Tooltip.lua
 UI\MinimapButton.lua
 UI\Options.lua
+UI\Welcome.lua
 UI\Lookup.lua
 Core\Slash.lua

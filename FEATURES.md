@@ -11,6 +11,16 @@ Built on branch `feature/next-release` after 0.14.0.
 
 ### 2026-12-18
 
+- **Ctrl-click to try on**: an item anywhere in Woogle's window (a result, a row, the header) opens in
+  the dressing room on Ctrl-click, as in your bags; Shift-click still links it in chat (the game's own
+  modified-click bindings, `UI.itemModifiedClick`). Something you can't wear opens as a plain click.
+- **Setup, What's new and Options in the window**: a first-time setup (`UI/Welcome.lua`: what Woogle
+  does, then tooltips, recording and the window, whose choices set the real options, then commands
+  and where everything is; `/woogle welcome`); after an update a popup with what's new since the
+  version last seen (option `whatsNew`); two pages over the window, opened from icons at the bottom
+  of the view strip: **What's new** (every version's changes, `UI/Changelog.lua`, `UI/NewsPage.lua`,
+  `/woogle news`) and **Options** (the same options as the game's page, `UI/OptionsPage.lua`: both are
+  built from one list, `Options.Spec`).
 - **Woogle's own data source** (21): `/woogle export` copies the recorder's data, without character
   names, times, lists, settings or other players' data, into the **Woogle Export** companion addon
   (`Woogle_Export/`, load-on-demand, its own SavedVariables file, `Recorder/Export.lua`), with an

@@ -460,7 +460,7 @@ F._scripts.OnSizeChanged(F)
 
 -- 17b. the view strip: an icon per view, a tooltip naming it, only the view shown marked
 do
-  if #F.viewButtons ~= 11 or #UI.NAV ~= 11 then fail("view strip: " .. #F.viewButtons .. " buttons") end
+  if #F.viewButtons ~= 13 or #UI.NAV ~= 13 then fail("view strip: " .. #F.viewButtons .. " buttons") end
   local function marked()
     local on = {}
     for _, b in ipairs(F.viewButtons) do
@@ -714,6 +714,8 @@ F._w, F._h = 900, 2000 -- saved taller than the screen, so the grip was off scre
 F._scripts.OnShow(F)
 if F._setW ~= 900 or F._setH ~= 884 then fail("oversized window shrinks to the screen: " .. tostring(F._setW) .. "x" .. tostring(F._setH)) end
 if not F._bounds or F._bounds[3] ~= 1584 or F._bounds[4] ~= 884 then fail("resize bounds stop at the screen") end
+-- the least height keeps the whole view strip above the bottom bar (What's new and Options included)
+if F._bounds[2] < UI.navBottom() + UI.FOOT_TOP or UI.navBottom() < 13 * 30 then fail("minimum height fits the view strip: " .. tostring(F._bounds[2])) end
 F._setW, F._setH = false, false
 F._w, F._h = 900, 600
 F._scripts.OnShow(F)
@@ -1604,6 +1606,78 @@ do
   clickTab("nabil")
   local t = rowTexts()
   if #t < 1 or not t[1]:find("^Immune to: Fear, Mind Control, Horror") then fail("Abilities: " .. table.concat(t, " / ")) end
+end
+
+-- 34e. Ctrl-click an item: the dressing room, as in your bags (Shift still links it); something you
+-- can't wear opens as a plain click would
+do
+  local dressed, linked
+  local realMod, realDress, realLink = IsModifiedClick, DressUpItemLink, ChatEdit_InsertLink
+  local held
+  IsModifiedClick = function(what) return what == held end
+  DressUpItemLink = function(link) dressed = link return link:find("item:2163") ~= nil end -- (Shadowblade: wearable)
+  ChatEdit_InsertLink = function(link) linked = link end
+  held = "DRESSUP"
+  if not Woogle.UI.itemModifiedClick(Woogle.DB.GetItem(2163)) or not dressed then fail("Ctrl-click: the dressing room") end
+  dressed = nil
+  if Woogle.UI.itemModifiedClick(Woogle.DB.GetItem(2589)) then fail("Ctrl-click on Linen Cloth falls through") end
+  dressed = nil
+  held = "CHATLINK"
+  if not Woogle.UI.itemModifiedClick(Woogle.DB.GetItem(2163)) or not linked or dressed then fail("Shift-click still links") end
+  held = nil
+  if Woogle.UI.itemModifiedClick(Woogle.DB.GetItem(2163)) then fail("a plain click isn't a modified one") end
+  IsModifiedClick, DressUpItemLink, ChatEdit_InsertLink = realMod, realDress, realLink
+end
+
+-- 34d. What's new and Options: pages over the window (not views); the options page sets the real
+-- options, a child greys out with its parent; the setup's steps set them too; the update popup
+do
+  local NB, OB = F.viewButtons[12], F.viewButtons[13]
+  if NB.view ~= "news" or OB.view ~= "options" then fail("page buttons") end
+  local viewBefore = Woogle.UI.CurrentView and Woogle.UI.CurrentView() or nil
+  NB._scripts.OnClick(NB)
+  local news = Woogle.UI.pageFrames.news
+  if not news or not news._shown or Woogle.UI.page ~= "news" or (news.lines or 0) < 20 or not NB.active then fail("What's new page: " .. tostring(news and news.lines)) end
+  OB._scripts.OnClick(OB)
+  local opt = Woogle.UI.pageFrames.options
+  if not opt._shown or news._shown or Woogle.UI.page ~= "options" then fail("Options page replaces What's new") end
+  local OP = Woogle.OptionsPage
+  local drops, tip = OP.Row(opt, "tipDrops"), OP.Row(opt, "tooltip")
+  if not drops or not tip or #opt.rows < 40 then fail("Options page rows: " .. #opt.rows) end
+  drops.control:SetChecked(false); drops.control._scripts.OnClick(drops.control)
+  if Woogle.Options.Get("tipDrops") ~= false then fail("a check sets its option") end
+  drops.control:SetChecked(true); drops.control._scripts.OnClick(drops.control)
+  tip.control:SetChecked(false); tip.control._scripts.OnClick(tip.control)
+  if Woogle.Options.Get("tooltip") ~= false or drops.control._enabled ~= false then fail("a child greys out with its parent") end
+  tip.control:SetChecked(true); tip.control._scripts.OnClick(tip.control)
+  if drops.control._enabled ~= true then fail("and comes back") end
+  OP.Row(opt, "tooltipModifier").Pick("shift")
+  if Woogle.Options.Get("tooltipModifier") ~= "shift" then fail("a dropdown sets its option") end
+  OP.Row(opt, "tooltipModifier").Pick("none")
+  OP.Row(opt, "tipDropLines").Set(5)
+  if Woogle.Options.Get("tipDropLines") ~= 5 then fail("a slider sets its option: " .. tostring(Woogle.Options.Get("tipDropLines"))) end
+  OP.Row(opt, "tipDropLines").Set(3)
+  -- a view switch leaves the page
+  F.viewButtons[1]._scripts.OnClick(F.viewButtons[1])
+  if Woogle.UI.page or opt._shown then fail("a view switch hides the page") end
+  -- the setup: steps, controls, finish
+  local W = Woogle.Welcome
+  W.Open()
+  local wf = W.frame
+  if not wf._shown or strip(wf.title._text) ~= "Welcome to Woogle" or wf.back._shown or #wf.rows ~= 0 then fail("setup step 1") end
+  wf.nextB._scripts.OnClick(wf.nextB)
+  if strip(wf.title._text) ~= "Tooltips" or #wf.rows < 5 or strip(wf.stepText._text) ~= "2 of 5" then fail("setup step 2: " .. #wf.rows) end
+  local r = wf.rows[2] -- Dropped by
+  r.control:SetChecked(false); r.control._scripts.OnClick(r.control)
+  if Woogle.Options.Get("tipDrops") ~= false then fail("the setup sets options") end
+  r.control:SetChecked(true); r.control._scripts.OnClick(r.control)
+  for _ = 1, 5 do wf.nextB._scripts.OnClick(wf.nextB) end
+  if wf._shown or not (WoogleDB.welcome and WoogleDB.welcome.done) then fail("Finish closes the setup and remembers it") end
+  W.ShowNews({ Woogle.Changelog[1] }, "0.15.0")
+  if not W.news._shown or not strip(W.news.text._text):find(Woogle.Changelog[1].highlights[1], 1, true) then fail("update popup") end
+  W.news.all._scripts.OnClick(W.news.all)
+  if W.news._shown or Woogle.UI.page ~= "news" then fail("All changes opens the What's new page") end
+  Woogle.UI.HidePage()
 end
 
 -- 34c. The Events view: on now first (the game's calendar when it has the holiday), what each brings

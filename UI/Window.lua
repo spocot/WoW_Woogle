@@ -327,6 +327,18 @@ local function itemLink(item)
   end
   return "|cff" .. (QUALITY_HEX[item.quality or 1] or "ffffff") .. "|Hitem:" .. item.id .. "::::::::1:::::::::|h[" .. item.name .. "]|h|r"
 end
+-- A modified click on an item, as in the game's bags: Shift links it in chat, Ctrl tries it on in the
+-- dressing room (the player's own modified-click bindings: CHATLINK, DRESSUP). True when it was one
+-- of those (an item you can't wear: Ctrl falls through to the plain click).
+function UI.itemModifiedClick(item)
+  if not item then return false end
+  if IsModifiedClick("CHATLINK") then ChatEdit_InsertLink(itemLink(item)) return true end
+  if IsModifiedClick("DRESSUP") and DressUpItemLink then
+    local ok, shown = pcall(DressUpItemLink, itemLink(item))
+    return ok and shown ~= false
+  end
+  return false
+end
 local function recorder() return ns.Recorder and ns.Recorder.IsReady() and ns.Recorder or nil end
 local EVENT_HEX = "ff9933"
 local function eventTag(name) return name and (" |cff" .. EVENT_HEX .. name .. "|r") or "" end
@@ -2174,6 +2186,7 @@ local VIEW_HINT = { items = "Item name, link or id", mobs = "Mob, node, vendor o
 -- Switch between the Items, My Data and Quests views, keeping each view's search and selection.
 local function setView(view)
   SearchView.hide() -- any view switch leaves the All page
+  UI.HidePage() -- and What's new or Options
   if state.view == view then return end
   state.queries[state.view] = state.query
   state.kinds[state.view] = state.kind
@@ -3271,7 +3284,7 @@ end
 -- Trains tab: a click opens the spell in Spells; shift-click links what a recipe makes.
 function Npc.clickSpell(e)
   local made = e.spell.recipe and e.spell.recipe.createdItem
-  if made and DB.GetItem(made) and IsModifiedClick("CHATLINK") then ChatEdit_InsertLink(itemLink(DB.GetItem(made))) return end
+  if made and DB.GetItem(made) and UI.itemModifiedClick(DB.GetItem(made)) then return end
   if DB.GetSpell(e.spell.id) then Spell.open(e.spell.id) end
 end
 
@@ -3372,7 +3385,7 @@ local function headerClick(self, button)
     if ok == false and err then UIErrorsFrame:AddMessage("Woogle: " .. err, 1, 0.5, 0) end
   elseif state.view == "mobs" and state.mob and state.mob.kind == "item" then
     local it = DB.GetItem(state.mob.id)
-    if it and IsModifiedClick("CHATLINK") then ChatEdit_InsertLink(itemLink(it)) end
+    if it then UI.itemModifiedClick(it) end
   elseif state.view == "mobs" and state.mob and state.mob.kind == "quest" then
     if ns.Map then ns.Map.ShowMany(ns.Lists.QuestTargets(state.mob.id), state.mob.name) end
   elseif state.view == "mobs" and state.mob and state.mob.kind == "fish" then
@@ -3386,8 +3399,8 @@ local function headerClick(self, button)
     local ok, err
     if state.mob.kind == "obj" then ok, err = ns.Map.ShowObject(state.mob.id) else ok, err = ns.Map.ShowNpc(state.mob.id) end
     if not ok and err then UIErrorsFrame:AddMessage("Woogle: " .. err, 1, 0.5, 0) end
-  elseif state.item and IsModifiedClick("CHATLINK") then
-    ChatEdit_InsertLink(itemLink(state.item))
+  elseif state.item then
+    UI.itemModifiedClick(state.item)
   end
 end
 
@@ -5791,7 +5804,8 @@ end
 function SearchView.highlight()
   for _, b in ipairs(frame.viewButtons) do
     local on
-    if SearchView.shown then on = b.view == "all" else on = b.view == state.view end
+    if UI.page then on = b.view == UI.page
+    elseif SearchView.shown then on = b.view == "all" else on = b.view == state.view end
     b:SetActive(on)
     if on then
       frame.viewIcon:SetTexture(b.nav[4])
@@ -5799,13 +5813,14 @@ function SearchView.highlight()
       frame.viewName:SetText(b.nav[2])
     end
   end
-  frame.title:SetShown(not SearchView.shown) -- the page has its own, bigger
+  frame.title:SetShown(not SearchView.shown or UI.page ~= nil) -- the All page has its own, bigger
 end
 
 -- Show the page, searching `query` (nil keeps the last search). restoring: from Back (no history).
 function SearchView.show(query, restoring)
   local page = frame and frame.searchPage
   if not page then return end
+  UI.HidePage()
   local P = ns.SearchPage
   if not restoring and (not SearchView.shown or (query ~= nil and query ~= P.Query())) then pushHistory() end
   if not SearchView.shown then
@@ -5830,6 +5845,41 @@ function SearchView.hide()
   SearchView.highlight()
 end
 
+---- Pages over the window's body, like the All page but not views: What's new (UI/NewsPage.lua) and
+---- Options (UI/OptionsPage.lua). Each module has title, Build(page) (once) and Refresh(page) (each
+---- time it shows). Switching views or opening the All page hides them; they aren't in the history.
+UI.PAGES = { news = "NewsPage", options = "OptionsPage" }
+UI.pageFrames = {}
+function UI.ShowPage(name)
+  local M = ns[UI.PAGES[name] or ""]
+  if not (frame and M) then return end
+  SearchView.hide()
+  local page = UI.pageFrames[name]
+  if not page then
+    page = CreateFrame("Frame", nil, frame)
+    page:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD_L - 6, -UI.BAR_BOTTOM)
+    page:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -14, 30)
+    page:SetFrameLevel((frame:GetFrameLevel() or 0) + 100)
+    page:EnableMouse(true)
+    local box = ns.Theme.Section(page, "panel")
+    box:SetPoint("TOPLEFT", page, "TOPLEFT", 0, -3)
+    box:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", 0, 3)
+    M.Build(page)
+    UI.pageFrames[name] = page
+  end
+  for other, f in pairs(UI.pageFrames) do if other ~= name then f:Hide() end end
+  UI.page = name
+  page:Show()
+  M.Refresh(page)
+  SearchView.highlight()
+end
+function UI.HidePage()
+  if not UI.page then return end
+  local page = UI.pageFrames[UI.page]
+  UI.page = nil
+  if page then page:Hide() end
+  if frame then SearchView.highlight() end
+end
 -- A result: open it in its own view (the open functions record the page for Back).
 function SearchView.openResult(e)
   if e.kind == "item" then openItemFromOther(e.id)
@@ -6092,7 +6142,10 @@ local function resultRowClick(row, button)
   elseif row.zoneKey then Zone.select(row.zoneKey)
   elseif row.questId then selectQuest(row.questId)
   elseif row.src then selectMob(row.src.kind, row.src.id)
-  elseif row.item then selectItem(row.item.id) end
+  elseif row.item then
+    local it = DB.GetItem(row.item.id)
+    if not (it and UI.itemModifiedClick(it)) then selectItem(row.item.id) end
+  end
 end
 
 local function resultRowEnter(row)
@@ -6221,7 +6274,7 @@ local function sourceRowClick(row, button)
     if e.isFish then openZoneMap(e.uiMap) return end
     if e.isSpawnZone then Obj.showZone(e) return end
     if e.isLoot or e.isReward or e.isSold or e.isItemRef then
-      if IsModifiedClick("CHATLINK") and e.item then ChatEdit_InsertLink(itemLink(e.item)) return end
+      if e.item and UI.itemModifiedClick(e.item) then return end
       openItemFromOther(e.id)
       return
     end
@@ -6229,7 +6282,7 @@ local function sourceRowClick(row, button)
     if e.isMoney or e.isXP or e.isRep then return end
     if e.isObjective or e.isGiver then
       if e.objKind == "item" then
-        if IsModifiedClick("CHATLINK") and e.item then ChatEdit_InsertLink(itemLink(e.item)) return end
+        if e.item and UI.itemModifiedClick(e.item) then return end
         openItemFromOther(e.id)
         return
       end
@@ -6245,7 +6298,7 @@ local function sourceRowClick(row, button)
         elseif e.isMade then UIErrorsFrame:AddMessage("Woogle: no recipe item or trainer known for this recipe", 1, 0.8, 0) end
         return
       end
-      if IsModifiedClick("CHATLINK") then ChatEdit_InsertLink(itemLink(target)) return end
+      if UI.itemModifiedClick(target) then return end
       UI.Open(tostring(target.id))
       return
     end
@@ -6320,10 +6373,13 @@ UI.NAV = {
   { "events", "Events", "World events: what's on now, what's next, and what each brings", Evt.ICON },
   { "mobs", "My Data", "Everything you have recorded: loot with your own rates, vendors, quests, what you have seen", "Interface\\Icons\\INV_Misc_Bag_08", nil, true },
   { "lists", "Lists", "Your own lists, shared by every character", ListView.ICON },
+  -- pages over the window (UI.ShowPage), not views
+  { "news", "What's new", "What changed in each version of Woogle", "Interface\\Icons\\INV_Scroll_03", nil, true },
+  { "options", "Options", "Woogle's options (the same as Options > AddOns > Woogle)", "Interface\\Icons\\INV_Misc_Gear_01" },
 }
 UI.NAV_SIZE, UI.NAV_GAP, UI.NAV_GROUP_GAP = 30, 3, 10
 function UI.buildNav()
-  local byView, y = {}, -46
+  local byView, y = {}, -UI.NAV_TOP
   for _, v in ipairs(UI.NAV) do
     local b = ns.Theme.NavButton(frame, v[4], v[5])
     if v[6] then y = y - UI.NAV_GROUP_GAP + UI.NAV_GAP end
@@ -6333,6 +6389,7 @@ function UI.buildNav()
     b.view, b.nav = v[1], v
     b:SetScript("OnClick", function()
       if v[1] == "all" then SearchView.show() return end
+      if UI.PAGES[v[1]] then UI.ShowPage(v[1]) return end
       -- My Data's icon again: back to its overview
       if v[1] == "mobs" and state.view == "mobs" and not SearchView.shown and state.mob then selectMob(nil) return end
       setView(v[1])
@@ -6348,7 +6405,7 @@ function UI.buildNav()
   end
   -- (the order other code and the tests know them by)
   frame.viewButtons = {}
-  for i, view in ipairs({ "items", "mobs", "quests", "npcs", "zones", "objects", "spells", "factions", "lists", "all", "events" }) do
+  for i, view in ipairs({ "items", "mobs", "quests", "npcs", "zones", "objects", "spells", "factions", "lists", "all", "events", "news", "options" }) do
     frame.viewButtons[i] = byView[view]
   end
   SearchView.highlight()
@@ -6357,6 +6414,18 @@ end
 -- The window's fixed parts: the title bar (the view's icon and name, "Woogle", Clear map pins),
 -- the strip's column and the bottom bar (version, where the data comes from).
 UI.BAR_BOTTOM, UI.FOOT_TOP = 40, 30
+-- How far down the view strip reaches (its top at 46, a group's extra gap), and so the least height
+-- the window may have: the strip clear of the bottom bar
+UI.NAV_TOP = 46
+function UI.navBottom()
+  local y = UI.NAV_TOP
+  for i, v in ipairs(UI.NAV) do
+    if v[6] then y = y + UI.NAV_GROUP_GAP - UI.NAV_GAP end
+    y = y + UI.NAV_SIZE + (i < #UI.NAV and UI.NAV_GAP or 0)
+  end
+  return y
+end
+MIN_H = math.max(MIN_H, UI.navBottom() + UI.FOOT_TOP + 6)
 function UI.buildBars()
   local T = ns.Theme
   T.Section(frame, "bar", function(s, t)
@@ -7205,6 +7274,13 @@ function UI.OpenFactions(query)
   setSearchText(query or "")
   runSearch(query or "")
   if not query or query == "" then frame.search:SetFocus() end
+end
+
+-- From anywhere (the setup, the update popup, /woogle news): the window on a page
+function UI.OpenPage(name)
+  if not frame then build() end
+  frame:Show()
+  UI.ShowPage(name)
 end
 
 -- The Events view, optionally searching a name.
