@@ -158,7 +158,9 @@ Each `Data/*.lua` file is a list of assignments into `WoogleData.*` (created by
   type or class count as profession trainers when they teach recipes. NPCs with the trainer flag
   (`npcFlags` 16, QuestieDB's value first) that CMaNGOS has no list for (mostly new in Forever) get field 13
   only, read from their title ("Tailor" `t197`, "Druid Trainer" `c11`): what they teach is server data.
-- World events: `Events.lua`: `E[eventId]=name` (ambient timers such as day/night and fishing
+- World events: `Events.lua`: `E[eventId]=name` and `ET[eventId]="holiday;firstStart;everyMinutes;lengthMinutes"`
+  (Classic's schedule from `game_event` and `game_event_time`; holiday: the client's, which the in-game calendar
+  shows; the Lunar Festival and Noblegarden have none: they follow the moon and Easter) (ambient timers such as day/night and fishing
   seasons are left out); item field 24, NPC field 11, object field 5 and quest field 24 hold the
   event id. An NPC or object is an event one when every CMaNGOS spawn of it belongs to the event;
   an item when every drop, object, vendor (or event-condition vendor row) and quest-reward source is.

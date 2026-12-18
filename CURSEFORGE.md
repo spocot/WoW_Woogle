@@ -16,7 +16,7 @@ The **All** button (or `/woogle <text>`) is one search box across everything: it
 
 ### Finding your way
 
-The icons down the left edge switch between the views (hover one for its name): All, Items, Quests, NPCs, Zones, Objects, Spells and Factions, then your own My Data and Lists. Every view has a **Filters** button over its results. Each filter you turn on shows as a small tag: click a tag to take that filter off, or **Clear** for all of them. Filters combine (rares, in your zone, at your level), and Woogle remembers them. A view with nothing selected lists what you looked up last.
+The icons down the left edge switch between the views (hover one for its name): All, Items, Quests, NPCs, Zones, Objects, Spells, Factions and Events, then your own My Data and Lists. Every view has a **Filters** button over its results. Each filter you turn on shows as a small tag: click a tag to take that filter off, or **Clear** for all of them. Filters combine (rares, in your zone, at your level), and Woogle remembers them. A view with nothing selected lists what you looked up last.
 
 ### Items
 
@@ -67,6 +67,10 @@ Every chest, container, herb, mining vein and quest object in the world, browsab
 ### Spells
 
 Every spell trainers teach and every profession recipe, searchable by name: pick a class, a profession, riding or pet training to list them all in the order you learn them, and narrow it to what trainers teach (or don't), to what you have **not learned yet** or could **learn now** (your class and level, your professions and skill), or to what is new. Recipes added in WoW: Forever are marked **New**, and Season of Discovery recipes (in the client data, but mostly not in Forever) **SoD**; **Hide SoD** leaves those out. Each spell shows the **trainers** who teach it (with cost, level, zone and distance; click one to open it in NPCs), for a recipe what it **makes**, its **reagents** and the recipe item that teaches it, and the **quests** whose reward teaches it. Hover the header for the game's own tooltip, shift-click it to link the spell. `/woogle spell [name]` opens it.
+
+### Events
+
+Every world event, the ones on now first, then the soonest: when it is on and how long is left (from the game's calendar; events the calendar doesn't show go by Classic's schedule, and say so), and what it brings: its **NPCs**, **quests**, **items** and **objects**, only there while it is on. Filter by on now or within the next 30 days. Click the header for the game's calendar. `/woogle events` opens it.
 
 ### Factions
 

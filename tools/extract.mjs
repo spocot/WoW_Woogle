@@ -40,6 +40,7 @@ const WANTED = new Set([
   "disenchant_loot_template",
   // world events and the creatures, objects and quests that exist only while one runs
   "game_event",
+  "game_event_time", // when an event first starts (its schedule repeats from there)
   "game_event_creature",
   "game_event_gameobject",
   "game_event_quest",

@@ -1466,8 +1466,24 @@ const orphanItems = [...itemSources.keys()].filter((id) => !items.has(id));
 }
 {
   // E[eventId]=name; A[areaId]={name, zoneName, uiMap} (fishing areas); DE[disenchantId]={description, "item:chance[xn];..."}
-  const ev = ["local E = WoogleData.events"];
+  // ET[eventId]="holiday;firstStart;every;length": the client's holiday id (the calendar's), and
+  // Classic's schedule (CMaNGOS game_event and game_event_time): first start (epoch), every and
+  // how long, in minutes
+  const ev = ["local E, ET = WoogleData.events, WoogleData.eventTimes"];
+  const gev = table("game_event"), times = table("game_event_time");
+  const firstStart = new Map(times.rows.map((r) => [times.col(r, "entry"), times.col(r, "start_time")]));
   for (const [id, name] of [...eventNames].sort((a, b) => a[0] - b[0])) ev.push(`E[${id}]=${luaString(name)}`);
+  let timed = 0;
+  for (const r of gev.rows) {
+    const id = gev.col(r, "entry");
+    if (!eventNames.has(id)) continue;
+    const start = Date.parse(String(firstStart.get(id) || "").replace(" ", "T") + "Z") / 1000;
+    const every = gev.col(r, "occurence") || 0, length = gev.col(r, "length") || 0;
+    if (!(start > 0) || every <= 0 || length <= 0) continue;
+    ev.push(`ET[${id}]=${luaString([gev.col(r, "holiday") || 0, start, every, length].join(";"))}`);
+    timed++;
+  }
+  eventStats.eventsTimed = timed;
   writeData("Events", ev.join("\n") + "\n");
   const ar = ["local A = WoogleData.areas"];
   for (const [id, a] of [...fishAreas].sort((x, y) => x[0] - y[0])) ar.push(`A[${id}]=${luaRow([a.name, a.zoneName, a.uiMap])}`);

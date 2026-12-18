@@ -42,7 +42,7 @@ add-ons last. Within a phase, top to bottom. Move an idea up when players ask fo
     built 2026-12-17 (`FEATURES.md`); open: opening quest chains, rares and level suggestions.
 17. ~~Item sets (56)~~: the Set tab, built 2026-12-17 (`FEATURES.md`).
 18. ~~Mob details (62)~~: built 2026-12-17 (`FEATURES.md`).
-19. World event calendar (59).
+19. ~~World event calendar (59)~~: the Events view, built 2026-12-18 (`FEATURES.md`).
 20. Services (37) and Flight masters (10): "nearest repair", "nearest flight point".
 20b. Prices per vendor (63) and Source disagreements (64): before more vendor data arrives.
 
@@ -207,10 +207,8 @@ client's tables on wago.tools.
     keys and attunement quests. Still open: the quest chains that open an instance or start an
     encounter (Onyxia's attunement, the Scepter of the Shifting Sands), and encounters with no
     single NPC (The Seven, The Four Horsemen) listed as their members.
-59. **World event calendar** (S-M). An Events page: what is on now, what is next and when, how
-    long it lasts, and each event's quests, NPCs, items and vendors. Classic data: `game_event`
-    start, `occurence`, `length` (Forever's dates may differ: say they are Classic's). Event
-    membership of NPCs, objects, quests and items is already bundled.
+59. **World event calendar** (S-M). Built (`FEATURES.md`): the Events view. Still open: events in
+    the All search, and a reminder when one you follow starts.
 61. **Full-text search** (M). Search the words inside the game's texts, not just names: quest
     descriptions and objectives, item descriptions (the italic line), books, letters and plaques
     (`page_text`, `item_template` `PageText`), NPC dialogue (`npc_text`, `gossip_menu`). "Who

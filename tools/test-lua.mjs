@@ -1688,6 +1688,22 @@ for _, r in ipairs(gate.rewards) do if r.id == 414 then sharp = r end end
 check(gate.isNewInForever and sharp and sharp.kind == "reward" and sharp.count == 0, "Gatehouse Goods rewards Dalaran Sharp (kind reward, no count)")
 local sharpQuest = findIn(DB.QuestsForItem(414), 97222)
 check(sharpQuest and sharpQuest.rel == "reward", "Dalaran Sharp lists Gatehouse Goods as a reward quest")
+-- world events: one per name, Classic's schedule (on now or next), what each brings
+do
+  local hallow
+  for _, ev in ipairs(DB.GetEvents()) do if ev.name == "Hallow's End" then hallow = ev end end
+  check(hallow and #hallow.ids >= 2 and #hallow.times == 1 and hallow.times[1].holiday == 324, "Hallow's End: one event of several ids, its holiday's schedule")
+  -- 2026: starts 18 Oct 20:00 (UTC) yearly from 2020, 15 days
+  local s, f, on = DB.EventWindow(hallow, 1792000000) -- 14 Oct 2026
+  check(not on and f - s == 15 * 86400 and s > 1792000000 and s - 1792000000 < 10 * 86400, "next Hallow's End, in a few days: " .. tostring(s))
+  local s2, _, on2 = DB.EventWindow(hallow, s + 3600)
+  check(on2 and s2 == s, "on during it")
+  local m = DB.EventMembers(hallow)
+  check(#m.npcs > 5 and #m.quests >= 1 and #m.objects > 0, "Hallow's End brings NPCs, quests, objects: " .. #m.npcs .. "/" .. #m.quests .. "/" .. #m.objects)
+  local lunar
+  for _, ev in ipairs(DB.GetEvents()) do if ev.name == "Lunar Festival" then lunar = ev end end
+  check(lunar and DB.EventWindow(lunar, 1792000000) == nil, "the Lunar Festival follows the moon: no fixed schedule")
+end
 -- item sets: pieces and bonuses with their values filled in; the item knows its set
 do
   local setId = DB.ItemSetOf(16702)

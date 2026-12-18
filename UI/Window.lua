@@ -55,6 +55,11 @@ local KINDS = { -- `npcLabel`: the NPCs view
   { key = "rmobs", repLabel = "Mobs" },
   { key = "rquests", repLabel = "Quests" },
   { key = "rrewards", repLabel = "Rewards" },
+  -- the Events view (`eventLabel`): what a world event brings
+  { key = "enpcs", eventLabel = "NPCs" },
+  { key = "equests", eventLabel = "Quests" },
+  { key = "eitems", eventLabel = "Items" },
+  { key = "eobjs", eventLabel = "Objects" },
   -- My Data's item pages (where you got it, who you saw sell it), quest pages (what it gave, who gave
   -- and took it), and the quests an item or NPC is part of, as you saw them
   { key = "dfrom", mobLabel = "Where you got it" },
@@ -100,10 +105,10 @@ local SearchView = {}
 -- recipes). Both plug into the window through VIEWS: one generic branch wherever the window picks
 -- by view, rather than one per view (see "Objects and Spells views" below).
 -- The Factions view (where to gain reputation: kills and quests) plugs in the same way.
-local Obj, Spell, Rep = {}, {}, {}
+local Obj, Spell, Rep, Evt = {}, {}, {}, {}
 -- The Items sidebar's filters (slot or weapon type, armor type, your level, your class, Hide SoD)
 local ItemFilter = {}
-local VIEWS = { objects = Obj, spells = Spell, factions = Rep }
+local VIEWS = { objects = Obj, spells = Spell, factions = Rep, events = Evt }
 -- Items-view tabs whose rows are other items (click opens that item) or disenchant groups
 local ITEM_LIST_KINDS = { found = true, contents = true, de = true, defrom = true, iset = true }
 -- Column header labels per mode.
@@ -130,6 +135,10 @@ local COLUMN_LABELS = {
   npcvend = { name = "Item", level = "Stock", zone = "Requires", chance = "Price" },
   trains = { name = "Spell", level = "Lvl", zone = "Skill", chance = "Cost" },
   nabil = { name = "Ability", level = "", zone = "", chance = "" },
+  enpcs = { name = "NPC", level = "Lvl", zone = "Where", dist = "Dist", chance = "" },
+  equests = { name = "Quest", level = "Lvl", req = "Req", zone = "Starts at", chance = "Side" },
+  eitems = { name = "Item", level = "", zone = "How", chance = "" },
+  eobjs = { name = "Object", level = "", zone = "Where", dist = "Dist", chance = "" },
   zquests = { name = "Quest", level = "Lvl", req = "Req", zone = "Starts at", chance = "Side" },
   zmobs = { name = "Mob", level = "Lvl", zone = "Rank", dist = "Dist", chance = "" },
   zbosses = { name = "Boss", level = "Lvl", zone = "Notable drops", chance = "" },
@@ -208,8 +217,8 @@ local state = {
   list = nil,                -- selected list (Lists view): { id = } (read from Core/Lists.lua when shown)
   kind = "drops",            -- current tab
   kinds = { items = "drops", mobs = "drops", quests = "qdetail", npcs = "drops", zones = "zquests", lists = "litems",
-            objects = "oloot", spells = "strainers", factions = "rmobs" },
-  query = "", queries = { items = "", mobs = "", quests = "", npcs = "", zones = "", lists = "", objects = "", spells = "", factions = "" },
+            objects = "oloot", spells = "strainers", factions = "rmobs", events = "enpcs" },
+  query = "", queries = { items = "", mobs = "", quests = "", npcs = "", zones = "", lists = "", objects = "", spells = "", factions = "", events = "" },
   all = {},                  -- every row of the current item/source and tab, enriched
   sources = {},              -- after filter + sort
   more = 0,
@@ -220,6 +229,8 @@ local state = {
             fish = { key = "chance", desc = true }, found = { key = "chance", desc = true }, contents = { key = "chance", desc = true },
             de = { key = "chance", desc = true }, defrom = { key = "chance", desc = true }, iset = { key = "order", desc = false },
             npcloot = { key = "chance", desc = true }, npcvend = { key = "name", desc = false }, trains = { key = "order", desc = false }, nabil = { key = "order", desc = false },
+            enpcs = { key = "name", desc = false }, equests = { key = "level", desc = false }, eitems = { key = "name", desc = false },
+            eobjs = { key = "name", desc = false },
             zquests = { key = "level", desc = false }, zmobs = { key = "level", desc = false }, znpcs = { key = "zone", desc = false },
             zgather = { key = "name", desc = false }, zfish = { key = "chance", desc = true }, zsubs = { key = "level", desc = false },
             zbosses = { key = "order", desc = false }, zdrops = { key = "chance", desc = true },
@@ -265,7 +276,9 @@ local function itemSearch(q)
 end
 local function isRecipeMode() local m = mode() return m == "used" or m == "made" end
 local function isVendorMode() local m = mode() return m == "vend" or m == "mobvend" end
-local function currentSort() return state.sorts[mode()] end
+-- (a tab with no sort of its own, such as a page with no tabs at all, keeps the data's order)
+local NO_SORT = { key = "order", desc = false }
+local function currentSort() return state.sorts[mode()] or NO_SORT end
 local function allLabel() return isRecipeMode() and "All professions" or "All zones" end
 
 local function db()
@@ -2155,7 +2168,8 @@ local function questSearch(text)
 end
 
 local VIEW_HINT = { items = "Item name, link or id", mobs = "Mob, node, vendor or zone", quests = "Quest name or id", npcs = "NPC name or title", zones = "Zone or dungeon name", lists = "List name",
-                    objects = "Chest, herb, vein or object", spells = "Spell or recipe name", factions = "Faction name" }
+                    objects = "Chest, herb, vein or object", spells = "Spell or recipe name", factions = "Faction name",
+                    events = "World event name" }
 
 -- Switch between the Items, My Data and Quests views, keeping each view's search and selection.
 local function setView(view)
@@ -5523,6 +5537,245 @@ function Rep.open(id)
   updateBackButton()
 end
 
+---- Events: world events, when they are on (the game's calendar, else Classic's schedule) and what
+---- each brings (DB.GetEvents, DB.EventMembers)
+Evt.LABEL, Evt.PREF, Evt.FRAME, Evt.filter = "eventLabel", "eventFilter", "eventFilters", "all"
+Evt.FILTERS = { { "all", "All events" }, { "now", "On now" }, { "soon", "On within 30 days" } }
+Evt.ICON = "Interface\\Icons\\INV_Misc_PocketWatch_01"
+Evt.CAL_TTL = 300 -- seconds the calendar's holidays are kept
+
+function Evt.selectedId() return Evt.sel and Evt.sel.id end
+function Evt.norm(s) return (string.lower(s or ""):gsub("[^%a%d]", "")) end
+function Evt.epoch(t)
+  return t and time and time({ year = t.year, month = t.month, day = t.monthDay, hour = t.hour or 0, min = t.minute or 0 }) or nil
+end
+
+-- The game's calendar: holidays from this month on, a year ahead: { [normalized title] = { start,
+-- finish } } (the current or next window), or nil when the client has none (yet: the first look asks
+-- it to load, and an empty answer isn't kept)
+function Evt.calendar()
+  local C = C_Calendar
+  if not (C and C.GetNumDayEvents and C.GetDayEvent and C.GetMonthInfo and time and date) then return nil end
+  local now = time()
+  if Evt.cal and now - Evt.calAt < Evt.CAL_TTL then return Evt.cal end
+  if not Evt.opened and C.OpenCalendar then Evt.opened = true pcall(C.OpenCalendar) end
+  local ok, out = pcall(function()
+    local found, any = {}, false
+    local today, shown = date("*t", now), C.GetMonthInfo(0)
+    local shift = (today.year - shown.year) * 12 + (today.month - shown.month)
+    for m = shift, shift + 12 do
+      local info = C.GetMonthInfo(m)
+      for d = 1, (info and info.numDays or 0) do
+        for i = 1, (C.GetNumDayEvents(m, d) or 0) do
+          local e = C.GetDayEvent(m, d, i)
+          if e and e.calendarType == "HOLIDAY" and type(e.title) == "string" then
+            local s, f = Evt.epoch(e.startTime), Evt.epoch(e.endTime)
+            local k = Evt.norm(e.title)
+            if s and f and f > now and (not found[k] or s < found[k].start) then found[k] = { start = s, finish = f, title = e.title } any = true end
+          end
+        end
+      end
+    end
+    return any and found or nil
+  end)
+  if ok and out then Evt.cal, Evt.calAt = out, now return out end
+  return nil
+end
+
+-- When an event is on: start, finish, on now, and where that came from ("calendar" or "classic")
+function Evt.window(ev)
+  local now = time and time() or 0
+  local cal = Evt.calendar()
+  if cal then
+    local k = Evt.norm(ev.name)
+    for title, w in pairs(cal) do
+      if title == k or title:find(k, 1, true) == 1 or k:find(title, 1, true) == 1 then
+        return w.start, w.finish, now >= w.start and now < w.finish, "calendar"
+      end
+    end
+  end
+  local s, f, on = DB.EventWindow(ev, now)
+  if s then return s, f, on, "classic" end
+  return nil
+end
+
+-- "in 3 days", "in 5 h", "2 days left"
+function Evt.span(secs)
+  if secs >= 86400 * 2 then return math.floor(secs / 86400) .. " days" end
+  if secs >= 3600 then return math.floor(secs / 3600) .. " h" end
+  return math.max(1, math.floor(secs / 60)) .. " min"
+end
+function Evt.dateText(t) return date and date("%a %d %b", t) or tostring(t) end
+
+-- Results: every event (on now first, then the soonest; none known last), or ranked by a name
+function Evt.search(text)
+  local q = text or ""
+  local now = time and time() or 0
+  local list = {}
+  for _, ev in ipairs(DB.GetEvents()) do
+    local s, f, on, src = Evt.window(ev)
+    local keep = Evt.filter == "all" or (Evt.filter == "now" and on) or (Evt.filter == "soon" and s and (on or s - now <= 30 * 86400))
+    if keep then list[#list + 1] = { id = ev.key, name = ev.name, entry = ev, start = s, finish = f, on = on, src = src } end
+  end
+  if q:match("^%s*$") then
+    table.sort(list, function(a, b)
+      if a.on ~= b.on then return a.on end
+      if (a.start ~= nil) ~= (b.start ~= nil) then return a.start ~= nil end
+      if a.start and a.start ~= b.start then return a.start < b.start end
+      return a.name < b.name
+    end)
+    return list
+  end
+  return Search.Rank(list, q, 200)
+end
+
+function Evt.status(r)
+  local now = time and time() or 0
+  if r.on then return "|cff33ff99on now|r", r.finish - now end
+  if r.start then return "|cff888888in " .. Evt.span(r.start - now) .. "|r", r.start - now end
+  return "", nil
+end
+
+function Evt.resultRow(row, r)
+  row.left:SetText(r.name)
+  row.right:SetText((Evt.status(r)))
+  if Evt.sel and Evt.sel.id == r.id then row:LockHighlight() else row:UnlockHighlight() end
+end
+
+function Evt.tooltip(id, hint)
+  local ev = DB.GetEventGroup(id)
+  if not ev then return end
+  GameTooltip:SetText(ev.name, 1, 1, 1)
+  local s, f, on, src = Evt.window(ev)
+  if s then
+    local now = time and time() or 0
+    GameTooltip:AddLine(on and ("On now, until " .. Evt.dateText(f) .. " (" .. Evt.span(f - now) .. " left)")
+      or ("Next: " .. Evt.dateText(s) .. " - " .. Evt.dateText(f) .. " (in " .. Evt.span(s - now) .. ")"), 1, 0.82, 0)
+    if src == "classic" then GameTooltip:AddLine("From Classic's schedule: WoW: Forever's dates may differ.", 0.6, 0.6, 0.6, true) end
+  else
+    GameTooltip:AddLine("When it is on isn't known: see the game's calendar.", 0.6, 0.6, 0.6, true)
+  end
+  if hint then GameTooltip:AddLine(hint, 0.5, 0.8, 1) end
+end
+function Evt.resultTooltip(id) Evt.tooltip(id, "Click to open") end
+
+function Evt.hasKind(kind)
+  local d = Evt.data
+  if not d then return false end
+  local m = d.members
+  return (kind == "enpcs" and #m.npcs > 0) or (kind == "equests" and #m.quests > 0) or (kind == "eitems" and #m.items > 0)
+    or (kind == "eobjs" and #m.objects > 0) or false
+end
+
+-- Show an event (Events view). Records the previous selection for the back button unless restoring.
+function Evt.select(id, restoring)
+  if not restoring and (not Evt.sel or Evt.sel.id ~= id) then pushHistory() end
+  local ev = DB.GetEventGroup(id)
+  Evt.sel = ev and { id = id, name = ev.name } or nil
+  updateBackButton()
+  if not ev then
+    Evt.data = nil
+    clearSelectionDisplay()
+    refreshResults()
+    return
+  end
+  local m = DB.EventMembers(ev)
+  Evt.data = { ev = ev, members = m }
+  frame.header:Show()
+  frame.header.icon:SetTexture(Evt.ICON)
+  frame.header.name:SetText(ev.name)
+  local parts = { "|cffffd100World event|r" }
+  local s, f, on, src = Evt.window(ev)
+  local now = time and time() or 0
+  if s then
+    parts[#parts + 1] = on and ("|cff33ff99on now|r, until " .. Evt.dateText(f) .. " (" .. Evt.span(f - now) .. " left)")
+      or ("next " .. Evt.dateText(s) .. " - " .. Evt.dateText(f) .. " (in " .. Evt.span(s - now) .. ")")
+    if src == "classic" then parts[#parts + 1] = "|cff888888Classic's schedule|r" end
+  end
+  local function count(n, one, many) if n > 0 then parts[#parts + 1] = n .. " " .. (n == 1 and one or many) end end
+  count(#m.npcs, "NPC", "NPCs")
+  count(#m.quests, "quest", "quests")
+  count(#m.items, "item", "items")
+  frame.header.info:SetText(table.concat(parts, "  ·  ") .. "  |cff888888click: calendar|r")
+  -- (an event the data has nothing for, like Edge of Madness, shows no tabs: its first one stays chosen)
+  local kind = layoutTabs(Evt.hasKind, state.kind)
+  selectKind(Evt.hasKind(kind) and kind or "enpcs")
+  refreshResults()
+end
+
+-- Rows of the selected event's tab (buildSources)
+function Evt.rows(kind)
+  local d = Evt.data
+  if not d then return end
+  local m, from = d.members, playerPosition()
+  if kind == "enpcs" then
+    for _, id in ipairs(m.npcs) do state.all[#state.all + 1] = enrich({ id = id, chance = 0 }, false, from) end
+  elseif kind == "equests" then
+    for i, qid in ipairs(m.quests) do state.all[#state.all + 1] = enrichQuestRef(qid, nil, i) end
+  elseif kind == "eitems" then
+    for _, id in ipairs(m.items) do state.all[#state.all + 1] = enrichItemRef({ id = id, chance = 0 }) end
+  elseif kind == "eobjs" then
+    for _, id in ipairs(m.objects) do state.all[#state.all + 1] = enrich({ id = id, chance = 0 }, true, from) end
+  end
+  for _, e in ipairs(state.all) do e.rightText = e.rightText or "" end
+end
+
+function Evt.note(filtered)
+  local k, n = state.kind, #state.all
+  if n == 0 then
+    if not Evt.data or not (Evt.hasKind("enpcs") or Evt.hasKind("equests") or Evt.hasKind("eitems") or Evt.hasKind("eobjs")) then
+      return "Woogle's data has no NPCs, quests, items or objects that come only with this event."
+    end
+    return "Nothing known of this kind."
+  end
+  if k == "enpcs" then return string.format("%d NPCs%s that are only out during it. Click one to open it in NPCs; right-click for the map.", n, filtered) end
+  if k == "equests" then return string.format("%d quests%s you can only do during it. Click one to open it.", n, filtered) end
+  if k == "eitems" then return string.format("%d items%s that only drop or are only sold during it. Click one to look it up.", n, filtered) end
+  return string.format("%d objects%s that are only there during it. Click one to open it in Objects.", n, filtered)
+end
+
+function Evt.emptyText() return "No event matches." end
+
+function Evt.buildFilters()
+  UI.buildViewFilters(Evt, "events", Evt.FILTERS, "Every event, those on now, or those on within the next 30 days.", {})
+end
+
+function Evt.refreshFilters()
+  local f = Evt.filters
+  if not f then return end
+  f.refresh()
+  local n = #state.results
+  f.count:SetText(n == 0 and "" or (n .. (n == 1 and " event" or " events") .. (Evt.filter == "all" and ", on now first" or "")))
+end
+
+function Evt.historyLine(prev)
+  local ev = DB.GetEventGroup(prev.id)
+  return ev and (ev.name .. " |cff888888(Events)|r") or ""
+end
+
+-- the game's calendar
+function Evt.headerClick()
+  if ToggleCalendar then pcall(ToggleCalendar) elseif Calendar_Toggle then pcall(Calendar_Toggle) end
+end
+
+function Evt.headerTooltip()
+  Evt.tooltip(Evt.sel.id, "Click to open the calendar")
+  return true
+end
+
+-- From any view: open an event in the Events view (one back step returns).
+function Evt.open(id)
+  pushHistory()
+  setView("events")
+  local ev = DB.GetEventGroup(id)
+  state.query = ev and ev.name or ""
+  setSearchText(state.query)
+  state.results = Evt.search(state.query)
+  FauxScrollFrame_SetOffset(frame.results.scroll, 0)
+  Evt.select(id, true)
+  updateBackButton()
+end
+
 ---------------------------------------------------------------- the All page (UI/SearchPage.lua)
 -- The "All" button shows one search across everything over the window's body; the views keep
 -- their state underneath and any view switch hides the page. While it shows, it is the history's
@@ -6056,6 +6309,7 @@ UI.NAV = {
   { "objects", "Objects", "Chests, herbs, veins and quest objects", Obj.ICON.chest },
   { "spells", "Spells", "Trainer spells and recipes", Spell.ICON },
   { "factions", "Factions", "Reputation from mobs and quests, and rewards", Rep.ICON },
+  { "events", "Events", "World events: what's on now, what's next, and what each brings", Evt.ICON },
   { "mobs", "My Data", "Everything you have recorded: loot with your own rates, vendors, quests, what you have seen", "Interface\\Icons\\INV_Misc_Bag_08", nil, true },
   { "lists", "Lists", "Your own lists, shared by every character", ListView.ICON },
 }
@@ -6086,7 +6340,7 @@ function UI.buildNav()
   end
   -- (the order other code and the tests know them by)
   frame.viewButtons = {}
-  for i, view in ipairs({ "items", "mobs", "quests", "npcs", "zones", "objects", "spells", "factions", "lists", "all" }) do
+  for i, view in ipairs({ "items", "mobs", "quests", "npcs", "zones", "objects", "spells", "factions", "lists", "all", "events" }) do
     frame.viewButtons[i] = byView[view]
   end
   SearchView.highlight()
@@ -6185,7 +6439,7 @@ function UI.noteRecent()
   local kind = e and UI.RECENT_KIND[e.view]
   if not kind then return end
   local V = VIEWS[e.view]
-  local sel = V and (e.view == "objects" and Obj.sel or e.view == "spells" and Spell.sel or Rep.sel)
+  local sel = V and V.sel
     or state[e.view == "items" and "item" or kind]
   local name = sel and sel.name
   if type(name) ~= "string" then return end
@@ -6943,6 +7197,15 @@ function UI.OpenFactions(query)
   setSearchText(query or "")
   runSearch(query or "")
   if not query or query == "" then frame.search:SetFocus() end
+end
+
+-- The Events view, optionally searching a name.
+function UI.OpenEvents(query)
+  if not frame then build() end
+  frame:Show()
+  setView("events")
+  setSearchText(query or "")
+  runSearch(query or "")
 end
 
 -- The Lists view, optionally on the list with this name.

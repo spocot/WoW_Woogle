@@ -36,6 +36,7 @@ WoogleData.vendorCosts = WoogleData.vendorCosts or {} -- [itemId] = "i:itemId:n,
 --      (13 without 12: a trainer whose spells aren't known, mostly new in Forever)
 WoogleData.trainerLists = WoogleData.trainerLists or {} -- [listId] = "spellId:cost:reqLevel[:skillLine:skillValue];..."
 WoogleData.spellNames = WoogleData.spellNames or {}     -- [spellId] = {name, rank} (spells trainers teach)
+WoogleData.eventTimes = WoogleData.eventTimes or {} -- [eventId] = "holiday;firstStart;everyMinutes;lengthMinutes" (Classic's schedule; holiday: the calendar's id)
 WoogleData.events = WoogleData.events or {}         -- [eventId] = name
 WoogleData.areas = WoogleData.areas or {}           -- [areaId] = {name, zoneName, uiMap} (fishing areas)
 WoogleData.subzones = WoogleData.subzones or {}     -- [areaId] = {name, uiMap, "x1,y1,x2,y2;..." (outline, map %), targetArea}

@@ -17,10 +17,12 @@ sells it, which quests need or reward it, where every spawn is, and what you hav
 - **Quests**: objectives, givers, rewards, the whole chain and a graph of every linked quest; your
   quest log grouped by zone; what you can pick up right now, or quests that reward gear you can
   use; pin a whole quest on the map.
-- **NPCs, objects, spells, zones and factions**: what an NPC drops, sells or trains (trainers by
-  class or profession, mobs at your level); every chest, herb and vein; every trainer spell and
-  recipe; everything in a zone; where to gain reputation and what each standing lets you buy, with
-  prices in gold, items or currency.
+- **NPCs, objects, spells, zones, factions and events**: what an NPC drops, sells or trains
+  (trainers by class or profession, mobs at your level), what it casts and is immune to; every
+  chest, herb and vein; every trainer spell and recipe; everything in a zone, a dungeon's bosses in
+  order and its notable drops; where to gain reputation and what each standing lets you buy, with
+  prices in gold, items or currency; which world events are on now or next, and what each brings.
+  Item sets with their bonuses and the pieces you have.
 - **Filters** in every view, shown as tags you can click away: rares in your zone, objects that
   start a quest, factions you aren't exalted with yet.
 - **Lists** of items, quests, NPCs, objects and spells, with goals, a tracker while you play,

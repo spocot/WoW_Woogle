@@ -460,7 +460,7 @@ F._scripts.OnSizeChanged(F)
 
 -- 17b. the view strip: an icon per view, a tooltip naming it, only the view shown marked
 do
-  if #F.viewButtons ~= 10 or #UI.NAV ~= 10 then fail("view strip: " .. #F.viewButtons .. " buttons") end
+  if #F.viewButtons ~= 11 or #UI.NAV ~= 11 then fail("view strip: " .. #F.viewButtons .. " buttons") end
   local function marked()
     local on = {}
     for _, b in ipairs(F.viewButtons) do
@@ -1588,6 +1588,55 @@ do
   clickTab("nabil")
   local t = rowTexts()
   if #t < 1 or not t[1]:find("^Immune to: Fear, Mind Control, Horror") then fail("Abilities: " .. table.concat(t, " / ")) end
+end
+
+-- 34c. The Events view: on now first (the game's calendar when it has the holiday), what each brings
+do
+  local realTime, realDate, realCal = time, date, C_Calendar
+  local now = 1792000000 -- 14 Oct 2026
+  time = function(t) return t and os.time(t) or now end
+  date = os.date
+  local today = os.date("*t", now)
+  -- the calendar knows Hallow's End, on now (it isn't, by Classic's schedule)
+  C_Calendar = {
+    OpenCalendar = function() end,
+    GetMonthInfo = function(off) return { month = today.month, year = today.year, numDays = 31 } end,
+    GetNumDayEvents = function(off, day) return (off == 0 and day == today.day) and 1 or 0 end,
+    GetDayEvent = function() return { title = "Hallow's End", calendarType = "HOLIDAY",
+      startTime = { year = today.year, month = today.month, monthDay = today.day - 1, hour = 0, minute = 0 },
+      endTime = { year = today.year, month = today.month, monthDay = today.day + 3, hour = 0, minute = 0 } } end,
+  }
+  UI.OpenEvents("")
+  -- on now first; Hallow's End among them
+  local first, seenOff
+  for _, r in ipairs(visibleRows(F.results)) do
+    local isOn = strip(r.right._text):find("on now") ~= nil
+    if isOn and seenOff then fail("events: on now first") end
+    if not isOn then seenOff = true end
+    if strip(r.left._text) == "Hallow's End" then first = r end
+  end
+  if not first or not strip(first.right._text):find("on now") then fail("events: Hallow's End on now (calendar)") end
+  first._scripts.OnClick(first)
+  local info = strip(F.header.info._text)
+  if strip(F.header.name._text) ~= "Hallow's End" or not info:find("on now") or info:find("Classic") then fail("event header: " .. info) end
+  for _, k in ipairs({ "enpcs", "equests", "eobjs" }) do if not tab(k) then fail("event tab " .. k) end end
+  clickTab("enpcs")
+  if #rowTexts() < 5 or colLabel("name") ~= "NPC" then fail("Hallow's End NPCs: " .. table.concat(rowTexts(), " / ")) end
+  -- no calendar: Classic's schedule, said so
+  C_Calendar = nil
+  Woogle.UI.OpenEvents("midsummer")
+  local row = visibleRows(F.results)[1]
+  row._scripts.OnClick(row)
+  if not strip(F.header.info._text):find("Classic's schedule") then fail("Classic's schedule: " .. strip(F.header.info._text)) end
+  SlashCmdList.WOOGLE("events")
+  if strip(F.search:GetText() or "") ~= "" then fail("/woogle events") end
+  -- an event the data has nothing for (Edge of Madness), opened from another view's tab: no tabs, no error
+  Woogle.UI.OpenEvents("edge of madness")
+  row = visibleRows(F.results)[1]
+  row._scripts.OnClick(row)
+  if not strip(F.header.name._text):find("Edge of Madness") or tab("enpcs") or not strip(F.sourceNote._text):find("only with this event") then
+    fail("an event with nothing: " .. strip(F.header.name._text) .. " / " .. strip(F.sourceNote._text)) end
+  time, date, C_Calendar = realTime, realDate, realCal
 end
 
 -- 34b. An item's Set tab: every piece (yours marked, where each comes from), then the bonuses, green

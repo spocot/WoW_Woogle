@@ -9,6 +9,14 @@ stay in `IMPROVEMENTS.md`.
 
 Built on branch `feature/next-release` after 0.14.0.
 
+### 2026-12-18
+
+- **Events view** (59): every world event, on now first, then the soonest, with when it is on and
+  how long is left, from the game's calendar (`C_Calendar`, matched by name); events it doesn't show
+  go by Classic's schedule (CMaNGOS game_event and game_event_time, `Events.lua` `ET`), and say so.
+  Tabs for what each brings: NPCs, quests, items and objects (`DB.GetEvents`, `DB.EventWindow`,
+  `DB.EventMembers`). Filters: on now, within 30 days. Header click: the calendar. `/woogle events`.
+
 ### 2026-12-17
 
 - **Mob details** (62): an NPC's header says its creature type and, for open-world mobs, how long it

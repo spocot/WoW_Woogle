@@ -17,8 +17,11 @@ function loadTable(file, prefix, extras) {
   const out = new Map();
   const text = fs.readFileSync(path.join(dir, file), "utf8");
   const lines = text.split(/\r?\n/); // git (autocrlf) checks Data/ out with CRLF; build.mjs writes LF
-  check(lines[0].startsWith(`local ${prefix} = WoogleData.`), `${file}: bad header`);
-  let body = lines.slice(1);
+  // (a file can hold more tables: "local E, ET = WoogleData.events, ..."; their lines are skipped)
+  const head = new RegExp(`^local ${prefix}((?:, \\w+)*) = WoogleData\\.`).exec(lines[0]);
+  check(head, `${file}: bad header`);
+  const others = head ? head[1].split(", ").filter(Boolean) : [];
+  let body = lines.slice(1).filter((l) => !others.some((o) => l.startsWith(o + "[")));
   if (extras) {
     check(/^local X16, .*X28 = WoogleData\.itemX\[16\]/.test(body[0] || ""), `${file}: bad item field header`);
     body = body.slice(1);
@@ -456,6 +459,9 @@ check(/i:16309/.test(instances.get(2159)?.[4] || ""), "Onyxia's Lair needs the D
   const areas = loadTable("Areas.lua", "A");
   const des = loadTable("Disenchant.lua", "DE");
   const events = loadTable("Events.lua", "E");
+  // Classic's schedule: Midsummer is holiday 341, yearly, two weeks
+  const evText = fs.readFileSync(path.join(dir, "Events.lua"), "utf8");
+  check(/^ET\[1\]="341;\d+;525600;20160"/m.test(evText) && (evText.match(/^ET\[/gm) || []).length >= 20, "event schedules (Midsummer: holiday 341, yearly, 14 days)");
   const counted = /^\d+:\d+(\.\d+)?q?(x\d+(-\d+)?)?$|^\+\d+$/;
   let badTok = 0, unknownArea = 0, unknownItem = 0, unknownDe = 0, unknownEvent = 0, fishedItems = 0, containerPairs = 0, deItems = 0;
   for (const [id, row] of items) {

@@ -367,6 +367,7 @@ local HELP = {
     { "/woogle object [name]", "Objects: chests, herbs, veins" },
     { "/woogle spell [name]", "Spells: trainer spells and recipes" },
     { "/woogle rep [faction]", "Factions: where to gain reputation" },
+    { "/woogle events [name]", "World events: what's on now and next, and what each brings" },
     { "/woogle data [name]", "My Data: everything you have recorded (also /woogle loot)" },
     { "/woogle lists [name]", "your lists" },
   } },
@@ -481,6 +482,11 @@ local function handler(input)
     or input:match("^rep%s+(.+)$") or input:match("^factions?%s+(.+)$")
   if repQuery then
     if ns.UI and ns.UI.OpenFactions then ns.UI.OpenFactions(repQuery) else msg("the window is not available") end
+    return
+  end
+  local eventQuery = (input == "events" or input == "event") and "" or input:match("^events?%s+(.+)$")
+  if eventQuery then
+    if ns.UI and ns.UI.OpenEvents then ns.UI.OpenEvents(eventQuery) else msg("the window is not available") end
     return
   end
   local addArg = input:match("^add%s+(.+)$")

@@ -416,6 +416,88 @@ end
 -- A world event's name ("Hallow's End"), or nil.
 function DB.GetEventName(id) return id and data.events[id] or nil end
 
+-- World events, one per name (the Darkmoon Faire and Hallow's End have several ids):
+-- { key = its first id, name, lname, ids = { ... }, times = { { holiday, start, every, length }, ... }
+-- (Classic's schedule in seconds, from its ids that are holidays, else all) }, by name
+local eventList
+function DB.GetEvents()
+  if eventList then return eventList end
+  local byName = {}
+  eventList = {}
+  local ids = {}
+  for id in pairs(data.events) do ids[#ids + 1] = id end
+  table.sort(ids)
+  for _, id in ipairs(ids) do
+    local name = data.events[id]
+    local ev = byName[name]
+    if not ev then
+      ev = { key = id, name = name, lname = string.lower(name), ids = {}, times = {} }
+      byName[name] = ev
+      eventList[#eventList + 1] = ev
+    end
+    ev.ids[#ev.ids + 1] = id
+    local t = data.eventTimes[id]
+    if t then
+      local h, s, every, len = t:match("^(%d+);(%d+);(%d+);(%d+)$")
+      if h then ev.times[#ev.times + 1] = { holiday = tonumber(h), start = tonumber(s), every = tonumber(every) * 60, length = tonumber(len) * 60 } end
+    end
+  end
+  for _, ev in ipairs(eventList) do
+    local holidays = {}
+    for _, t in ipairs(ev.times) do if t.holiday > 0 then holidays[#holidays + 1] = t end end
+    if #holidays > 0 then ev.times = holidays end
+  end
+  table.sort(eventList, function(a, b) return a.name < b.name end)
+  return eventList
+end
+
+function DB.GetEventGroup(key)
+  for _, ev in ipairs(DB.GetEvents()) do if ev.key == key then return ev end end
+  return nil
+end
+
+-- Classic's schedule: the window it is on now (start, finish, true) or the next one (start, finish,
+-- false), as epochs, or nil when it has no schedule. Yearly ones drift a day or two (365-day years).
+function DB.EventWindow(ev, now)
+  local bestS, bestE, on
+  for _, t in ipairs(ev.times) do
+    local s
+    if now < t.start then s = t.start
+    else
+      s = t.start + floor((now - t.start) / t.every) * t.every
+      if now >= s + t.length then s = s + t.every end
+    end
+    local isOn = now >= s and now < s + t.length
+    if not bestS or (isOn and not on) or (isOn == (on or false) and s < bestS) then bestS, bestE, on = s, s + t.length, isOn end
+  end
+  return bestS, bestE, on or false
+end
+
+-- What belongs to an event (any of its ids): { npcs, objects, quests, items } of ids (an index built
+-- on first use: NPC field 11, object field 5, quest field 24, item field 24)
+local eventMembers
+function DB.EventMembers(ev)
+  if not eventMembers then
+    eventMembers = {}
+    local function add(e, kind, id)
+      local m = eventMembers[e]
+      if not m then m = { npcs = {}, objects = {}, quests = {}, items = {} } eventMembers[e] = m end
+      m[kind][#m[kind] + 1] = id
+    end
+    for id, row in pairs(data.npcs) do if row[11] then add(row[11], "npcs", id) end end
+    for id, row in pairs(data.objects) do if row[5] then add(row[5], "objects", id) end end
+    for id, row in pairs(data.quests) do if row[24] then add(row[24], "quests", id) end end
+    for id, e in pairs(X[24]) do add(e, "items", id) end
+  end
+  local out = { npcs = {}, objects = {}, quests = {}, items = {} }
+  for _, id in ipairs(ev.ids) do
+    local m = eventMembers[id]
+    if m then for kind, list in pairs(m) do for _, x in ipairs(list) do out[kind][#out[kind] + 1] = x end end end
+  end
+  for _, list in pairs(out) do table.sort(list) end
+  return out
+end
+
 -- When the data was built, on your own clock: Meta.lua stores UTC ("2026-12-18T00:53:28.678Z"), which
 -- is the evening before in America. "YYYY-MM-DD", or with the time ("YYYY-MM-DD HH:MM"); the stored
 -- day when the game's time functions aren't there.
@@ -3256,7 +3338,7 @@ function DB.ReleaseIndexes()
   DB.ClearCaches()
   zoneIdx, chainIndex, objectiveIndex, objectList, spellList, spellQuests = nil, nil, nil, nil, nil, nil
   factionIdx, npcsByTrainerList, vendorSet, lootObjects, deMembers, peerIdx = nil, nil, nil, nil, nil, nil
-  setOfItem = nil
+  setOfItem, eventList, eventMembers = nil, nil, nil
 end
 
 -- The indexes a search of everything reads (Search.Prepare): built yet? And the missing ones, each
@@ -3294,6 +3376,8 @@ function DB.MemoryStats()
     { "objects", objectList and #objectList.list }, { "spells", spellList and #spellList.list },
     { "factions", factionIdx and #factionIdx.list }, { "trainer lists", countKeys(npcsByTrainerList) },
     { "other players' items", peerIdx and countKeys(peerIdx.itemNames) },
+    { "item sets", setOfItem and countKeys(setOfItem) }, { "world events", eventList and #eventList },
+    { "event members", eventMembers and countKeys(eventMembers) },
   }
   return caches, indexes
 end
