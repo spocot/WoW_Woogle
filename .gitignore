@@ -13,3 +13,6 @@ Thumbs.db
 # WoW packaging leftovers
 dist/
 *.zip
+
+# Players' exports for the Woogle data source (tools/woogle-source.mjs): not public
+tools/submissions/

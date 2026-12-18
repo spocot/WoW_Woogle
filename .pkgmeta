@@ -2,6 +2,10 @@
 # The repository is WoW_Woogle, but the addon folder must be named after the TOC.
 package-as: Woogle
 
+# The companion addon that holds /woogle export's copy (its own SavedVariables file) is its own folder
+move-folders:
+  Woogle/Woogle_Export: Woogle_Export
+
 # Changelog uploaded to CurseForge with each release: write the notes for the version you are
 # about to tag here (CurseForge requires a changelog for every file).
 manual-changelog:

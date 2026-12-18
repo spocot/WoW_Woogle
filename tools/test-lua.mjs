@@ -1695,6 +1695,38 @@ for _, r in ipairs(gate.rewards) do if r.id == 414 then sharp = r end end
 check(gate.isNewInForever and sharp and sharp.kind == "reward" and sharp.count == 0, "Gatehouse Goods rewards Dalaran Sharp (kind reward, no count)")
 local sharpQuest = findIn(DB.QuestsForItem(414), 97222)
 check(sharpQuest and sharpQuest.rel == "reward", "Dalaran Sharp lists Gatehouse Goods as a reward quest")
+-- /woogle export: a cleaned copy of the recorder's data; no character names, times, lists or other
+-- players' data; the same anonymous id every time
+do
+  local X = Woogle.Export
+  local db = { rec = { drops = { [448] = { n = 12, t = 1, i = { [2589] = { 5, 7, 99 } } } },
+                       vend = { [1250] = { full = true, t = 5, i = { [159] = { p = 5, s = 1, w = "Spenny-Realm", r = 4, t = 9 } } } },
+                       quests = { [176] = { n = "Hogger", r = "c:2589:1", x = 870, xl = 11, t = 77 } },
+                       names = { [999] = { "Someone New", 5, 6 } }, seen = { n = { [448] = 1 } } },
+               lists = { { name = "mine" } }, sync = { peers = { ["Bob-Realm"] = {} } }, options = { x = 1 } }
+  local out, n = X.Build(db, { now = 1700000000, version = "0.14.0" })
+  check(n == 3 and out.format == 1 and out.exported == 1700000000 and out.id == db.exportId and #out.id == 16, "export: three records, an id")
+  check(out.drops[448].n == 12 and out.drops[448].i[2589][1] == 5 and out.drops[448].i[2589][3] == nil and out.drops[448].t == nil, "drop counts without times")
+  local v = out.vend[1250].i[159]
+  check(out.vend[1250].full and v.p == 5 and v.r == 4 and v.w == nil and v.t == nil, "vendor items without who bought them")
+  check(out.quests[176].r == "c:2589:1" and out.quests[176].t == nil and out.names[999][1] == "Someone New", "quests and new NPCs")
+  check(out.lists == nil and out.sync == nil and out.options == nil and out.seen == nil, "no lists, settings, shared data or sightings")
+  check(X.Build(db, {}).id == out.id, "the same id next time")
+end
+-- an item whose vendors differ: each vendor's own reputation (a Forever faction's Alliance and Horde
+-- halves); the item is a reward of both
+do
+  local byNpc = {}
+  for _, v in ipairs(DB.GetVendors(262896)) do byNpc[v.id] = v end
+  local a, h = byNpc[256672], byNpc[256742]
+  check(a and h and a.repFaction == 2587 and h.repFaction == 2586 and a.requirement and a.requirement:find("Honored")
+    and a.cost and a.cost[1], "per-vendor reputation for item 262896")
+  local inBoth = 0
+  for _, fid in ipairs({ 2586, 2587 }) do
+    for _, r in ipairs(DB.GetFactionRewards(fid)) do if r.id == 262896 then inBoth = inBoth + 1 end end
+  end
+  check(inBoth == 2, "a reward of both factions")
+end
 -- world events: one per name, Classic's schedule (on now or next), what each brings
 do
   local hallow

@@ -1,5 +1,6 @@
-// Builds the CurseForge release zip: dist/Woogle-<version>.zip holding one Woogle/ folder with
-// the TOC, the addon code and data, LICENSE and CREDITS.md (no tools/, docs or pipeline cache).
+// Builds the CurseForge release zip: dist/Woogle-<version>.zip holding a Woogle/ folder with the
+// TOC, the addon code and data, LICENSE and CREDITS.md (no tools/, docs or pipeline cache), and the
+// Woogle_Export/ companion addon beside it (its own folder, as .pkgmeta's move-folders does).
 //   node package.mjs
 // The zip is written here (deflate, forward-slash names): Windows PowerShell 5.1's zip writers
 // store backslashes, which other unzip tools treat as part of the file name.
@@ -46,6 +47,12 @@ function walk(rel) {
 for (const entry of INCLUDE) {
   if (!fs.existsSync(path.join(root, entry))) throw new Error(`missing ${entry}`);
   walk(entry);
+}
+for (const name of fs.readdirSync(path.join(root, "Woogle_Export")).sort()) {
+  files.push(["Woogle_Export/" + name, path.join(root, "Woogle_Export", name)]);
+}
+if ((fs.readFileSync(path.join(root, "Woogle_Export", "Woogle_Export.toc"), "utf8").match(/^## Version:\s*(\S+)/m) || [])[1] !== version) {
+  throw new Error("Woogle_Export.toc's version must match Woogle.toc's");
 }
 
 // minimal zip writer

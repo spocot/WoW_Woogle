@@ -88,6 +88,10 @@ Search by name, or filter by type, by time (last hour to last 30 days), by how o
 
 Visiting a vendor records its stock, prices and the reputation each item needs; reputation discounts are recognised, so lists show the base price and tooltips what you paid. Reading a quest at its giver records its rewards and experience, for the many Forever quests whose rewards no open data has; quests Woogle had never heard of can be looked up from then on.
 
+### Sending your data in
+
+Woogle's own data source grows from what players record. `/woogle export` copies your recordings (drops, vendors, quests, new NPCs and items) into the **Woogle Export** addon that comes with Woogle; after a `/reload` or logging out, send the file `WTF\Account\<your account>\SavedVariables\Woogle_Export.lua`. It holds no character names, times, lists or settings. Once two players agree, their data takes over from the other sources (quest rewards, what a vendor sells); drop rates add up everyone's corpses and replace Classic's from 100 corpses. Below that, players' data fills gaps. Export again later to send an update: it replaces your earlier one.
+
 ### Sharing with other players (beta)
 
 > **Beta:** sharing is new and may be unstable. If you run into problems (errors, lag, odd drop rates), turning off **Share my recorded data** and **Use other players' data** in the options is recommended.
@@ -127,6 +131,7 @@ Options > AddOns > Woogle (or `/woogle options`):
 - `/woogle reset`: put the window back to its default size and position
 - `/woogle options`: open Woogle's options
 - `/woogle sync`: what other players shared with you; `/woogle sync forget <name>` removes one
+- `/woogle export`: copy your recordings into the Woogle Export addon's file, to send in
 - `/woogle mem`: how much memory Woogle uses and what it has cached (`/woogle mem full` clears out leftovers first, for the real figure); `/woogle mem clear` also frees the data it has loaded, never your recorded data (closing the window does that by itself after a few minutes)
 
 **Alt-click to look up:** Alt-click an item in your bags, bank, character sheet, loot window or at a merchant, an item or quest link in chat, or a quest in your quest log or objective tracker, and Woogle opens on it. The key can be changed in the options.

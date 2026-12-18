@@ -389,12 +389,29 @@ check(croc && /(^|;)1434:/.test(croc[4] || ""), "Snapjaw Crocolisk should spawn 
 check(items.get(12640) && !items.get(12640)[6], "Lionheart Helm (crafted) should have no drop sources");
 check(items.get(270000) && items.get(270000)[0] === "Apprentice Wizard's Gown", "Forever-new item 270000 should be present from ItemSparse");
 // ItemSparse lacks some Forever items: AllTheThings lists them, QuestieDB names them, quality unknown
-check(items.get(270045) && items.get(270045)[0] === "Operator's Gloves" && items.get(270045)[1] == null, "Operator's Gloves added from ATT and QuestieDB");
-check(noQuality > 500 && noQuality < 3000, `items without a quality: ${noQuality}`);
+// (their quality: none, or players' recordings')
+check(items.get(270045) && items.get(270045)[0] === "Operator's Gloves" && (items.get(270045)[1] == null || items.get(270045)[1] === 2), "Operator's Gloves added from ATT and QuestieDB");
+check(noQuality > 300 && noQuality < 3000, `items without a quality: ${noQuality}`);
 check(/(^|;)r:270045:0/.test(quests.get(2928)?.[14] || ""), "Gyrodrillmatic Excavationators gives Operator's Gloves (ATT)");
 const copper = [...objects.values()].filter((o) => o[0] === "Copper Vein");
 check(copper.length > 0 && copper.some((o) => o[1]), "Copper Vein objects with spawns expected");
 check(instances.get(1581) && instances.get(1581)[0] === "The Deadmines", "Deadmines instance entry expected");
+// per-vendor rows: well formed, vendors known
+{
+  const t = fs.readFileSync(path.join(dir, "VendorCosts.lua"), "utf8");
+  let rows = 0, bad = 0;
+  for (const m of t.matchAll(/^VV\[(\d+)\]="([^"]*)"/gm)) {
+    for (const tok of m[2].split(";")) { rows++; const f = tok.split("|"); if (f.length !== 4 || !npcs.has(+f[0])) bad++; }
+  }
+  check(bad === 0, `${bad} bad per-vendor rows of ${rows}`);
+  // where the sources disagree (build-summary.json): reported, not an error
+  const summary = path.join(path.dirname(fileURLToPath(import.meta.url)), ".cache", "build-summary.json");
+  if (fs.existsSync(summary)) {
+    const dis = JSON.parse(fs.readFileSync(summary, "utf8")).disagreements || {};
+    const parts = Object.entries(dis).map(([k, d]) => `${k} ${d.count}`);
+    console.log("sources disagree: " + (parts.join(", ") || "nowhere") + " (examples in tools/.cache/build-summary.json)");
+  }
+}
 // mob details (Classic's): VanCleef is a Humanoid immune to fear; every spell named
 {
   const t = fs.readFileSync(path.join(dir, "MobDetails.lua"), "utf8");
@@ -433,7 +450,7 @@ check(/i:16309/.test(instances.get(2159)?.[4] || ""), "Onyxia's Lair needs the D
     if (!row[15]) continue;
     if (row[16] == null) noPrice++;
     for (const tok of row[15].split(";")) {
-      const m = /^(\d+)(?::(\d+):(\d+))?(?:~(\d+))?$/.exec(tok);
+      const m = /^(\d+)(?::(\d+):(\d+)|:L)?(?:~(\d+))?$/.exec(tok);
       if (!m) { badVendor++; continue; }
       vendorPairs++;
       if (!npcs.has(+m[1])) unknownVendor++;

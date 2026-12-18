@@ -756,7 +756,9 @@ local function decodeVendors(str)
     if npc then
       local max, restock = rest:match("^:(%d+):(%d+)")
       local cond = rest:match("~(%d+)")
-      list[#list + 1] = { id = tonumber(npc), max = tonumber(max) or 0, restock = tonumber(restock) or 0, cond = tonumber(cond) }
+      -- ":L": limited, how many not known (seen by players)
+      list[#list + 1] = { id = tonumber(npc), max = tonumber(max) or (rest:find("^:L") and 1) or 0, restock = tonumber(restock) or 0,
+                          cond = tonumber(cond), countUnknown = rest:find("^:L") ~= nil }
     end
   end
   vendorCache[str] = list
@@ -828,14 +830,29 @@ function DB.GetVendors(itemId)
   local out, byId, hidden = {}, {}, 0
   local price, stack = X[17][itemId] or 0, X[18][itemId]
   local bundledCost = DB.ParseVendorCost(data.vendorCosts and data.vendorCosts[itemId])
+  -- an item whose vendors differ (price, cost, the reputation it needs): each vendor's own
+  local per = {}
+  for npc, copper, cost, fid, rank in gmatch(data.vendorByNpc and data.vendorByNpc[itemId] or "", "(%d+)|(%d*)|([^|]*)|(%d*)%-?(%d*)") do
+    per[tonumber(npc)] = { price = tonumber(copper) or 0, cost = cost ~= "" and DB.ParseVendorCost(cost) or false,
+                           faction = tonumber(fid), rank = tonumber(rank) }
+  end
   for _, b in ipairs(decodeVendors(X[16][itemId]) or {}) do
     local limited = b.max > 0
     if not limited and r and r.VendorState(b.id, itemId) == "missing" then
       hidden = hidden + 1
     else
       local e = { id = b.id, price = price, classicPrice = price, stack = stack, limited = limited,
-                  maxCount = limited and b.max or nil, restock = limited and b.restock or nil, cost = bundledCost,
+                  maxCount = (limited and not b.countUnknown) and b.max or nil, restock = (limited and b.restock > 0) and b.restock or nil, cost = bundledCost,
                   requirement = b.cond and (data.vendorConds[b.cond] or "has a requirement") or nil }
+      local own = per[b.id]
+      if own then
+        e.price, e.classicPrice, e.cost = own.price, own.price, own.cost or nil
+        if own.faction and own.rank then
+          local need = (DB.STANDING[own.rank + 1] or "?") .. " with " .. (data.factions[own.faction] or ("faction " .. own.faction))
+          e.repFaction, e.repRank = own.faction, own.rank
+          e.requirement = e.requirement and (e.requirement .. "; " .. need) or need
+        end
+      end
       out[#out + 1] = e
       byId[b.id] = e
     end
@@ -3257,17 +3274,24 @@ local function factionIndex()
   -- rewards: items that need a standing (Factions.lua RR, lowest standing first); itemRep[itemId]
   -- = the reward entry, for item pages. Then what vendor tooltips said (your visits, recorded; other
   -- players' shared visits, fromPeer) for items the bundled data has no requirement for.
+  -- (an item the bundled data lists under two factions, a Forever faction's Alliance and Horde halves,
+  -- is a reward of each; its page names the first)
   idx.itemRep = {}
+  local listed = {}
   local function addReward(fid, item, rank, how)
-    if idx.itemRep[item] or not fid or not rank then return end
+    if not fid or not rank or listed[fid .. ":" .. item] or (how and idx.itemRep[item]) then return end
+    listed[fid .. ":" .. item] = true
     local f = get(fid)
     local e = { id = item, faction = fid, factionName = f.name, rank = rank, rankName = DB.STANDING[rank + 1] or ("standing " .. rank) }
     if how == "own" then e.recorded = true elseif how == "peer" then e.fromPeer = true end
     f.rewards[#f.rewards + 1] = e
-    idx.itemRep[item] = e
+    idx.itemRep[item] = idx.itemRep[item] or e
   end
-  for fid, str in pairs(data.repRewards or {}) do
-    for item, rank in gmatch(str, "(%d+):(%d+)") do addReward(fid, tonumber(item), tonumber(rank)) end
+  local fids = {}
+  for fid in pairs(data.repRewards or {}) do fids[#fids + 1] = fid end
+  table.sort(fids) -- (the same first faction every time)
+  for _, fid in ipairs(fids) do
+    for item, rank in gmatch(data.repRewards[fid], "(%d+):(%d+)") do addReward(fid, tonumber(item), tonumber(rank)) end
   end
   local r = rec()
   for item, q in pairs(r and r.RepRequirements and r.RepRequirements() or {}) do addReward(q.faction, item, q.rank, "own") end

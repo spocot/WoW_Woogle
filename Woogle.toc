@@ -17,6 +17,7 @@ Core\DB.lua
 Core\Search.lua
 Core\Lists.lua
 Recorder\LootRecorder.lua
+Recorder\Export.lua
 Core\MyData.lua
 Recorder\Sync.lua
 UI\MapPins.xml

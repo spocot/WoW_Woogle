@@ -27,6 +27,8 @@ sells it, which quests need or reward it, where every spawn is, and what you hav
   start a quest, factions you aren't exalted with yet.
 - **Lists** of items, quests, NPCs, objects and spells, with goals, a tracker while you play,
   map pins and sharing as text.
+- **Send your data in** (`/woogle export`): your recordings, without names, for Woogle's own data
+  source; once two players agree (or, for drop rates, 100 corpses in all) it takes over from the other sources.
 - **Your own data**: My Data keeps what you loot, buy, read and come across, and its drop rates replace Classic's once you
   have enough, optionally pooled with guild and group members (beta).
 - **Tooltips and clicks**: drop sources and vendors on item tooltips, reputation per kill on mob

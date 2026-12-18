@@ -35,7 +35,8 @@ add-ons last. Within a phase, top to bottom. Move an idea up when players ask fo
 13. ~~Spells: not learned yet, learnable now (44).~~
 14. ~~Reputation rewards (58)~~: built 2026-12-12 (`FEATURES.md`).
 
-**Phase 4: new things to look up** (new data, in the side tables of 52)
+**Phase 4: new things to look up** (new data, in the side tables of 52): built 2026-12-17 to 18
+(`FEATURES.md`), but hunter pets.
 15. Hunter pets (55): put off (2026-12-17): which beast teaches which ability needs Classic Era's
     CreatureSpellData, and the Forever client has no Beast Training window to confirm it works so.
 16. ~~Dungeon and raid loot by boss (57), with Zone guide, the rest (8)~~: Bosses and Drops tabs
@@ -44,10 +45,10 @@ add-ons last. Within a phase, top to bottom. Move an idea up when players ask fo
 18. ~~Mob details (62)~~: built 2026-12-17 (`FEATURES.md`).
 19. ~~World event calendar (59)~~: the Events view, built 2026-12-18 (`FEATURES.md`).
 20. ~~Services (37) and Flight masters (10)~~: built 2026-12-18 (`FEATURES.md`).
-20b. Prices per vendor (63) and Source disagreements (64): before more vendor data arrives.
+20b. ~~Prices per vendor (63) and Source disagreements (64)~~: built 2026-12-18 (`FEATURES.md`).
 
 **Phase 5: gear and professions in depth**
-21. Stats (28), then Sort the browse list (31) and Near me (32).
+21. Stats (28), then Sort the browse list (31).
 22. Recipes I can learn (30) and Objects: gatherable at my skill (45).
 23. Shopping list (14), then What a vendor sells (38).
 24. Leveling path (15).
@@ -109,9 +110,9 @@ Flight paths would come from wago.tools (`TaxiNodes`, `TaxiPath`) for the Foreve
 19. **TomTom waypoints** (S). If TomTom is installed, an arrow to the nearest source. TomTom is
     already in the TOC's `OptionalDeps` but unused.
 20. **Minimap pins** (M). Show pinned sources on the minimap as well as the world map.
-21. **Shared drop rates, the export** (M). In-game sync is built (`FEATURES.md`). Still open:
-    export recorded rates as a text string so a future build can merge many players'
-    Forever-specific rates into the bundled data.
+21. **Shared drop rates, the export** (M). Built (`FEATURES.md`): `/woogle export` and Woogle's own data
+    source (`tools/woogle-source.mjs`). Still open: fishing in the source (catches are filed by map,
+    the data by area), and a way for players to send exports in (a form or an upload page).
 22. **Localization** (M). Item, NPC and quest names in other client locales from the
     corresponding wago.tools DB2 columns.
 24. **Lists, sharing over sync** (S–M). Lists are built (`FEATURES.md`), with sharing as a text
@@ -224,15 +225,10 @@ client's tables on wago.tools.
 
 Gaps found while adding AllTheThings' vendor data and refreshing every source (2026-12-13).
 
-63. **Prices per vendor** (S-M, build change). A gold price and an item or currency cost are
-    stored once per item (item field 17, `Data/VendorCosts.lua`), so every vendor of an item shows
-    the same price. True today (none of the 75 items with a cost has a vendor from another source),
-    but an item sold for gold by one vendor and for tokens by another would show tokens at both.
-    Move the cost into the vendor token of item field 16 (or key `VendorCosts.lua` by item and NPC).
-64. **Source disagreements** (M). Sources are merged in a fixed order and the first wins (vendors
-    are a union; prices, costs and reputation requirements are filled only where missing); nothing
-    checks one source against another. A `validate.mjs` report of disagreements (a different
-    reputation requirement or price in two sources) would show where one is wrong. Example after
-    the refresh: QuestieDB no longer marks the 150 Forever Craftsman's Writs repeatable; if they
-    are, a small corrections file of Woogle's own (applied last in `build.mjs`) could keep the flag
-    until QuestieDB fixes it.
+63. **Prices per vendor** (S-M). Built (`FEATURES.md`): `VendorCosts.lua` `VV`, each vendor's own price,
+    cost and reputation where an item's vendors differ.
+64. **Source disagreements** (M). The report is built (`FEATURES.md`): prices, NPC flags and standings
+    (2026-12-18: 1 price, 111 NPC flags, mostly QuestieDB dropping a trainer or vendor flag). Still
+    open: a small corrections file of Woogle's own (applied last in `build.mjs`) for what turns out
+    wrong, such as the Forever Craftsman's Writs QuestieDB no longer marks repeatable, and more checks
+    (quest flags, levels).

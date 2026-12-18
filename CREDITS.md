@@ -55,6 +55,13 @@ The lookup tables in `Data/` are generated from the projects below by the pipeli
   > DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
   > OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+## Woogle players' recordings
+
+- What Woogle uses: what players recorded with Woogle and sent in (`/woogle export`): drop, skinning,
+  pickpocketing and gathering counts, vendor inventories and prices, quest rewards, givers and
+  experience, and NPCs, items and places the other sources lack. Anonymous: only counts and how many
+  players back each fact are kept (`tools/woogle-source.json`).
+
 ## World of Warcraft client data (via wago.tools)
 
 - What Woogle uses: item names, quality, item classes, equip slots, class restrictions, the

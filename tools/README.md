@@ -62,6 +62,7 @@ to check every file.
 | `SpellReagents`, `SpellEffect`, `SkillLineAbility`, `SkillLine`, `SpellName` CSV | wago.tools, `wowf` build | recipes: reagents, created item/count, profession, yellow/grey difficulty |
 | `DungeonEncounter`, `ItemSet`, `ItemSetSpell` CSV | wago.tools, `wowf` build | bosses per instance in fight order (Instances.lua field 4); item sets and their bonuses |
 | `creature_template` immune masks, `creature_template_spells`, `creature_spell_list`, `creature` spawn times | CMaNGOS dump | mob details: `MobDetails.lua` `MD[npcId]="type;mechanicMask;schoolMask;respawnMin;respawnMax;spellId,..."` (trailing empties left out), `MS[spellId]=name` |
+| `woogle-source.json` (committed) | players' `/woogle export` files in `tools/submissions/`, by `woogle-source.mjs` | Woogle's own source, merged last in `build.mjs` (rules at its "Woogle players' data" section): counts per fact and how many submitters back each; no ids |
 | `areatrigger_teleport` | CMaNGOS dump | what an instance takes to enter: level, key items, quests (Instances.lua field 5) |
 | `SkillLineAbility` CSV (Era) | wago.tools, `wow_classic_era` build `ERA_BUILD` | recipe origin: Classic vs Season of Discovery vs new in Forever |
 | `npc_trainer*`, `spell_template`, recipe items | CMaNGOS dump | recipe learn-at skill and the pattern/plans item that teaches it |
@@ -151,6 +152,11 @@ Each `Data/*.lua` file is a list of assignments into `WoogleData.*` (created by
   `"itemId:chance[q][xMin[-Max]];...;+N"` (`x2-8` = stack of 2 to 8).
 - Disenchanting: item field 22 disenchantId; 23 disenchantedFrom `"disenchantId:chance[xMin[-Max]];..."`;
   `Disenchant.lua`: `DE[disenchantId]={"Uncommon armor, item level 16-20", "itemId:chance[xMin[-Max]];..."}`.
+  `VendorCosts.lua` also holds `VV[itemId]="npc|copper|cost|factionId-rank;..."`: each vendor's own price, cost and
+  reputation needed, only for items whose vendors differ (a Forever faction's Alliance and Horde halves).
+  Where the sources disagree (an AllTheThings price against the client's, CMaNGOS's NPC flags against
+  QuestieDB's, a reputation standing) `build.mjs` counts it with examples in `.cache/build-summary.json`
+  (`disagreements`); `validate.mjs` prints the counts. Nothing is changed by it.
   `ItemSets.lua`: `S[setId]={name, "itemId;...", {"[~]pieces:spellId:bonus text", ...}}` (sets with a piece Woogle knows; values
   filled in from SpellEffect; `~`: a value is left as "?" and the addon asks the game for the text).
 - Trainers: NPC field 12 trainer list id, 13 kind (`c<classId>`, `t<skillLine>` profession, `m` riding,

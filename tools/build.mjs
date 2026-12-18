@@ -49,6 +49,14 @@ function readLuaBlock(file, varName) {
   if (!blocks[varName]) throw new Error(`${file}: block ${varName} not found (have ${Object.keys(blocks).join(", ")})`);
   return parseLua(blocks[varName]);
 }
+// Where the sources disagree (idea 64): a count per kind and a few examples, in the build summary
+// (build-summary.json "disagreements"); validate.mjs prints the counts. Nothing here changes data.
+const disagreements = {};
+function disagree(kind, example) {
+  const d = (disagreements[kind] ||= { count: 0, examples: [] });
+  d.count++;
+  if (d.examples.length < 8) d.examples.push(example);
+}
 // QuestieDB quests/NPCs/objects with Forever corrections applied (corrections.mjs)
 const corrected = JSON.parse(fs.readFileSync(path.join(CACHE, "corrected.json"), "utf8"));
 // AllTheThings' Forever vendor items (att.mjs; MIT): vendors, item/currency costs and reputation
@@ -511,6 +519,7 @@ const itemQuests = new Map(); // itemId -> { reward: Set, needed: Set, starts: S
 const npcQuests = new Map();  // npcId -> { starts: Set, ends: Set }
 const objQuests = new Map();  // objectId -> { starts: Set, ends: Set }
 const factionNames = new Map();
+const allFactionNames = new Map(); // every faction the client has (players' recorded requirements)
 const npcKillRep = new Map(); // npcId -> "factionId:value:maxStanding[:a|h];..." (NPC field 15)
 const repRewards = new Map(); // factionId -> [{ id: itemId, rank: standing needed }] (Factions.lua RR[])
 let questStats = {};
@@ -520,6 +529,7 @@ let questStats = {};
   const areaNames = new Map(area.rows.map((r) => [Number(r[area.ix("ID")]), r[area.ix("AreaName_lang")]]));
   const sortNames = new Map(sort.rows.map((r) => [Number(r[sort.ix("ID")]), r[sort.ix("SortName_lang")]]));
   const allFactions = new Map(fac.rows.map((r) => [Number(r[fac.ix("ID")]), r[fac.ix("Name_lang")]]));
+  for (const [k, v] of allFactions) allFactionNames.set(k, v);
   const qt = table("quest_template");
   const tpl = new Map(qt.rows.map((r) => [qt.col(r, "entry"), r]));
   const ALLIANCE = BigInt(corrected.raceMasks.alliance), HORDE = BigInt(corrected.raceMasks.horde);
@@ -695,16 +705,25 @@ let questStats = {};
   // Hated .. 7 Exalted). Per faction, lowest standing first, then by item id.
   // AllTheThings' requirements fill items the client data has none for (vendor-gated Forever
   // rewards such as Barkskin Satchel)
+  // rewards such as Barkskin Satchel). An item one vendor sells for one faction's standing and
+  // another for another's (a Forever faction's Alliance and Horde halves) is a reward of each.
+  const otherReps = new Map(); // itemId -> Map(factionId -> rank)
   for (const v of Object.values(att.vendors)) {
     for (const [itemStr, e] of Object.entries(v.items)) {
       const it = items.get(Number(itemStr));
-      if (it && !it.repFaction && e.rep) { it.repFaction = e.rep[0]; it.repRank = e.rep[1]; }
+      if (!it || !e.rep) continue;
+      if (!it.repFaction) { it.repFaction = e.rep[0]; it.repRank = e.rep[1]; }
+      else if (it.repFaction !== e.rep[0]) (otherReps.get(Number(itemStr)) || otherReps.set(Number(itemStr), new Map()).get(Number(itemStr))).set(e.rep[0], e.rep[1]);
+      if (it.repFaction === e.rep[0] && it.repRank !== e.rep[1]) disagree("repRank", `item ${itemStr}: standing ${it.repRank} (client) or ${e.rep[1]} (ATT)`);
     }
   }
   for (const [id, it] of items) {
-    if (!it.repFaction || !allFactions.has(it.repFaction)) continue;
-    factionNames.set(it.repFaction, allFactions.get(it.repFaction));
-    (repRewards.get(it.repFaction) || repRewards.set(it.repFaction, []).get(it.repFaction)).push({ id, rank: it.repRank });
+    const reps = [[it.repFaction, it.repRank], ...(otherReps.get(id) || [])];
+    for (const [fid, rank] of reps) {
+      if (!fid || !allFactions.has(fid)) continue;
+      factionNames.set(fid, allFactions.get(fid));
+      (repRewards.get(fid) || repRewards.set(fid, []).get(fid)).push({ id, rank });
+    }
   }
   for (const list of repRewards.values()) list.sort((a, b) => a.rank - b.rank || a.id - b.id);
   questStats.repRewardItems = [...repRewards.values()].reduce((n, l) => n + l.length, 0);
@@ -959,6 +978,10 @@ let attExtraStats = {};
 // none when the item costs items or currency).
 const itemCosts = new Map(); // itemId -> "i:itemId:n,c:currencyId:n"
 let attStats = {};
+// Per vendor, for items whose vendors differ in price, cost or reputation needed (AllTheThings' vendors
+// with each other, or with vendors from other sources when ATT's charge items or currency):
+// itemId -> [{ npc, copper, cost, rep: [factionId, rank] | null }]
+const vendorByNpc = new Map();
 {
   let vendPairs = 0, costs = 0, skipped = 0;
   for (const [npcStr, v] of Object.entries(att.vendors)) {
@@ -970,17 +993,237 @@ let attStats = {};
       const list = itemVendors.get(id) || itemVendors.set(id, []).get(id);
       if (!list.some((x) => x.npc === npc)) { list.push({ npc, max: 0, incr: 0, cond: 0, ev: 0 }); vendPairs++; }
       if (e.cost && !itemCosts.has(id)) { itemCosts.set(id, e.cost.map(([k, cid, n]) => `${k}:${cid}:${n}`).join(",")); costs++; }
+      if (itemPrice.has(id) && !e.cost && e.copper > 0 && itemPrice.get(id).price > 0 && itemPrice.get(id).price !== e.copper) {
+        disagree("price", `item ${id} at NPC ${npc}: ${itemPrice.get(id).price} copper (client) or ${e.copper} (ATT)`);
+      }
       if (!itemPrice.has(id) || e.cost) itemPrice.set(id, { price: e.copper || 0, stack: itemPrice.get(id)?.stack || 1 });
     }
   }
-  attStats = { attTag: att.tag || null, attVendorPairs: vendPairs, attItemCosts: costs, attSkipped: skipped, ...attExtraStats };
+  // the per-vendor table: only where the vendors of an item differ
+  const byItem = new Map();
+  for (const [npcStr, v] of Object.entries(att.vendors)) {
+    if (!npcs.has(Number(npcStr))) continue;
+    for (const [itemStr, e] of Object.entries(v.items)) {
+      const id = Number(itemStr);
+      if (!items.has(id)) continue;
+      (byItem.get(id) || byItem.set(id, []).get(id)).push({ npc: Number(npcStr), copper: e.copper || 0,
+        cost: e.cost ? e.cost.map(([k, cid, n]) => `${k}:${cid}:${n}`).join(",") : "", rep: e.rep || null });
+    }
+  }
+  for (const [id, list] of byItem) {
+    const key = (x) => `${x.copper}|${x.cost}|${x.rep ? x.rep.join("-") : ""}`;
+    const attNpcs = new Set(list.map((x) => x.npc));
+    const others = (itemVendors.get(id) || []).filter((x) => !attNpcs.has(x.npc));
+    const anyCost = list.some((x) => x.cost);
+    if (new Set(list.map(key)).size > 1 || (anyCost && others.length)) {
+      const rows = list.slice();
+      for (const o of anyCost ? others : []) rows.push({ npc: o.npc, copper: itemPrice.get(id)?.price || 0, cost: "", rep: null });
+      vendorByNpc.set(id, rows);
+    }
+  }
+  attStats = { attTag: att.tag || null, attVendorPairs: vendPairs, attItemCosts: costs, attSkipped: skipped, ...attExtraStats,
+               vendorsDiffering: vendorByNpc.size };
+}
+
+// ---------------------------------------------------------------- Woogle players' data (woogle-source.json)
+// What players recorded and sent in (/woogle export, tools/woogle-source.mjs), merged last. A fact
+// two or more submitters agree on (WOOGLE_CONFIRM) wins over the other sources; one submitter's only
+// fills what the others leave empty. Never where the recording can't tell: an item a vendor didn't
+// show is removed only when it is unlimited, has no condition or event, and that many submitters saw
+// the vendor's whole inventory (a limited item may just have been sold out); quest-only drops and
+// world-drop pool items keep their chances (one player's corpses are no measure of them).
+// - quest rewards: the agreed list replaces the others' (with choice and count); one submitter's
+//   fills a quest with none or with only "r:" rewards (count unknown); givers, enders, money and
+//   experience (seen at most 5 levels above the quest) the same way; quests no source has, added
+// - vendors: items seen are added (limited: "npc:L", count unknown); an agreed price at Neutral
+//   standing or below that differs from the client's is that vendor's own (VendorCosts.lua VV); a
+//   cost in items or currency and the reputation an item needs fill gaps
+// - drops, skinning, pickpocketing, objects: every submitter's corpses and finds added up, the rate
+//   is all the times it dropped / all the corpses looted (looted ones: a corpse with nothing can't be
+//   opened, so it isn't counted). It replaces Classic's from WOOGLE_MIN_CORPSES corpses in all (how
+//   many players looted them doesn't matter); fills an unknown ("?") chance from WOOGLE_FILL_CORPSES;
+//   a pair no source has is added from two finds ("?" below WOOGLE_FILL_CORPSES corpses)
+// - NPCs and items no source names, added (items: quality also fills ATT-added items'); positions fill
+//   NPCs and objects that have none
+const WOOGLE_CONFIRM = 2, WOOGLE_MIN_CORPSES = 100, WOOGLE_FILL_CORPSES = 10;
+const woogleFile = path.join(here, "woogle-source.json");
+const woogle = fs.existsSync(woogleFile) ? JSON.parse(fs.readFileSync(woogleFile, "utf8")) : null;
+let woogleStats = {};
+if (woogle && woogle.submitters > 0) {
+  const st = { submitters: woogle.submitters, rewardsReplaced: 0, rewardsFilled: 0, questsAdded: 0, giversAdded: 0, xpSet: 0,
+               vendorItemsAdded: 0, vendorItemsRemoved: 0, vendorPrices: 0, ratesReplaced: 0, ratesFilled: 0, pairsAdded: 0,
+               npcsAdded: 0, itemsAdded: 0, qualitiesFilled: 0, positionsFilled: 0 };
+  const best = (counts) => { let k = null, n = 0; for (const [key, c] of Object.entries(counts || {})) if (c > n || (c === n && key < k)) { k = key; n = c; } return [k, n]; };
+  const pts = (maps) => { const out = {}; for (const [m, list] of Object.entries(maps || {})) out[m] = list.map(([x, y]) => [x, y]); return out; };
+  // items: names (and quality) for items no source has; class, subclass and slot from the client
+  const client = new Map(itemDb2.rows.map((r) => [Number(r[csvIndex(itemDb2.header, "ID")]), r]));
+  for (const [idStr, w] of Object.entries(woogle.items || {})) {
+    const id = Number(idStr), it = items.get(id);
+    if (it) { if (it.q == null && w.quality != null) { it.q = w.quality; st.qualitiesFilled++; } continue; }
+    const r = client.get(id);
+    items.set(id, { name: w.name, q: w.quality ?? 1, cls: r ? Number(r[csvIndex(itemDb2.header, "ClassID")]) || 0 : 0,
+                    sub: r ? Number(r[csvIndex(itemDb2.header, "SubclassID")]) || 0 : 0, ilvl: 0, rlvl: 0, forever: true,
+                    inv: r ? Number(r[csvIndex(itemDb2.header, "InventoryType")]) || 0 : 0, classes: null, repFaction: 0, repRank: 0, fromWoogle: true });
+    st.itemsAdded++;
+  }
+  // NPCs no source has; positions for NPCs and objects with none
+  for (const [idStr, w] of Object.entries(woogle.npcs || {})) {
+    const id = Number(idStr);
+    if (npcs.has(id)) continue;
+    npcs.set(id, { name: w.name, sub: "", min: w.min || 0, max: w.max || w.min || 0, rank: 0, spawns: pts(woogle.pos?.[idStr]), inst: new Set(),
+                   zone: 0, type: 0, flags: 0, npcFlags: 0, fromWoogle: true });
+    st.npcsAdded++;
+  }
+  for (const [store, pos] of [[npcs, woogle.pos], [objects, woogle.opos]]) {
+    for (const [idStr, maps] of Object.entries(pos || {})) {
+      const e = store.get(Number(idStr));
+      if (e && !Object.keys(e.spawns || {}).length && !(e.inst && e.inst.size)) { e.spawns = pts(maps); st.positionsFilled++; }
+    }
+  }
+  // drops, skinning, pickpocketing, objects
+  const LISTS = { drops: "direct", skin: "skin", pick: "pick", objs: "objs" };
+  for (const [kind, field] of Object.entries(LISTS)) {
+    for (const [srcStr, w] of Object.entries(woogle[kind] || {})) {
+      const sid = Number(srcStr);
+      if (!(kind === "objs" ? objects.has(sid) : npcs.has(sid))) continue;
+      for (const [itemStr, [seen, , by]] of Object.entries(w.i)) {
+        const id = Number(itemStr);
+        if (!items.has(id)) continue;
+        const s = src(id), list = s[field];
+        const e = list.find((x) => x.id === sid);
+        if (e && e.quest) continue; // (only while on a quest)
+        if (!e && kind === "drops" && s.drops.some((x) => x.id === sid)) continue; // (a world-drop pool's)
+        const rate = seen / w.n;
+        if (e && !e.unknown) {
+          if (w.n >= WOOGLE_MIN_CORPSES) { e.p = rate; st.ratesReplaced++; }
+        } else if (e) {
+          if (w.n >= WOOGLE_FILL_CORPSES) { e.p = rate; delete e.unknown; st.ratesFilled++; }
+        } else if (seen >= 2) {
+          list.push(w.n >= WOOGLE_FILL_CORPSES ? { id: sid, p: rate } : { id: sid, p: 0, unknown: true });
+          st.pairsAdded++;
+        }
+      }
+    }
+  }
+  // vendors
+  for (const [npcStr, v] of Object.entries(woogle.vendors || {})) {
+    const npc = Number(npcStr);
+    if (!npcs.has(npc)) continue;
+    for (const [itemStr, t] of Object.entries(v.i)) {
+      const id = Number(itemStr);
+      if (!items.has(id)) continue;
+      const list = itemVendors.get(id) || itemVendors.set(id, []).get(id);
+      if (!list.some((x) => x.npc === npc)) {
+        list.push({ npc, max: t.limited > 0 ? "L" : 0, incr: 0, cond: 0, ev: 0 });
+        st.vendorItemsAdded++;
+      }
+      // its price: at Neutral standing or below (no discount); agreed and different: this vendor's own
+      const neutral = {};
+      // (no gold at all only with a cost in items or currency: else it's a recording gap)
+      for (const [key, c] of Object.entries(t.paid || {})) {
+        const [p, r] = key.split("@").map(Number);
+        if (r <= 4 && (p > 0 || t.cost)) neutral[p] = (neutral[p] || 0) + c;
+      }
+      const [paid, n] = best(neutral);
+      const base = itemPrice.get(id);
+      if (paid != null && !base) itemPrice.set(id, { price: Number(paid), stack: t.stack || 1 });
+      else if (paid != null && n >= WOOGLE_CONFIRM && base && Number(paid) !== base.price) {
+        const rows = vendorByNpc.get(id) || vendorByNpc.set(id, []).get(id);
+        const row = rows.find((x) => x.npc === npc);
+        if (row) row.copper = Number(paid); else rows.push({ npc, copper: Number(paid), cost: "", rep: null });
+        st.vendorPrices++;
+      }
+      const [cost] = best(t.cost);
+      if (cost && !itemCosts.has(id)) itemCosts.set(id, cost);
+      const [rep] = best(t.rep);
+      const it = items.get(id);
+      if (rep && !it.repFaction) {
+        const [fid, rank] = rep.split("-").map(Number);
+        it.repFaction = fid; it.repRank = rank;
+        if (allFactionNames.has(fid)) {
+          factionNames.set(fid, allFactionNames.get(fid));
+          (repRewards.get(fid) || repRewards.set(fid, []).get(fid)).push({ id, rank });
+        }
+      }
+    }
+    // what it doesn't sell: unlimited, unconditioned items no submitter saw, when enough saw it all
+    if (v.full >= WOOGLE_CONFIRM) {
+      for (const [id, list] of itemVendors) {
+        const i = list.findIndex((x) => x.npc === npc);
+        if (i < 0 || v.i[id]) continue;
+        const x = list[i];
+        if (x.max || x.cond || x.ev || npcEvent.get(npc)) continue;
+        list.splice(i, 1);
+        st.vendorItemsRemoved++;
+      }
+    }
+  }
+  // quests
+  const uiName = new Map(uiMapCsv.rows.map((r) => [Number(r[csvIndex(uiMapCsv.header, "ID")]), r[csvIndex(uiMapCsv.header, "Name_lang")]]));
+  const addGiver = (str, giver) => {
+    const [, kind, id] = /^([no]):(\d+)$/.exec(giver) || [];
+    if (!kind) return str;
+    const parts = new Map((str || "").split(";").filter(Boolean).map((p) => p.split(":")).map(([k, v]) => [k, v.split(",")]));
+    if ((parts.get(kind) || []).includes(id)) return str;
+    parts.set(kind, [...(parts.get(kind) || []), id]);
+    return [...parts].map(([k, v]) => `${k}:${v.join(",")}`).join(";");
+  };
+  const rewardItems = (str) => [...String(str || "").matchAll(/[icr]:(\d+)/g)].map((m) => Number(m[1]));
+  for (const [idStr, w] of Object.entries(woogle.quests || {})) {
+    const id = Number(idStr);
+    let q = quests.get(id);
+    if (!q) {
+      if (!w.name) continue;
+      q = { name: w.name, level: w.level || 0, req: 0, side: 0, classes: 0, zoneName: w.zone ? uiName.get(w.zone) || null : null,
+            zoneUi: w.zone || null, starts: null, ends: null, objectives: null, text: null, pre: null, preAll: null, next: 0,
+            rewards: null, money: 0, rep: null, origin: 2, flags: 0, sourceItem: 0 };
+      quests.set(id, q);
+      st.questsAdded++;
+    }
+    for (const [key, role] of [["starts", "starts"], ["ends", "ends"]]) {
+      for (const giver of Object.keys(w[key] || {})) {
+        const before = q[key];
+        q[key] = addGiver(q[key], giver);
+        if (q[key] !== before) {
+          st.giversAdded++;
+          const [, kind, gid] = /^([no]):(\d+)$/.exec(giver);
+          let e = (kind === "n" ? npcQuests : objQuests).get(Number(gid));
+          if (!e) { e = { starts: new Set(), ends: new Set() }; (kind === "n" ? npcQuests : objQuests).set(Number(gid), e); }
+          e[role].add(id);
+        }
+      }
+    }
+    const [rw, rn] = best(w.rewards);
+    const onlyUnknown = !q.rewards || /^(r:\d+:\d+;?)+$/.test(q.rewards);
+    if (rw && (rn >= WOOGLE_CONFIRM || onlyUnknown) && rw !== q.rewards) {
+      for (const it of rewardItems(q.rewards)) itemQuests.get(it)?.reward.delete(id);
+      q.rewards = rw || null;
+      for (const it of rewardItems(rw)) {
+        let e = itemQuests.get(it);
+        if (!e) { e = { reward: new Set(), needed: new Set(), starts: new Set(), ends: new Set() }; itemQuests.set(it, e); }
+        e.reward.add(id);
+      }
+      if (rn >= WOOGLE_CONFIRM) st.rewardsReplaced++; else st.rewardsFilled++;
+    }
+    const [money, mn] = best(w.money);
+    if (money && (mn >= WOOGLE_CONFIRM || !q.money)) q.money = Number(money);
+    // experience: the full amount, seen at most 5 levels above the quest
+    const full = {};
+    for (const [key, c] of Object.entries(w.xp || {})) {
+      const [x, lvl] = key.split("@").map(Number);
+      if (!q.level || !lvl || lvl <= q.level + 5) full[x] = (full[x] || 0) + c;
+    }
+    const [xp, xn] = best(full);
+    if (xp && (xn >= WOOGLE_CONFIRM || !q.xp) && Number(xp) !== q.xp) { q.xp = Number(xp); st.xpSet++; }
+  }
+  woogleStats = { woogle: st };
 }
 
 function encodeVendors(itemId) {
   const list = itemVendors.get(itemId);
   if (!list) return null;
   list.sort((a, b) => a.npc - b.npc);
-  return list.map((x) => `${x.npc}${x.max ? `:${x.max}:${x.incr}` : ""}${x.cond ? `~${x.cond}` : ""}`).join(";");
+  return list.map((x) => `${x.npc}${x.max === "L" ? ":L" : x.max ? `:${x.max}:${x.incr}` : ""}${x.cond ? `~${x.cond}` : ""}`).join(";");
 }
 
 // ---------------------------------------------------------------- trainers
@@ -1339,6 +1582,9 @@ let originStats = {};
   forever(corrected.item.origin, classicItems, itemOrigin, (id) => items.has(id));
   forever(corrected.npc.origin, classicNpcs, npcOrigin, (id) => npcs.has(id));
   forever(corrected.object.origin, classicObjs, objOrigin, () => true);
+  // added from players' recordings: new in Forever unless Classic has them
+  for (const [id, it] of items) if (it.fromWoogle && !classicItems.has(id) && !itemOrigin.has(id)) itemOrigin.set(id, 2);
+  for (const [id, n] of npcs) if (n.fromWoogle && !classicNpcs.has(id) && !npcOrigin.has(id)) npcOrigin.set(id, 2);
   const count = (m, v) => [...m.values()].filter((x) => x === v).length;
   originStats = { itemsNew: count(itemOrigin, 2), itemsSoD: count(itemOrigin, 1), npcsNew: npcOrigin.size, objectsNew: objOrigin.size };
 }
@@ -1409,6 +1655,9 @@ const classicNpcFlags = new Map(creatureTemplate.rows.map((r) => [creatureTempla
 const serviceStats = {};
 function serviceBits(id, n) {
   const f = (n.npcFlags || 0) | (classicNpcFlags.get(id) || 0);
+  if (classicNpcFlags.has(id) && n.npcFlags != null && n.npcFlags !== classicNpcFlags.get(id)) {
+    disagree("npcFlags", `NPC ${id} ${n.name}: ${classicNpcFlags.get(id)} (CMaNGOS) or ${n.npcFlags} (QuestieDB)`);
+  }
   let bits = 0;
   for (const [flag, bit] of SERVICE_FLAGS) if (f & flag) bits |= bit;
   for (const [re, bit] of SERVICE_TITLES) if (re.test(n.sub || "")) bits |= bit;
@@ -1472,9 +1721,13 @@ function serviceBits(id, n) {
   const vc = ["local VC = WoogleData.vendorConds"];
   for (const [id, text] of [...vendorConds].sort((a, b) => a[0] - b[0])) vc.push(`VC[${id}]=${luaString(text)}`);
   writeData("VendorConds", vc.join("\n") + "\n");
-  // VX[itemId]="i:itemId:n,c:currencyId:n" what an item costs besides gold (AllTheThings)
-  const vx = ["local VX = WoogleData.vendorCosts"];
+  // VX[itemId]="i:itemId:n,c:currencyId:n" what an item costs besides gold (AllTheThings);
+  // VV[itemId]="npc|copper|cost|factionId-rank;..." per vendor, for items whose vendors differ
+  const vx = ["local VX, VV = WoogleData.vendorCosts, WoogleData.vendorByNpc"];
   for (const [id, text] of [...itemCosts].sort((a, b) => a[0] - b[0])) vx.push(`VX[${id}]=${luaString(text)}`);
+  for (const [id, rows] of [...vendorByNpc].sort((a, b) => a[0] - b[0])) {
+    vx.push(`VV[${id}]=${luaString(rows.map((x) => `${x.npc}|${x.copper}|${x.cost}|${x.rep ? x.rep.join("-") : ""}`).join(";"))}`);
+  }
   writeData("VendorCosts", vx.join("\n") + "\n");
   const lines = ["local F = WoogleData.factions"];
   for (const [id, name] of [...factionNames].sort((a, b) => a[0] - b[0])) lines.push(`F[${id}]=${luaString(name)}`);
@@ -1820,9 +2073,10 @@ const meta = {
   generated: new Date().toISOString(),
   foreverBuild: FOREVER_BUILD,
   sources: ["cmangos/classic-db (GPLv3)", "Questie/QuestieDB data/Forever (GPLv3)", "wago.tools ItemSparse/Item/UiMap/Spell*/SkillLine*/AreaTable/WorldMapOverlay " + FOREVER_BUILD,
-            ...(att.tag ? ["AllTheThings db/Camelot " + att.tag + " (MIT)"] : [])],
+            ...(att.tag ? ["AllTheThings db/Camelot " + att.tag + " (MIT)"] : []),
+            ...(woogle && woogle.submitters ? [`Woogle players' recordings (${woogle.submitters} submitters)`] : [])],
   pruning: { minChance: MIN_CHANCE, keepTop: KEEP_TOP, maxSources: Number.isFinite(MAX_SOURCES) ? MAX_SOURCES : 0, prunedPairs, longestContainerList: countedMax }, // maxSources 0 = no cap
-  counts: { items: items.size, itemsWithAnySource, dropPairs, directPairs, ...poolStats, npcs: npcs.size, npcWithSpawns, npcQuestieOnly, objects: objects.size, classicOnlyItems, orphanLootItems: orphanItems.length, itemsUsedInRecipes, itemsCrafted, npcForeverNew, objectNames: objectNames.size, ...recipeStats, ...questStats, ...vendorStats, ...questieStats, itemsSoldEmitted: itemsSold, ...sourceStats, ...eventStats, ...trainerStats, ...originStats, ...subzoneStats, ...attStats, ...bossStats, ...itemSetStats, ...mobStats, npcServices: serviceStats },
+  counts: { items: items.size, itemsWithAnySource, dropPairs, directPairs, ...poolStats, npcs: npcs.size, npcWithSpawns, npcQuestieOnly, objects: objects.size, classicOnlyItems, orphanLootItems: orphanItems.length, itemsUsedInRecipes, itemsCrafted, npcForeverNew, objectNames: objectNames.size, ...recipeStats, ...questStats, ...vendorStats, ...questieStats, itemsSoldEmitted: itemsSold, ...sourceStats, ...eventStats, ...trainerStats, ...originStats, ...subzoneStats, ...attStats, ...bossStats, ...itemSetStats, ...mobStats, npcServices: serviceStats, ...woogleStats },
 };
 writeData("Meta", `WoogleData.meta=${JSON.stringify(meta).replace(/"(\w+)":/g, "$1=").replace(/\[/g, "{").replace(/\]/g, "}")}\n`);
 
@@ -1830,6 +2084,7 @@ writeData("Meta", `WoogleData.meta=${JSON.stringify(meta).replace(/"(\w+)":/g, "
 const xml = ['<Ui xmlns="http://www.blizzard.com/wow/ui/">', ...files.map((f) => `  <Script file="${f}"/>`), "</Ui>", ""].join("\n");
 fs.writeFileSync(path.join(DATA_DIR, "Data.xml"), xml);
 
-fs.writeFileSync(path.join(CACHE, "build-summary.json"), JSON.stringify({ meta, orphanItems: orphanItems.slice(0, 50) }, null, 2));
+fs.writeFileSync(path.join(CACHE, "build-summary.json"), JSON.stringify({ meta, orphanItems: orphanItems.slice(0, 50), disagreements }, null, 2));
+console.log("disagreements between sources: " + (Object.entries(disagreements).map(([k, d]) => `${k} ${d.count}`).join(", ") || "none"));
 console.log(JSON.stringify(meta.counts, null, 2));
 console.log(`wrote ${files.length} data files to ${DATA_DIR} in ${((Date.now() - t0) / 1000).toFixed(1)}s`);

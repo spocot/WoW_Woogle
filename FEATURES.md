@@ -11,6 +11,23 @@ Built on branch `feature/next-release` after 0.14.0.
 
 ### 2026-12-18
 
+- **Woogle's own data source** (21): `/woogle export` copies the recorder's data, without character
+  names, times, lists, settings or other players' data, into the **Woogle Export** companion addon
+  (`Woogle_Export/`, load-on-demand, its own SavedVariables file, `Recorder/Export.lua`), with an
+  anonymous submitter id. `tools/woogle-source.mjs` adds up a folder of those files (one per
+  submitter: the newest export wins; no id: the file name) into `tools/woogle-source.json`, and
+  `build.mjs` merges it last: two submitters agreeing take over (quest rewards, money, experience,
+  vendor prices, removing an unlimited item two saw missing from a whole inventory); drop rates add
+  up every submitter's corpses and finds and replace Classic's from 100 corpses in all; one fills gaps (rewards with unknown counts, "?" chances from 10 corpses, items
+  vendors sell, qualities, positions, new NPCs, items and quests). Limited stock, conditions, events,
+  quest-only drops and world drops are never overridden. Packaged as a second folder (`.pkgmeta`
+  move-folders, `package.mjs`).
+- **Prices per vendor and source disagreements** (63, 64): an item whose vendors differ (price, cost,
+  or the reputation it needs) keeps each vendor's own (`VendorCosts.lua` `VV`): 14 Forever items need
+  a faction's Alliance half at one vendor and its Horde half at another, and are now rewards of both
+  factions, each vendor showing its own requirement. The build counts where its sources disagree
+  (AllTheThings' price against the client's, CMaNGOS's NPC flags against QuestieDB's, a standing)
+  with examples in `build-summary.json`; `validate.mjs` prints the counts.
 - **Services and flight masters** (37, 10): NPCs know their services (flight master, innkeeper, repairs,
   banker, auctioneer, stable master, spirit healer, battlemaster; NPC field 8 from CMaNGOS's and
   QuestieDB's NPC flags together, and titles). The NPCs view's filter lists each, nearest first ("the

@@ -14,6 +14,8 @@ node test-lua.mjs        # headless: loads the addon in fengari, checks lookups,
 node test-lua.mjs "thick clam" "5191"   # extra args = /woogle queries to print (timings included)
 node test-ui.mjs         # runs UI/Window.lua against mock frames (clicks, tabs, back, sorting, layout)
 node validate.mjs        # parses Data/*.lua back and checks known facts; run after any data change
+node woogle-source.mjs   # players' exports in tools/submissions/ -> woogle-source.json (then build.mjs)
+node test-woogle-source.mjs  # the source builder on made-up exports (part of npm test)
 npm run all              # full data rebuild: fetch -> extract -> corrections -> att -> build -> validate (cached inputs)
 npm run refresh          # the same after re-downloading every input (fetch --force): picks up source updates
 node build.mjs           # rebuild Data/ from the cached inputs only (~1 s)
@@ -34,6 +36,8 @@ There is no linter. Tests are single scripts with inline assertions (Lua `check(
 - `extract.mjs` streams the SQL dump to JSON for only the tables used.
 - `corrections.mjs` runs QuestieDB's own Lua correction files and `TablePatch` inside the fengari VM with stub `QuestieLoader` modules, producing `.cache/corrected.json` (quests, NPCs, objects with Forever changes). Downloaded Lua is sandboxed there; it can only read inputs through `__read`.
 - `att.mjs` runs AllTheThings' Forever database (MIT, fetched at a pinned `ATT_TAG`) in the fengari VM against stub constructors and keeps vendor items: vendor, item/currency cost, reputation needed, plus the items it lists in the game, what quests give and drops (`.cache/att.json`); `build.mjs` adds only what other sources lack (vendors in item field 16, `Data/VendorCosts.lua`, RR entries; items the client's ItemSparse doesn't name but QuestieDB does, with no quality (item field 2 nil: `itemQuality` in `Core/DB.lua` asks the game); quest rewards as `r:id:0`; drops of items new in Forever). Like the other sources it is credited only in `CREDITS.md` (its MIT notice; ships in the zip), `README.md` and `CURSEFORGE.md`, not per row.
+- Where sources disagree, `build.mjs` keeps a report (`disagree(kind, example)`: counts and examples in `.cache/build-summary.json` `disagreements`, printed by `validate.mjs`); an item whose vendors differ in price, cost or reputation keeps each vendor's own (`VendorCosts.lua` `VV`, read in `DB.GetVendors`).
+- Woogle's own source: `/woogle export` (`Recorder/Export.lua`, `Export.Build` pure) fills `WoogleExport`, the SavedVariables of the load-on-demand companion addon `Woogle_Export/` (its own folder in the zip: `.pkgmeta` move-folders and `package.mjs`; locally a junction `AddOns/Woogle_Export` -> the repo's folder), without names, times, lists, settings or sync data; `woogle-source.mjs` adds a folder of those files up (one per anonymous id, newest wins) into `woogle-source.json`, which `build.mjs` merges last (`WOOGLE_CONFIRM` submitters agreeing override, one fills gaps; limited stock, conditions, events, quest-only and pool drops never overridden). Vendor tokens `npc:L` are limited with an unknown count.
 - `build.mjs` resolves CMaNGOS loot semantics (groups, references, quest-only chances), builds loot pools (pruning is off unless `WOOGLE_MIN_CHANCE` / `WOOGLE_MAX_SOURCES` are set), joins spawns, recipes, quests, vendors, trainers, world events, subzones and kill reputation, and writes `Data/` plus `Data/Data.xml` (load order; `Meta.lua` last).
 - Generated `Data/` is committed. Never hand-edit it; change `build.mjs` and rebuild.
 

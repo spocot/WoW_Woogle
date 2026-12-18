@@ -25,6 +25,7 @@ WoogleData.repRewards = WoogleData.repRewards or {} -- [factionId] = "itemId:sta
 WoogleData.vendorConds = WoogleData.vendorConds or {} -- [conditionId] = requirement text for a vendor item
 WoogleData.questXP = WoogleData.questXP or {}         -- [questId] = experience (Classic, full amount)
 WoogleData.questLimits = WoogleData.questLimits or {} -- [questId] = "r:races;x:questIds;m:faction:points;M:faction:points;l:maxLevel;s:spell" (who can take it)
+WoogleData.vendorByNpc = WoogleData.vendorByNpc or {} -- [itemId] = "npc|copper|cost|factionId-rank;..." per vendor, for items whose vendors differ
 WoogleData.vendorCosts = WoogleData.vendorCosts or {} -- [itemId] = "i:itemId:n,c:currencyId:n" cost besides gold (AllTheThings)
 -- items gain fields 13 rewardedBy, 14 neededFor, 15 startsQuest; npcs 9 startsQuests, 10 endsQuests;
 -- objects 3 startsQuests, 4 endsQuests (all "id;id;...")

@@ -83,7 +83,12 @@ uploaded by hand on 2026-11-29; since then releases go out through the release w
 
 ### Each release
 
-1. Make and test the changes (`cd tools && npm test && node validate.mjs`, then in-game).
+1. Make and test the changes (`cd tools && npm test && node validate.mjs`, then in-game). With new
+   players' exports (`Woogle_Export.lua` files, one per player, named as you like; a newer one
+   from the same player replaces the old one, by the id inside), put them in `tools/submissions/`
+   (kept out of git), then `node woogle-source.mjs` (writes `tools/woogle-source.json`, commit
+   it; it lists each submitter: id, export date, version, the file used and older ones it
+   replaced, so a player who started over with a new id shows as a second line) and `node build.mjs && node validate.mjs`.
 2. Bump `## Version:` in `Woogle.toc` (for example `0.12.0`).
 3. Replace `RELEASE_NOTES.md` with the notes for this version. It is the changelog
    CurseForge shows, and every file needs one.
